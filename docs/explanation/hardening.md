@@ -828,6 +828,14 @@ is not rewritten later.
 | 0.0.63 as released | LAN | Four language-model endpoints at work together for six hours under one planner, with the source and the documentation to read | 11, none rated high | Seven led to a fix in 0.0.64, four left as they are, with the reasons. [The round](security-tests/lan-0.0.63.md) |
 | A development build of 0.0.64 | LAN, with an administrator and a viewer account | Language-model endpoints under one planner for three hours, with the source, the documentation and the list of the console's paths | 13, none of them a way in | Eight led to a fix in 0.0.64, five left as they are, with the reasons. A pass over the UDP services by hand afterwards added three, all fixed. [The round](security-tests/lan-0.0.64-dev.md) |
 
+**Fuzzing.** The code that reads what the network or an administrator sends is also run on generated and mutated input,
+with [Atheris](https://github.com/google/atheris), which looks for input that reaches new code: the console's request
+guard and its `Host` check, the configuration file and its checks of addresses, URLs and host names, the DNS query log,
+the DHCP leases with the names the devices chose, Suricata's events, the notes of a PPPoE session and the answer of the
+DNS-over-HTTPS proxy. It runs for a few minutes on every pull request and for about an hour every week. A finding is an
+error the reader does not document, an answer that breaks what the reader promises (a form the guard should have refused
+that reaches the parser), or a hang. It covers these readers, not the programs swirlgate runs (dnsmasq, Suricata, pppd).
+
 A problem you find goes through the private report described in the repository's `SECURITY.md`, not to a
 public issue.
 
