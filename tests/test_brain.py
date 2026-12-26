@@ -230,6 +230,16 @@ def test_the_throttle_counts_per_window():
     assert t.allow("k", 3, NOW + 61) and t.allow("other", 3, NOW)
 
 
+def test_the_throttle_forgets_the_key_longest_unused_and_keeps_one_in_use(monkeypatch):
+    monkeypatch.setattr(brain, "THROTTLE_KEYS", 10)
+    t = brain.Throttle()
+    assert t.allow("k", 1, NOW)
+    for i in range(500):
+        assert t.allow(f"192.0.2.{i}", 1, NOW)
+        assert not t.allow("k", 1, NOW)
+    assert len(t._at) == 10
+
+
 def test_heartbeat_sets_last_seen_and_answers_mode_and_time(conn, cfg, sent):
     token = paired(conn, cfg, sent)
     client, _ = brain.client_for(conn, f"Bearer {token}", AGENT, cfg)

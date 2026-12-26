@@ -121,9 +121,9 @@ AppArmor is enabled in the kernel (Debian's default).
 
 ## `sudo`
 
-No passwordless sudo rule is left on the box.
+No passwordless sudo rule is left on the box. A rule for named commands only (`NOPASSWD: /usr/bin/swirlgate doctor`) is a warning too, and the check lists the commands; a rule with `ALL`, an alias, or a pattern or a directory in place of a command counts as one for everything.
 
-**Why it matters:** A NOPASSWD rule makes any login as that user a root login.
+**Why it matters:** `NOPASSWD: ALL` makes any login as that user a root login. A rule that names commands lets such a login run exactly those as root, which is as safe as they are: an editor or an interpreter among them is a root login again.
 
 **Usual fix:** Delete the named file under `/etc/sudoers.d/`. The console reaches root through its own helper socket, not sudo.
 
@@ -157,7 +157,7 @@ The configuration (`/etc/swirlgate/swirlgate.toml`), its history, `state.json`, 
 
 **Why it matters:** An address in the configuration may carry a token (a block list, a DNS feed, a webhook), and the login screen's text holds the setup code until the first account exists. A service that was broken into could read them and go on from there.
 
-**Usual fix:** `sudo python3 -I -m swirlgate.private_files` gives each its owner and mode. A boot, an upgrade and `swirlgate backup --after-restore` do the same; a file that was made anew by hand (a copy, some editors) is the usual cause.
+**Usual fix:** `sudo python3 -I -m swirlgate.private_files` gives each its owner and mode and says how many it changed (`--verbose` names them). A boot, an upgrade and `swirlgate backup --after-restore` do the same; a file that was made anew by hand (a copy, some editors) is the usual cause.
 
 ## `user-names`
 

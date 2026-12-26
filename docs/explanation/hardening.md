@@ -601,7 +601,7 @@ sudo swirlgate signin-wait clear 192.0.2.7 # one address (an IPv6 address stands
 
 The change is in effect at once. `sudo swirlgate reset-password <user>` is the way back when the password itself is lost.
 
-**How it is kept.** One row per address and form in the console's database (`signin_wait`), at most 512 rows: rows quiet for two hours go, and when addresses are rotated to fill the table the rows nearest to their end go first, never the row of the address that has just filled its burst. While the box has not rebooted the wait is counted on the monotonic clock, so a wall clock stepped in either direction changes nothing; after a reboot the wall clock is all there is, and the wait it gives is held between zero and the wait's own length. The journal line CrowdSec reads (`login failed|throttled src=... user=...`) is unchanged: every refused try still writes `login throttled`.
+**How it is kept.** The tries of the running minute are in memory, for at most 4096 addresses (the one longest without a try goes first). The waits are one row per address and form in the console's database (`signin_wait`), at most 512 rows: rows quiet for two hours go, and when addresses are rotated to fill the table the rows nearest to their end go first, never the row of the address that has just filled its burst. While the box has not rebooted the wait is counted on the monotonic clock, so a wall clock stepped in either direction changes nothing; after a reboot the wall clock is all there is, and the wait it gives is held between zero and the wait's own length. The journal line CrowdSec reads (`login failed|throttled src=... user=...`) is unchanged: every refused try still writes `login throttled`.
 
 ## In place: what a client learns before it signs in
 

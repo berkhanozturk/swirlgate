@@ -16,9 +16,11 @@ import base64
 import hashlib
 import re
 import sys
+from html.parser import HTMLParser
 from pathlib import Path
 
-SCRIPT = re.compile(r"<script>(.*?)</script>", re.S)
+# What a browser runs; any other type is data to it, and the policy does not ask for its hash.
+SCRIPT_TYPES = {"", "module", "text/javascript", "application/javascript"}
 # C("style",{},Tc.toString()) — the bundle's element helper, with a stylesheet held in a variable
 STYLE_CALL = re.compile(r'\("style",\{\},([A-Za-z_$][\w$]*)(?:\.toString\(\))?\)')
 STYLE_MENTION = re.compile(r'\("style",')
@@ -28,12 +30,38 @@ def _sha(text: str) -> str:
     return "sha256-" + base64.b64encode(hashlib.sha256(text.encode("utf-8")).digest()).decode()
 
 
+class InlineScripts(HTMLParser):
+    """The text of every inline script of a page, in the page's own bytes, however its tags are written."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.found: list[str] = []
+        self._text: list[str] | None = None
+
+    def handle_starttag(self, tag, attrs):
+        given = dict(attrs)
+        if tag == "script" and "src" not in given and (given.get("type") or "").strip().lower() in SCRIPT_TYPES:
+            self._text = []
+
+    def handle_data(self, data):
+        if self._text is not None:
+            self._text.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "script" and self._text is not None:
+            self.found.append("".join(self._text))
+            self._text = None
+
+
+def inline_scripts(html: str) -> list[str]:
+    parser = InlineScripts()
+    parser.feed(html)
+    parser.close()
+    return parser.found
+
+
 def hashes(site: Path) -> list[str]:
-    out = set()
-    for page in site.rglob("*.html"):
-        for m in SCRIPT.finditer(page.read_text(encoding="utf-8")):
-            out.add(_sha(m.group(1)))
-    return sorted(out)
+    return sorted({_sha(text) for page in site.rglob("*.html") for text in inline_scripts(page.read_text(encoding="utf-8"))})
 
 
 def style_hashes(site: Path) -> list[str]:

@@ -318,6 +318,54 @@ def test_passwordless_sudo_other_than_swirlgates_warns(tmp_path):
     assert c.level == "warn" and c.detail == "passwordless sudo: 90-demo: demo"
 
 
+@pytest.mark.parametrize("rule, commands", [
+    ("demo ALL=(root) NOPASSWD: /usr/bin/swirlgate doctor, /usr/bin/swirlgate uplinks",
+     "/usr/bin/swirlgate doctor, /usr/bin/swirlgate uplinks"),
+    ("demo ALL=(ALL : ALL) ALL, NOPASSWD: /usr/bin/id", "/usr/bin/id"),            # everything else asks for the password
+    ("demo ALL=(ALL) NOPASSWD: NOEXEC: /usr/bin/id, PASSWD: ALL", "/usr/bin/id"),
+    ("demo ALL = NOPASSWD: /usr/bin/id, \\\n    (root) /usr/bin/uptime", "/usr/bin/id, /usr/bin/uptime"),
+    ("demo ALL=NOPASSWD: /usr/bin/x a\\,b c\\:d, sudoedit /etc/motd", "/usr/bin/x a\\,b c\\:d, sudoedit /etc/motd"),
+])
+def test_a_passwordless_rule_for_named_commands_does_not_say_the_key_is_root(tmp_path, rule, commands):
+    put(tmp_path, "etc/sudoers.d/90-demo", rule + "\n")
+    c = doctor.check_sudo(tmp_path)
+    assert c.level == "warn"
+    assert c.detail == f"passwordless sudo for named commands only: 90-demo: demo may run {commands}"
+    assert "is root" not in c.fix and "exactly these commands as root" in c.fix
+    assert c.key == f"nopasswd:90-demo: demo may run {commands}"
+
+
+@pytest.mark.parametrize("rule", [
+    "demo ALL=(ALL) NOPASSWD: ALL",
+    "demo ALL=(ALL:ALL) NOPASSWD:ALL",
+    "demo ALL=(ALL) NOPASSWD: /usr/bin/id, ALL",
+    "demo ALL=(ALL) NOPASSWD: /usr/bin/id, \\\n    ALL",
+    "demo ALL=(ALL) NOPASSWD: ALL, !/usr/bin/id",
+    "demo ALL=(ALL) NOPASSWD: TOOLS",                                  # an alias can hold anything
+    "demo ALL=(ALL) NOPASSWD: /usr/bin/*",
+    "demo ALL=(ALL) NOPASSWD: /usr/bin/",
+    "demo ALL=(ALL) NOPASSWD: ^/usr/bin/.*$",
+    "demo one=NOPASSWD: /usr/bin/id : two=NOPASSWD: ALL",
+    "demo ALL=(ALL) NOPASSWD: sudoeditor",
+    "Defaults NOPASSWD",
+])
+def test_a_passwordless_rule_not_limited_to_named_commands_counts_as_root(tmp_path, rule):
+    put(tmp_path, "etc/sudoers.d/90-demo", rule + "\n")
+    c = doctor.check_sudo(tmp_path)
+    who = rule.split()[0]
+    assert (c.level, c.detail, c.key) == ("warn", f"passwordless sudo: 90-demo: {who}", f"nopasswd:90-demo: {who}")
+    assert c.fix == "anyone with that account's SSH key is root; prefer sudo with a password"
+
+
+def test_both_kinds_of_passwordless_rule_are_named(tmp_path):
+    put(tmp_path, "etc/sudoers.d/90-demo", "demo ALL=(ALL) NOPASSWD: ALL\n")
+    put(tmp_path, "etc/sudoers.d/91-ops", "ops ALL=(root) NOPASSWD: /usr/bin/id\n")
+    c = doctor.check_sudo(tmp_path)
+    assert c.detail == ("passwordless sudo: 90-demo: demo; "
+                        "passwordless sudo for named commands only: 91-ops: ops may run /usr/bin/id")
+    assert "is root" in c.fix and "exactly these commands" in c.fix
+
+
 def test_a_sudoers_file_for_swirlgate_priv_is_a_leftover(tmp_path):
     hardened_tree(tmp_path)
     put(tmp_path, "etc/sudoers.d/swirlgate", "swirlgate ALL=(root) NOPASSWD: /usr/sbin/swirlgate-priv apply\n")

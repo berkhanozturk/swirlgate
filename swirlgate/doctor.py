@@ -735,9 +735,34 @@ def check_apparmor(root: Path) -> Check:
     return Check("apparmor", "fail", "disabled", "remove apparmor=0 from the kernel command line")
 
 
+_SUDO_RUNAS = re.compile(r"(^|[=,:])\s*\([^)]*\)")                 # `(root)`, `(ALL : ALL)` before a command
+_SUDO_TAGS = re.compile(r"\s*((?:[A-Z_]+:\s*)*)(.*)", re.S)        # `NOPASSWD: NOEXEC: /usr/bin/id`
+_SUDO_COMMAND = re.compile(r"(?:/[^\s*?\[\]!:]*[^\s*?\[\]!:/]|sudoedit)(?:\s(?:[^:\\]|\\.)*)?")
+
+
+def _sudo_named_commands(rule: str) -> list[str] | None:
+    """The commands a sudoers rule lets run without a password, when it names each by its path. None when it does not,
+    or cannot be read here with certainty: `ALL`, an alias, a pattern or a directory in the path, a second host list."""
+    _, _, spec = _SUDO_RUNAS.sub(r"\1", rule).partition("=")
+    free, out = False, []
+    for item in re.split(r"(?<!\\),", spec):
+        tags, command = _SUDO_TAGS.fullmatch(item).groups()
+        for tag in re.findall(r"(NOPASSWD|PASSWD):", tags):         # a tag holds for the commands after it too
+            free = tag == "NOPASSWD"
+        command = " ".join(command.split())
+        if ":" in re.sub(r"\\.", "", command):                      # another host's list, which has tags of its own
+            return None
+        if free:
+            if not _SUDO_COMMAND.fullmatch(command):
+                return None
+            out.append(command)
+    return out or None
+
+
 def check_sudo(root: Path) -> Check:
     """Passwordless sudo rules. The console needs none (it reaches root through the root helper's socket),
-    so swirlgate's own old file is a leftover, not an exception."""
+    so swirlgate's own old file is a leftover, not an exception. A rule for named commands is told apart from one that
+    makes the account root; what is not certainly the first counts as the second."""
     files = [root / "etc/sudoers"]
     try:
         files += sorted((root / "etc/sudoers.d").iterdir())
@@ -747,18 +772,29 @@ def check_sudo(root: Path) -> Check:
         return Check("sudo", "warn", "/etc/sudoers.d/swirlgate is left over from an older swirlgate",
                      "delete it: the console reaches root through /run/swirlgate-priv.sock now, not sudo",
                      key="leftover:swirlgate")
-    found = []
+    found, named = [], []
     for f in files:
         if f.name == "README" or "." in f.name:          # sudo itself skips names with a dot
             continue
-        for line in (_read(f) or "").splitlines():
+        for line in (_read(f) or "").replace("\\\n", " ").splitlines():      # a rule may go on after a `\`
             line = line.strip()
             if line and not line.startswith("#") and "NOPASSWD" in line:
-                found.append(f"{f.name}: {line.split()[0]}")
-    if found:
-        return Check("sudo", "warn", "passwordless sudo: " + ", ".join(found),
-                     "anyone with that account's SSH key is root; prefer sudo with a password",
-                     key="nopasswd:" + ",".join(found))
+                who, commands = f"{f.name}: {line.split()[0]}", _sudo_named_commands(line)
+                if commands is None:
+                    found.append(who)
+                else:
+                    named.append(f"{who} may run {', '.join(commands)}")
+    if found or named:
+        detail, fix = [], []
+        if found:
+            detail.append("passwordless sudo: " + ", ".join(found))
+            fix.append("anyone with that account's SSH key is root; prefer sudo with a password")
+        if named:
+            detail.append("passwordless sudo for named commands only: " + "; ".join(named))
+            fix.append("anyone with that account's SSH key can run exactly these commands as root, or as the user the rule names: keep the rule "
+                       "only if none of them can start a shell or write a file of the caller's choice")
+        # The commands are part of the finding: a rule that gains one is a new finding, not the accepted one.
+        return Check("sudo", "warn", "; ".join(detail), "; ".join(fix), key="nopasswd:" + ",".join(found + named))
     return Check("sudo", "ok", "no passwordless sudo")
 
 

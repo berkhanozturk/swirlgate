@@ -195,7 +195,8 @@ Keys: `title`, `text`, `severity`, `event`, `source`, `at` (UTC), `host`.
   to a service you run.
 - **Webhook:** the message goes to the URL you set. Prefer `https`; plain `http` is accepted only to
   a private address. The URL names another machine: one that names the box itself (`127.0.0.1`,
-  `0.0.0.0`, `::1`, `localhost`) is refused when the change is made.
+  `0.0.0.0`, `::1`, `localhost`) is refused when the change is made. So is an address in a form the resolver reads as
+  another one (`192.0.2.010` is 192.0.2.8, `0x7f.1` is 127.0.0.1): write it as four decimal numbers.
 - The bot token or bearer token stays in the secret file and the sender's memory: it is not in the
   config, the history, the logs or the console.
 
