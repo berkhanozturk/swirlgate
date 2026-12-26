@@ -166,7 +166,7 @@
 #                `swirlgate brain offline` -> `swirlagent status` says offline, no new row in brain_reports for three
 #                minutes, the agent still seen (slow heartbeat), not silent, one `offline` log line; `online` -> a new
 #                checkup report within two minutes when there is something new, none when there is not. The unit stopped: silent within four minutes, the doctor says why;
-#                started: alive. Switched on again: a new token, the one before refused. Switched off: package, pairing,
+#                started: alive. Switched on again while on: nothing changes. Off and on: a new token, the one before refused. Switched off: package, pairing,
 #                state and the brain's list gone, its user kept. About twenty minutes.
 #   bench.sh brain-drill  the drill: Suricata with a severity-1 test rule, the default grants, `protected` = the model's
 #                machine (address and MAC; it stands in for the admin's too), a
@@ -6873,9 +6873,15 @@ c.commit()"
     ok "alive again within a minute, silent cleared" "brain_beats 60 && ! brain_silent"
     ok "doctor brain-agent is OK" "$CTL doctor | grep -qE '^OK +brain-agent'"
 
-    echo "-- switched on again while it is on: a new token, and only that one works"
+    echo "-- switched on again while it is on: nothing changes"
     local WAS; WAS=$(cat $BRAIN_TOKEN)
     eq "the control: the token works" brain_code 200
+    env -u PYTHONPATH swirlgate-priv addon-install brain </dev/null >/dev/null 2>&1
+    ok "the token is the one it had" "grep -qxF '$WAS' $BRAIN_TOKEN"
+    eq "and it still works" brain_code 200
+
+    echo "-- switched off and on: a new token, and only that one works"
+    brain_switch_off >/dev/null
     env -u PYTHONPATH swirlgate-priv addon-install brain </dev/null >/dev/null 2>&1
     no "the token is another one" "grep -qxF '$WAS' $BRAIN_TOKEN"
     ok "the agent has come up with it" "wait_for 60 '[ \"\$(brain_db \"SELECT came_up FROM brain\")\" = 1 ]'"
