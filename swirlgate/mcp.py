@@ -1284,8 +1284,14 @@ def _about(ctx: Context, about, actor: str, dev=None, near=None) -> str:
         after = actions_mod.last_change(ctx.conn, names, now)
         if any(m == seen and t >= max(now - 3600, after) for t, m in _marks(ctx, key)):
             raise CapFull(f"about.isolate: {norm} has had such a message in the last hour")      # a dedupe
-    if _since(ctx, ("brain.notify.act", "brain.notify.notdone"), 3600, likes,
-              after=actions_mod.last_change(ctx.conn, names, now)):
+        others = 0
+    else:
+        # Both tables name one device on the address, but an earlier message about the address may be about the one that
+        # had it before, within the hour: a message that saw another MAC there is not about this device.
+        after = actions_mod.last_change(ctx.conn, names, now)
+        others = sum(m != seen and t >= max(now - 3600, after) for t, m in _marks(ctx, key)) \
+            if seen and not _is_mac(norm) else 0
+    if _since(ctx, ("brain.notify.act", "brain.notify.notdone"), 3600, likes, after=after) > others:
         raise CapFull(f"about.isolate: {norm} has had such a message in the last hour")      # a dedupe: not steering
     return key
 

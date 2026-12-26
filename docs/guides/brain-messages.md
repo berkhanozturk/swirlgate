@@ -55,6 +55,8 @@ All through your [notification](notifications.md) channels, with `[brain]` in fr
   action on the device last ended (a release or its own end; only the end counts: while an
   isolation of its MAC holds the device, nothing is sent, so the start of your own isolation is never "news"; a block
   of its address does not hold it): a second verdict about a device already named since then sends no message (its report still has the verdict).
+  When an address went to another device within the hour, a message about the address counts for the device that had
+  it then: the one that has it now gets its own.
 
     The agent keeps the
   same rule per incident itself, whatever form the device was named in (its MAC or its address): one *NOT isolated*
