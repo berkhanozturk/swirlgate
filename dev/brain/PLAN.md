@@ -173,9 +173,9 @@ lines are in `docs/explanation/hardening.md`, "In place: the agent on the box".
 | M4 | monitoring: signals, incidents, triage | replayed alerts → one incident, one verdict, mode raised | **done** |
 | M5 | act tools; defense; the drill | the drill: an inside host scans, the brain isolates it within the target time, nothing protected is touched, everything expires | **done** (`brain-drill`) |
 
-The suites `brain-addon`, `brain-watchdog` and `agent-sandbox` run the agent on the bench host itself. `brain`,
-`brain-caps`, `brain-agent` and `brain-drill` still pair a brain over the network, which the firewall refuses: they cannot
-pass until they are rewritten for one box.
+Every suite of the brain (`brain`, `brain-agent`, `brain-drill`, `brain-caps`, `brain-watchdog`, `brain-addon` and
+`agent-sandbox`) runs on the bench host alone, as the product does: the agent is installed and switched on there, and
+only the scripted model is another machine. `../BENCH.md` says what they need.
 
 ## Later (not specified)
 
