@@ -3,7 +3,8 @@ runs it directly — same exit code, same top-level fields, and no error the san
 read-only filesystem, a refused write). Prints every verb that differs with both answers; exit 1 if any does.
 
 Booleans are compared (running, synced, installed …); other values are not: counters, timestamps
-and journal lines move between the two calls.
+and journal lines move between the two calls. `services-status` lists a unit that is not enabled only while it runs,
+so a timer's job can be in one answer and not in the other: units are compared by name, and such a job may be missing.
 """
 import json
 import subprocess
@@ -41,9 +42,18 @@ def flags(stdout: str, path: str = "") -> dict:
                 walk(v, f"{p}.{k}")
         elif isinstance(x, list):
             for i, v in enumerate(x):
-                walk(v, f"{p}[{i}]")
+                walk(v, f"{p}[{v['unit'] if isinstance(v, dict) and 'unit' in v else i}]")
     walk(doc, path)
     return out
+
+
+def unit_rows(stdout: str) -> dict:
+    """The units a `services-status` answer lists, without the timers' jobs that are running just now."""
+    try:
+        rows = json.loads(stdout.strip().splitlines()[-1])["units"]
+        return {r["unit"]: r for r in rows if r["enabled"] or r["state"] not in ("activating", "deactivating")}
+    except (ValueError, IndexError, KeyError, TypeError):
+        return {}
 
 
 def main() -> int:
@@ -66,6 +76,10 @@ def main() -> int:
         differ = sorted(k for k in a.keys() & b.keys() if a[k] != b[k])
         if differ:
             problems.append("booleans differ: " + ", ".join(f"{k}={a[k]} (direct {b[k]})" for k in differ[:5]))
+        if verb == "services-status":
+            one_sided = sorted(unit_rows(out).keys() ^ unit_rows(d.stdout).keys())
+            if one_sided:
+                problems.append("units in one answer only: " + ", ".join(one_sided))
         for e in SANDBOX_ERRORS:
             if e in out + err and e not in d.stdout + d.stderr:
                 problems.append(f"'{e}' only in the sandbox: {(out + err).strip()[-200:]}")
