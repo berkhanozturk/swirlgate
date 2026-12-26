@@ -236,7 +236,7 @@ The sections below give every detail. This is the whole picture in a few lines.
    at most 15 minutes after the verdict or the rule's look, counted from the moment the model gave it: nothing that
    happens while the console is away moves that time. When it was away longer, or the incident ended
    meanwhile, and the verdict asked for something to be done, nothing is done and the owner gets the *NOT
-   isolated …* message with the reason (*the link to the firewall dropped …*), once; a verdict that asked for
+   isolated …* message with the reason (*the connection to the firewall dropped …*), once; a verdict that asked for
    nothing is sent as it is. The model is not asked again about that evidence, and a look that cannot read the
    firewall (no tool list, no lease, no neighbour table) never replaces what is owed. A read that fails because the console
    does not answer is never taken for an answer: an empty tool list from a firewall that answered means *not granted*, but no tool
@@ -277,7 +277,8 @@ The sections below give every detail. This is the whole picture in a few lines.
 
     The reports are written beside the watching, never in its way: an attack while they are written is seen as
    at any other time. When many incidents end together, the model writes the reports of **three** (those
-   that acted first, then the highest scores) and the others come from the record at once; a report that
+   that acted first, then the highest scores) and the others come from the record at once. In any hour the model writes at
+   most **six** of them, so a long attack whose incidents end one after the other does not keep it writing; a report that
    waited 15 minutes for its turn comes from the record too. Its times are the box's local time, as in the
    digest, never UTC.
 

@@ -1,6 +1,6 @@
 # Governance
 
-swirlgate is meant to become a community project: built, reviewed and steered by the people who run it. It
+Swirlgate is meant to become a community project: built, reviewed and steered by the people who run it. It
 starts with one maintainer, and staying that way is not the plan. This page says who decides what today, how
 that changes as people join, and what the project's relation to money is.
 
@@ -56,7 +56,7 @@ Sharing each row with other people is part of the way above.
 
 - **Debian's security updates** come from Debian and install daily by themselves. They do not depend on this
   project.
-- **swirlgate versions** arrive through the apt repository. There is no fixed release calendar before 1.0,
+- **Swirlgate versions** arrive through the apt repository. There is no fixed release calendar before 1.0,
   and only the latest release is supported ([`SECURITY.md`](SECURITY.md)).
 - **A vulnerability in swirlgate** is fixed in a new version on the usual update path. One that was reported gets
   an advisory with the fix; one the project's own tests found is named in the release note and, for an attack test,

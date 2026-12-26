@@ -13,7 +13,8 @@ can make incidents can fill that, so the agent's answer to the limit is to wait,
   a round stops at the first limit refusal. After a limit refusal the kept ones wait 5 minutes, then 10, then
   20 (a defense round is 10 s: every round was an audit row); a report taken ends the back-off.
 - The signals-only reports of a busy hour (the triage limit) are folded into one report
-  (`fold`), sent at the end of the next round and then at most once an hour.
+  (`fold`), sent at the end of the next round and then at most once an hour. It lists the newest FOLD_MAX and says
+  how many there were in all.
 - Everything else (checkups, digests, info-level incident reports) is non-urgent. After the hourly limit
   refused a report, non-urgent ones are not sent until an hour after that refusal: they wait here (the newest
   per kind and incident) and go out at the first round after the hour, as do non-urgent ones a channel that
@@ -57,6 +58,7 @@ class _State:
         self.retry_at = 0.0                       # kept urgent reports are not tried before then
         self.backoff = 0.0
         self.fold: dict[str, str] = {}            # incident id -> its signals-only line, oldest first
+        self.fold_gone: set[str] = set()          # incidents whose line gave way to a newer one: counted, not listed
         self.fold_sent_at: float | None = None
         self.lost: list[str] = []                 # titles of the reports that gave way, oldest first
         self.lost_count = 0                       # how many gave way (the titles are the newest LOST_MAX)
@@ -155,26 +157,32 @@ def fold(incident: str, line: str) -> None:
     most once an hour, instead of a report each (a flood of decoys would spend the 30 reports an hour)."""
     with _S.lock:
         _S.fold.pop(incident, None)
+        _S.fold_gone.discard(incident)
         _S.fold[incident] = line
         while len(_S.fold) > FOLD_MAX:
-            _S.fold.pop(next(iter(_S.fold)))
+            gone = next(iter(_S.fold))
+            del _S.fold[gone]
+            _S.fold_gone.add(gone)
 
 
 def _send_fold(channel, now: float) -> None:
     with _S.lock:
         if not _S.fold or (_S.fold_sent_at is not None and now - _S.fold_sent_at < FOLD_EVERY_S):
             return
-        items = list(_S.fold.items())
+        items, gone = list(_S.fold.items()), set(_S.fold_gone)
+    count = len(items) + len(gone)
     body = "\n".join(line for _, line in items)
     args = {"kind": "incident", "severity": "warn", "incident": "",
-            "title": f"Triage limit reached: {len(items)} incident{'s' if len(items) != 1 else ''} with signals only",
+            "title": f"Triage limit reached: {count} incident{'s' if count != 1 else ''} with signals only",
             "body": ("More incidents needed triage than the hourly limit allows. These were not looked at by the "
-                     "model; the rules still acted on them where they apply.\n" + body)[:8000]}
+                     "model; the rules still acted on them where they apply.\n"
+                     + (f"The newest {len(items)} of {count}:\n" if gone else "") + body)[:8000]}
     taken, _ = _call(channel, args, now)
     if taken:
         with _S.lock:
             for key, _line in items:
                 _S.fold.pop(key, None)
+            _S.fold_gone -= gone
             _S.fold_sent_at = now
 
 

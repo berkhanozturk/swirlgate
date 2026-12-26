@@ -74,7 +74,9 @@ These are real, and they are the price of letting a model act at all.
 - **Tell you something untrue.** A report or a digest is the model's writing and can repeat or invent
   things. The lines the brain writes itself, and the firewall's own messages, are the ones to trust.
 - **Keep the model busy.** The brain runs one model call at a time. Evidence built to take long delays the
-  judgement of the next incident; you get a message when the brain is being kept busy.
+  judgement of the next incident; you get a message when the brain is being kept busy. How often an attack can make
+  it ask the model, and so what it can cost with a hosted one, is
+  [limited per hour](../guides/brain-model.md#what-the-model-does-and-does-not-do).
 - **Read what you granted.** A brain that was taken over reads whatever its mode's groups allow, until you
   switch it off. If you gave it `devices`, `dns` or `traffic`, that is what the people at home do on the network.
 
@@ -103,8 +105,8 @@ results as data, and give it the smallest scope that does the job.
 - There has been **no independent security audit**. The tests on the [hardening page](hardening.md#testing)
   were the maintainer's own.
 - That test attacked the console and the box from the LAN side. **The brain and its agent were not
-  attacked in it.** The limits above are covered by the project's own tests, and by attack scenarios run
-  against a firewall and a brain on real hardware, which is evidence that they work as written and not
+  attacked in it.** The limits above are covered by the project's own tests, and by scripted attacks
+  from another device on a firewall with its brain switched on, on real hardware, which is evidence that they work as written and not
   evidence that nobody can get around them.
 - How well a given model resists injection is not measured here and differs from model to model.
 

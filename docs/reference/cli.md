@@ -86,9 +86,9 @@ swirlgate brain [-h] [--limit LIMIT] [--kind {checkup,incident,digest,note}] {on
 ```
 
 - `verb`: One of: online, offline (switch the paired brain, audited as cli; online also sends the Wake-on-LAN packet when [brain] wake_mac is set); status (one line: its state, since when and by whom (silent: since its last heartbeat, no one), the mode and the last heartbeat); reports (the brain's stored reports, newest first, one line each: id, time, severity, kind, title; --limit and --kind narrow it); report ID (one report in full)
-- `id`: Report: the id `reports` printed in its first column
-- `--limit`: Reports: how many, newest first (1-200, default 20)
-- `--kind`: Reports: only this kind
+- `id`: report: the id `reports` printed in its first column
+- `--limit`: reports: how many, newest first (1-200, default 20)
+- `--kind`: reports: only this kind
 
 ## `setup-code`
 
@@ -124,8 +124,8 @@ List the addresses the console makes wait after wrong passwords, or let them in 
 swirlgate signin-wait [-h] [{list,clear}] [address]
 ```
 
-- `action`: List (the default) or clear
-- `address`: Clear: the address to let in (an IPv6 address stands for its /64); without it, every address
+- `action`: list (the default) or clear
+- `address`: clear: the address to let in (an IPv6 address stands for its /64); without it, every address
 
 ## `pppoe-password`
 
@@ -203,9 +203,9 @@ swirlgate factory-config [-h] [--mgmt MGMT] [--hostname HOSTNAME] [--keymap KEYM
 swirlgate doctor [-h] [--reason REASON] [--json] [{accept,withdraw}] [check]
 ```
 
-- `verb`: Accept: a warning you have read and decided to keep (never a failing check; it stays listed, marked ACCEPT, and is a warning again when the finding changes); withdraw: list it as a warning again
-- `check`: Accept and withdraw: the check's name, as doctor prints it
-- `--reason`: Accept: why, in plain words (200 characters; shown with it)
+- `verb`: accept: a warning you have read and decided to keep (never a failing check; it stays listed, marked ACCEPT, and is a warning again when the finding changes); withdraw: list it as a warning again
+- `check`: accept and withdraw: the check's name, as doctor prints it
+- `--reason`: accept: why, in plain words (200 characters; shown with it)
 - `--json`
 
 ## `wg-psk`
@@ -247,7 +247,7 @@ swirlgate uplinks [-h]
 
 ## `backup`
 
-(root) Swirlgate.toml, history, secrets and accounts in one tar.gz
+(root) swirlgate.toml, history, secrets and accounts in one tar.gz
 
 ```
 swirlgate backup [-h] [--out OUT] [--scheduled] [--after-restore FILE]
@@ -288,7 +288,7 @@ swirlgate priv [-h] verb [ARG ...]
 swirlgate action [-h] list|block|isolate|release ...
 ```
 
-- `verb`: List (what runs and what ended), block ADDRESS, isolate MAC, release ID
+- `verb`: list (what runs and what ended), block ADDRESS, isolate MAC, release ID
 
 ## `updates`
 

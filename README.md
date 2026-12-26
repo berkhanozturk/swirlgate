@@ -45,7 +45,7 @@ Debian-based | x86 | console for you | optional read-only MCP for agents$`\color
 
 <br>
 
-## Why swirlgate
+## Why Swirlgate
 
 <br>
 
@@ -168,7 +168,7 @@ see [below](#reporting-a-security-problem).
 Want an add-on that is not there yet? A new one is contributed by pull request:
 [`dev/ADDONS.md`](dev/ADDONS.md) says what is accepted and which pieces an add-on has.
 
-swirlgate is meant to become a community project, and it starts with one maintainer. How somebody becomes a
+Swirlgate is meant to become a community project, and it starts with one maintainer. How somebody becomes a
 maintainer, who decides what until then, and the project's relation to money are in
 [`GOVERNANCE.md`](GOVERNANCE.md): all of swirlgate is free software, and what is free today stays free. How we treat
 each other is in [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
@@ -189,7 +189,7 @@ has the working rules, [`dev/`](dev/) the plans, roadmap and test notes, and
 
 <br>
 
-GPL-3.0-or-later — see [`LICENSE`](LICENSE). swirlgate runs on Debian and other people's free software
+GPL-3.0-or-later — see [`LICENSE`](LICENSE). Swirlgate runs on Debian and other people's free software
 (Suricata, Zeek, CrowdSec and the rest): [third-party licences](docs/explanation/third-party.md).
 
 <br>

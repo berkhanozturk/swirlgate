@@ -1,6 +1,6 @@
 # Security
 
-swirlgate is a firewall: a flaw in it can expose a whole network. Please report vulnerabilities
+Swirlgate is a firewall: a flaw in it can expose a whole network. Please report vulnerabilities
 privately, not in a public issue.
 
 - **How:** GitHub's private vulnerability reporting — the repository's *Security* tab →
@@ -54,7 +54,7 @@ taken out of that file. For a tag: `gpg --import swirlgate-release.gpg`, then `g
 
 ## Dependencies and their version numbers
 
-swirlgate installs no Python library of its own on a box. The package depends on Debian's packages
+Swirlgate installs no Python library of its own on a box. The package depends on Debian's packages
 (`python3-fastapi`, `python3-starlette`, `python3-python-multipart` and the rest), and Debian's security
 team fixes those in place: the fix arrives with the box's nightly security updates, and the upstream
 version number stays the same. `pyproject.toml` pins the development environment to the versions Debian

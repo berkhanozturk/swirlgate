@@ -55,6 +55,8 @@ All through your [notification](notifications.md) channels, with `[brain]` in fr
   action on the device last ended (a release or its own end; only the end counts: while an
   isolation of its MAC holds the device, nothing is sent, so the start of your own isolation is never "news"; a block
   of its address does not hold it): a second verdict about a device already named since then sends no message (its report still has the verdict).
+  When an address went to another device within the hour, a message about the address counts for the device that had
+  it then: the one that has it now gets its own.
 
     The agent keeps the
   same rule per incident itself, whatever form the device was named in (its MAC or its address): one *NOT isolated*
@@ -230,7 +232,7 @@ Incident reports of severity warn or urgent are tried
 again after 5 minutes, then 10, then every 20 (not every poll round: each try is an audit row); checkups, digests
 and info reports wait an hour and then go out (a newer checkup replaces a waiting one). The signals-only reports
 of a busy hour (past the hourly triage limit) are folded into one report, *Triage limit reached: N incidents with
-signals only*, at most one an hour. A refusal is in the agent's journal once a minute at most (`report_refused`). Reports
+signals only*, at most one an hour; it counts them all and lists the newest 40. A refusal is in the agent's journal once a minute at most (`report_refused`). Reports
 waiting there are kept in memory only: restarting the agent drops them.
 
 The audit trail keeps one row per tool per hour for a brain's reading (`×N` calls); a `report` or `notify` that

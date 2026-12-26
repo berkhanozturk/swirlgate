@@ -1,6 +1,6 @@
-# Contributing to swirlgate
+# Contributing to Swirlgate
 
-Thank you for looking. swirlgate is a small project with one maintainer. This page says how to help in a
+Thank you for looking. Swirlgate is a small project with one maintainer. This page says how to help in a
 way that does not waste anybody's time.
 
 ## Ways to help
@@ -30,7 +30,7 @@ request straight away.
 
 ## What fits, and what does not
 
-swirlgate stays small on purpose. A change has a good chance when it keeps to the lines the project already
+Swirlgate stays small on purpose. A change has a good chance when it keeps to the lines the project already
 follows:
 
 - **Debian stable underneath.** Software comes from Debian's own archive, at Debian's versions. A change that
@@ -99,6 +99,18 @@ PIP_CONFIG_FILE=/dev/null pip-compile --generate-hashes --allow-unsafe --strip-e
     --output-file .github/requirements-ci.txt pyproject.toml
 ```
 
+**Dependabot proposes the next versions of the test tools and the fuzzer** once a week, in one pull request
+(`.github/dependabot.yml`; the packages pinned to Debian's version are left out). It changes a version and its hashes in
+`pyproject.toml` and in the two files under `.github/`, but it edits the lines and does not work out the dependencies
+again. A maintainer finishes the pull request on its branch:
+
+- A test says that `pyproject.toml` and a requirements file differ: put the new version into the one that lacks it, then make
+  `.github/requirements-ci.txt` again with the command above.
+- `pip install --require-hashes` stops at a package without a hash, or at two versions that do not fit together: a new version
+  brought a dependency or a limit along. Make `.github/requirements-ci.txt` again with the command above;
+  `.github/requirements-fuzz.txt` is kept by hand, so add the package there with its version and hash.
+- A new `ruff` reports something new: mend it in the same pull request, or leave `ruff` where it is.
+
 [`AGENTS.md`](AGENTS.md) has the working rules in detail, for people and for tools.
 
 ## Sign your commits off
@@ -137,11 +149,11 @@ remove what does not keep to that.
 
 ## Licence of your contribution
 
-swirlgate is free software under the **GPL-3.0-or-later**, see [`LICENSE`](LICENSE). What you contribute is
+Swirlgate is free software under the **GPL-3.0-or-later**, see [`LICENSE`](LICENSE). What you contribute is
 licensed the same way.
 
 ## The name and the logos
 
-"swirlgate" and its logos are the project's marks; the project is not a legal body, so today they belong to its
+"Swirlgate" and its logos are the project's marks; the project is not a legal body, so today they belong to its
 maintainer, Orkun Soylu. The code is free; the name and the logos are not part of
 that licence. [`docs/brand/README.md`](docs/brand/README.md) says what you may do with them.

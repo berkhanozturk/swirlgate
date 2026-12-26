@@ -4630,7 +4630,7 @@ PY
     ok "its issuer is Let's Encrypt staging" "openssl x509 -in $C/tls.crt -noout -issuer | grep -qi staging"
     ok "and it names $NAME" "openssl x509 -in $C/tls.crt -noout -ext subjectAltName | grep -q 'DNS:$NAME'"
     ok "the install-time pair was kept aside" "[ \"\$(fp $K/selfsigned.crt)\" = \"$ORIG\" ]"
-    ok "the certificate is for the console's own key (a paired brain pins the key, not the certificate)" \
+    ok "the certificate is for the console's own key (a client that pinned the key still trusts the console)" \
        "[ \"\$(openssl x509 -in $C/tls.crt -noout -pubkey)\" = \"\$(openssl x509 -in $K/selfsigned.crt -noout -pubkey)\" ]"
     eq "the key file is the one installed" "cmp $C/tls.key $K/selfsigned.key && echo same" "same"
     eq "the key is the console's own, root-readable only through its owner" "stat -c '%a %U' $C/tls.key" "600 swirlgate"

@@ -203,6 +203,14 @@ or a network of its own.
   calls and 3 minutes, a list of rules to silence 4 calls and 200 seconds, a digest and an incident report 20 calls and 5 minutes (one call at most 3 minutes of
   them: a model that hangs ends the task then); each tool result is cut to its share of the endpoint's `context_tokens`
   (*[cut N characters]* shows where). The brain makes one model call at a time.
+- **An attack cannot make it ask without end.** What happens on your network starts at most **12 triages** and
+  **6 incident reports** by the model in any hour, however many incidents there are and however they arrive: at most
+  264 model calls an hour (12 × 12 and 6 × 20), and far fewer when the model answers in a few steps. With a hosted model
+  this is what bounds the cost of an attack. Past the 12, an incident is reported with its signals only and the fixed
+  rules still act on it ([What the brain tells you](brain-messages.md)); past the 6, an incident's report is written
+  from the brain's own record. A checkup (every six hours) and a digest (once a day), both also when the brain comes
+  online, and rules to silence (when you ask) come on top; no incident starts them. The counts are kept in memory:
+  restarting the agent starts them again.
 - **It is optional everywhere.** If no model is set, the endpoint does not answer or the answer does not fit,
   nothing breaks: the agent's own checkup text goes out as it always did.
 

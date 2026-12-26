@@ -1,7 +1,7 @@
 """The daemon: one thread, one loop.
 
 Every `BEAT` seconds it calls the firewall's `heartbeat`. When the channel is down it backs off 15 → 30 → 60 s and
-keeps trying forever (a firewall that restarts, a cable that comes back). After each beat it writes `state.json`
+keeps trying forever (a console that restarts, or that is stopped for a while). After each beat it writes `state.json`
 (atomically) for `swirlagent status`. `jobs` is a list of `Job(name, interval, run)`; a job that raises is logged
 and does not stop the loop or the heartbeat. A job with `after_beat` waits for the first heartbeat the firewall
 answered in this online period; one with `retry` runs again that many seconds after it raised, not a whole

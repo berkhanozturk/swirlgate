@@ -38,3 +38,14 @@ def test_the_workflow_installs_from_the_file_only():
     text = (ROOT / ".github/workflows/test.yml").read_text()
     installs = re.findall(r"pip install (.*)", text)
     assert installs == ["--require-hashes -r .github/requirements-ci.txt", "--no-deps --no-build-isolation -e ."]
+
+
+def test_dependabot_leaves_the_packages_pinned_to_debian_alone():
+    text = (ROOT / ".github/dependabot.yml").read_text()
+    pip = text[text.index("package-ecosystem: pip"):]
+    every = 'update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]'
+    ignored = re.findall(r"- dependency-name: (\S+)\n +" + re.escape(every) + "$", pip, re.M)
+    project = PROJECT["project"]
+    debian = {plain(p.split("==")[0]) for p in project["dependencies"] + project["optional-dependencies"]["web"]}
+    # pydantic-core: pydantic accepts one version of it only, so it stands still with pydantic
+    assert set(ignored) == debian | {"pydantic-core"} and len(ignored) == pip.count("dependency-name:")

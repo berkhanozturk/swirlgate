@@ -209,10 +209,14 @@ def configuration_page(texts: dict) -> str:
     return "\n".join(out) + "\n"
 
 
-def sentence(text: str) -> str:
-    """argparse help is lower case; a page wants a capital, after a leading "(root) " too."""
+def sentence(text: str, words=()) -> str:
+    """argparse help is lower case; a page wants a capital, after a leading "(root) " too. Not on a word one types as it
+    stands: a file name, a flag or a key (a dot, a digit or a sign in it), or one of `words`, the values the command takes."""
     head = "(root) " if text.startswith("(root) ") else ""
     rest = text[len(head):]
+    first = (rest.split() or [""])[0].rstrip(":;,.")
+    if not first.replace("'", "").isalpha() or first in words:
+        return text
     return head + rest[:1].upper() + rest[1:]
 
 
@@ -229,10 +233,11 @@ def cli_sections(ap: argparse.ArgumentParser, prefix: str = "") -> list[str]:
         args = [a for a in parser._actions if not isinstance(a, argparse._HelpAction)]
         if args:
             out += [""]
+            values = {str(c) for a in args for c in a.choices or ()}
             for a in args:
                 flag = ", ".join(a.option_strings) or a.dest
                 h = cell(a.help or "")
-                out.append(f"- `{flag}`: {sentence(h)}" if h else f"- `{flag}`")
+                out.append(f"- `{flag}`: {sentence(h, values)}" if h else f"- `{flag}`")
         out.append("")
     return out
 

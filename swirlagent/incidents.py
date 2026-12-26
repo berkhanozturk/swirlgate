@@ -410,8 +410,8 @@ def newer_than(inc, change: float | None, seen: float | None = None, codes=None,
     mode change, a release). `change` is the change's time on the firewall's clock. Per code (`codes`: only those,
     else all): a firewall time is compared with `change` by the second (`at_or_after`); windowed evidence without one
     (an older firewall) only when it demonstrably grew after an earlier read made at or after `change` (that read's
-    time is the agent's clock: the two clocks are taken to agree, as NTP keeps them; the brain's own box takes its
-    time from the firewall on a direct link); other evidence (read from a mark: failed logins, refusals) by the poll
+    time is on the firewall's clock too: `add` moves it there from the agent's, which runs on when the box's clock is
+    set); other evidence (read from a mark: failed logins, refusals) by the poll
     that read it — against `change`, or when `seen` is given (a release: the agent-clock time of the round that
     learnt it) only from a later poll than that. True: newer; False: not; None: undecidable (windowed evidence the
     firewall gave no time for that was read again without demonstrably growing, and nothing else newer). A book of

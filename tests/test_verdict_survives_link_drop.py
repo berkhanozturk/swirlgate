@@ -156,7 +156,7 @@ def test_a_verdict_too_old_when_the_link_returns_is_told_as_not_done_with_its_re
     assert live(ch) == [] and inc.acted == [] and inc.verdict_owed is None
     assert triages(p) == 1
     told = [m for m in brain_msgs(sent) if "NOT isolated" in m[2]]
-    assert len(told) == 1 and "the link to the firewall dropped" in told[0][2] + told[0][3]
+    assert len(told) == 1 and "the connection to the firewall dropped" in told[0][2] + told[0][3]
     assert any("dropped" in n["why"] for n in inc.not_done)
 
 
@@ -252,7 +252,7 @@ def test_a_rule_cut_short_and_too_old_when_the_link_returns_is_told_as_not_done(
     inc = next(iter(p.book.incidents.values()))
     assert live(ch) == [] and inc.acted == [] and inc.verdict_owed is None
     told = [m for m in brain_msgs(sent) if "NOT isolated" in m[2]]
-    assert len(told) == 1 and "the link to the firewall dropped" in told[0][2] + told[0][3]
+    assert len(told) == 1 and "the connection to the firewall dropped" in told[0][2] + told[0][3]
 
 
 def test_a_rule_that_never_started_is_not_marked_as_looked_at_by_the_drop(conn, sent, tmp_path, monkeypatch):
