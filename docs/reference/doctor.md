@@ -446,3 +446,11 @@ With a `[canary]` section: the decoy address has no DHCP lease and no neighbour 
 **Why it matters:** A decoy that a real device now uses reports that device as an intruder every window, and a decoy port that something answers is no longer a port nobody uses.
 
 **Usual fix:** Pick another unused address, or take the ports a service uses out of `[canary]`; install or turn on CrowdSec.
+
+## `ppp-hooks`
+
+With a PPPoE uplink: `pppd`, which runs as the user `swirlgate-ppp` and not as root, can run the scripts you or a package keep in `/etc/ppp` (`ip-up.d`, `ip-down.d`, `ip-pre-up.d`, `ipv6-up.d`, `ipv6-down.d`, `ip-up.local` and its like, `ip-up` and its like themselves) and read `/etc/ppp/options`. A script nobody may run is switched off on purpose and is no finding; a file with an access list is not judged.
+
+**Why it matters:** `pppd` passes over what it may not run or read, mostly without a word. The session comes up all the same, but the script did not run, the option (an MTU, a name) is not in effect, and without `ip-up` or `ip-up.d` the box does not learn the provider's DNS servers.
+
+**Usual fix:** `sudo chmod 755 <script>` or `sudo chmod 644 <file>`, after a look that no password is in it. A script that needs root belongs in a path unit ([how](../guides/uplink.md#something-of-your-own-when-the-session-comes-up)).

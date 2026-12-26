@@ -57,7 +57,8 @@ runs as the user `swirlgate-ppp`, so that user must be able to read and run it (
 of the box can read, and change the network (addresses, routes, `nft`), with pppd's variables (`PPP_IFACE`, `PPP_LOCAL`, `DNS1`, …). It
 cannot call `systemctl`, write a file outside the notes directory, or see other programs and what they keep in `/run`. The
 script fails at that point. To see its messages, create `/var/log/ppp-ipupdown.log` and restart the session.
-`id` says `root` in there; that is what `pppd` has to be told, and gives a script no rights.
+`id` says `root` in there; that is what `pppd` has to be told, and gives a script no rights. A script cannot change to another
+user either.
 
 For anything else, let systemd react to the session. Swirlgate keeps a file per session that is up,
 `/run/swirlgate/uplink-dns/ppp-<network>`, writes it again at every redial and removes it when the session ends. A path unit on
@@ -110,10 +111,13 @@ This concerns a box that ran 0.0.62 or a lower version. Two things changed with 
 
 Older versions also ran these scripts as root. The session's service is no longer root, so:
 
-- **A script that only root may read or run, or that reads a file of root's, stops working** at the next restart of the
-  session's service, not at the upgrade. `run-parts` skips a script it may not run without a word. **Do:** if you have a script of your own
-  there, look at its mode (`ls -l /etc/ppp/ip-up.d /etc/ppp/ip-down.d`), and move what needs root to a path unit as
-  [above](#something-of-your-own-when-the-session-comes-up).
+- **What only root may read or run in `/etc/ppp` is passed over** from the next restart of the session's service, not from
+  the upgrade: a script in `ip-up.d`, `ip-down.d`, `ip-pre-up.d`, `ipv6-up.d` or `ipv6-down.d`, an `ip-up.local` or another `*.local`, and
+  options of your own in `/etc/ppp/options`. The session still comes up. The upgrade prints the names of such files, and
+  `swirlgate doctor` ([`ppp-hooks`](../reference/doctor.md#ppp-hooks)) keeps naming them. **Do:** `sudo chmod 755 <script>`, `sudo chmod 644
+  /etc/ppp/options`, after a look that no password is in them.
+- **A script that reads a file of root's or changes something other than the network stops working.** **Do:** move it to a
+  path unit as [above](#something-of-your-own-when-the-session-comes-up).
 
 ## A fixed address
 

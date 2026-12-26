@@ -24,7 +24,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
-from swirlgate import addon_summary, config, mounts, private_files, safefs, snapshots, status, updates
+from swirlgate import addon_summary, config, mounts, ppp_files, private_files, safefs, snapshots, status, updates
 from swirlgate.modules import suricata
 
 SYSCTL_FILE = "usr/lib/sysctl.d/90-swirlgate.conf"
@@ -2892,6 +2892,23 @@ def check_canary(root: Path, run: Run) -> Check:
     return Check("canary", "ok", " and ".join(parts) + " unused")
 
 
+def check_ppp_hooks(root: Path, who: tuple[int, set[int]] | None = None) -> Check:
+    """With a PPPoE uplink: can pppd, which is not root, run and read what is kept for it in /etc/ppp (swirlgate/ppp_files.py)?"""
+    ports = ppp_files.links(root)
+    if not ports:
+        return Check("ppp-hooks", "skip", "no PPPoE uplink on this box")
+    who = who or ppp_files.ids()
+    if who is None:
+        return Check("ppp-hooks", "skip", f"there is no user {ppp_files.USER} on this box")
+    names = ppp_files.passed_over(root, *who, ports)
+    if names:
+        return Check("ppp-hooks", "warn", f"pppd runs as {ppp_files.USER} and passes over what that user may not run or read: "
+                                          + ", ".join(names),
+                     "sudo chmod 755 <script> (a directory too), or sudo chmod 644 for options, after a look that no password is in "
+                     "it; what needs root goes into a path unit (docs/guides/uplink.md)", key="ppp-hooks:" + ",".join(sorted(names)))
+    return Check("ppp-hooks", "ok", "pppd can run and read what is kept for it in /etc/ppp")
+
+
 def _system_run(argv: list[str]) -> subprocess.CompletedProcess:
     # as apply.system_run: what drops to another user gets neither root's input nor its terminal
     apart = {"stdin": subprocess.DEVNULL, "start_new_session": True} if argv[0] == "setpriv" else {}
@@ -2905,7 +2922,7 @@ def run_all(root: Path = Path("/"), run: Run | None = None, is_root: bool | None
     return [check_sysctl(root), check_mounts(root), check_modules(root), check_sshd(root, run, is_root), check_updates(root, run),
             check_reboot(root), check_watchdog(root, run), check_packages(root, run, is_root), check_units(run), check_cron(root, run), check_boot_config(root, run), check_secure_boot(root), check_boot_entries(root), check_apparmor(root), check_sudo(root),
             check_listen(run, is_root, root), check_netflow(root, run), check_sandbox(root, run), check_suricata_ips(root, run), check_suricata_drops(root),
-            check_geoip(root), check_uplink_address(root, run), check_dns_servers(root, run), check_dns_feeds(root), check_notify(root), check_private_files(root), check_user_names(root),
+            check_geoip(root), check_ppp_hooks(root), check_uplink_address(root, run), check_dns_servers(root, run), check_dns_feeds(root), check_notify(root), check_private_files(root), check_user_names(root),
             check_brain_model(root, run, is_root), check_brain_limits(root), check_brain_agent(root, run, is_root), check_squid(root),
             check_console_cert(root, run), check_console_name(root, run), check_ddns(root, run),
             check_suricata_sources(root),
