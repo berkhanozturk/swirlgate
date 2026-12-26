@@ -160,13 +160,21 @@ def test_twenty_one_open_incidents_merge_the_lowest_into_noise():
 
 
 def test_a_flood_is_one_triage():
-    b = Book()
+    """Small alarms, none of them enough for a triage: the noise incident they merge into gets the only one."""
+    b, triaged = Book(), []
     for n in range(200):
-        b.add([sig("a", host=f"192.0.2.{n % 250 + 1}", weight=2),
-               sig("b", host=f"192.0.2.{n % 250 + 1}", weight=1)], T0 + n)
-    assert len([i for i in b.incidents.values() if i.is_open(T0 + 200)]) <= incidents.MAX_OPEN
-    noise = [i for i in b.incidents.values() if i.host == incidents.NOISE_HOST]
-    assert len(noise) == 1
+        for inc in b.add([sig("ab"[n % 2], host=f"192.0.2.{n + 1}", weight=2 - n % 2)], T0 + n):
+            triaged.append(inc.host)
+            b.mark_triaged(inc.id, {"verdict": "false_alarm"}, T0 + n)
+    assert triaged == [incidents.NOISE_HOST]
+
+
+def test_a_flood_that_needs_triage_is_at_most_twenty_triages_a_round():
+    b = Book()
+    due = b.add([sig(code, host=f"192.0.2.{n + 1}", weight=weight)
+                 for n in range(200) for code, weight in (("a", 2), ("b", 1))], T0)
+    assert len(due) == incidents.MAX_OPEN == len([i for i in b.incidents.values() if i.is_open(T0)])
+    assert [i.host for i in due].count(incidents.NOISE_HOST) == 1
 
 
 def test_noise_joins_the_existing_noise_incident():

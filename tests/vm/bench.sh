@@ -2312,7 +2312,11 @@ zeek_test() {
     # Zeek logs an unanswered attempt once it expires: give it up to 90 s
     sweep_logged() { [ "$(grep -c "\"id.orig_h\":\"$SCANNER\".*\"id.resp_h\":\"192.168.40.1[0-3][0-9]\"" \
                          /opt/zeek/logs/current/conn.log)" -ge 30 ]; }
+    # The logger writes in batches, and the two halves of the scan can come in different ones.
+    ports_logged() { [ "$(grep "\"id.orig_h\":\"$SCANNER\".*\"id.resp_h\":\"192.168.40.1\"," /opt/zeek/logs/current/conn.log \
+                         | grep -oE '"id.resp_p":10[0-5][0-9],' | sort -u | wc -l)" -ge 50 ]; }
     ok "conn.log has the sweep" "wait_for 90 sweep_logged"
+    ok "and the port scan" "wait_for 90 ports_logged"
     /usr/sbin/swirlgate-priv addon-summary
     ok "zeek-scans.json is root:swirlgate 0640" "[ \"\$(stat -c '%U:%G %a' /var/lib/swirlgate/zeek-scans.json)\" = 'root:swirlgate 640' ]"
     no "the world-readable summary holds no address" "grep -q '192\\.168\\.' /var/lib/swirlgate/addon-summary.json"
@@ -3488,8 +3492,8 @@ priv_test() {   # the console reaches root only through /run/swirlgate-priv.sock
     eq "it refuses a verb that changes the box" "cd $REPO && python3 -c 'from swirlgate import privsock as p; print(p.request([\"confirm\"], path=p.SOCKET_RO)[0])'" "2"
     eq "the full helper refuses a read-only verb" "cd $REPO && python3 -c 'from swirlgate import privsock as p; print(p.request([\"state\"], path=p.SOCKET)[0])'" "2"
     ok "its unit has a read-only filesystem and no new privileges" "grep -qx ProtectSystem=strict /usr/lib/systemd/system/swirlgate-priv-ro@.service && grep -qx NoNewPrivileges=yes /usr/lib/systemd/system/swirlgate-priv-ro@.service"
-    ok "every read-only verb answers as it does unsandboxed" "cd $REPO && python3 tests/vm/priv_ro_compare.py"
-    cd $REPO && python3 tests/vm/priv_ro_compare.py | sed 's/^/      /'
+    ok "every read-only verb answers as it does unsandboxed" "(cd $REPO && python3 tests/vm/priv_ro_compare.py) > $BENCH/ro-compare 2>&1"
+    sed 's/^/      /' $BENCH/ro-compare          # what this run saw: a second one may not show the difference again
     ok "and left nothing behind" "! systemctl list-units --all --no-legend 'swirlgate-priv-ro@*' | grep -q ."
     echo "-- the login screen's text (it holds the setup code until the first account exists)"
     local SCREEN=/run/issue.d/50-swirlgate.issue
@@ -4074,7 +4078,7 @@ print({"error": last.get("error"), "ok": last.get("ok"), "count": len(s.get("arc
        "warning": last.get("warning"), "archive": last.get("archive")}[sys.argv[1]])' "$1"; }
 BACKUP_IMG=/var/tmp/swirlgate-bench-usb.img BACKUP_DIR=/srv/swirlgate-bench-backup BACKUP_STATE=/var/lib/swirlgate/backup BACKUP_UNMASK=
 BACKUP_WIDER=/etc/systemd/system/swirlgate-backup.service.d/bench-wider.conf BACKUP_FSTAB=/var/tmp/swirlgate-bench-fstab
-BACKUP_RPCBIND= BACKUP_HOLD=
+BACKUP_RPCBIND= BACKUP_HOLD= BACKUP_TIMER=
 backup_disk() {   # a command, run with the "USB disk" mounted at $BENCH/look
     # In a mount namespace of its own: the disk is never mounted on the box, which the product would refuse, and it is let
     # go even when umount is not. umount can be: "busy" while another service that is just starting copies the mounts.
@@ -4129,6 +4133,10 @@ backup_clean() {   # what this suite, or one that was cut off, left on the box; 
         rm -f /run/systemd/system/swirlgate-backup.*.d/swirlgate.conf; systemctl daemon-reload
     fi
     systemctl reset-failed swirlgate-backup.service 2>/dev/null
+    if [ -n "$BACKUP_TIMER" ]; then          # its last run is now: it has none of the suite's hours to catch up on
+        touch /var/lib/systemd/timers/stamp-swirlgate-backup.timer; systemctl start swirlgate-backup.timer
+    fi
+    BACKUP_TIMER=
 }
 backup_seen() {   # a pattern for /proc/<pid>/mountinfo: run the backup and note who sees such a mount while it goes on
     local w r p
@@ -4178,6 +4186,9 @@ backup_test() {   # [backup]: the hour, a directory, a USB disk, an NFS share
     backup_clean                              # before teardown: it empties $BENCH, a disk mounted there included
     trap 'backup_clean end >/dev/null' EXIT
     teardown >/dev/null; setup >/dev/null; install_units
+    # The timer is persistent: an hour that has passed since its last run makes it run at once, beside the suite's own
+    # runs. Stopped it starts nothing, an apply does not start it, and its loaded hour can still be read.
+    if systemctl is-active -q swirlgate-backup.timer; then BACKUP_TIMER=1; systemctl stop swirlgate-backup.timer; fi
     HOST=$(python3 -c 'import socket; from swirlgate import backup_target; print(backup_target.default_folder(socket.gethostname()))')
     UUID=$(cat /proc/sys/kernel/random/uuid); BDEV=
     [ -d $STATE ] && mv $STATE $STATE.bench-aside

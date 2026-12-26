@@ -1199,7 +1199,8 @@ def _msgid_shown(msgid: str, pages: str) -> bool:
 
 
 def _applying_texts(client, csrf, stage, priv, tmp_path) -> str:
-    """The slow-apply progress page in each of its steps."""
+    """The slow-apply progress page in each of its steps. The apply has ended when this returns: while its thread is
+    alive the console answers any other Apply with the progress page."""
     import threading
     from swirlgate.web import app as web_app
     old_wait, web_app.APPLY_WAIT = web_app.APPLY_WAIT, 0.05
@@ -1222,10 +1223,14 @@ def _applying_texts(client, csrf, stage, priv, tmp_path) -> str:
         out += client.get("/changes/pending").text
         prog.write_text('{"step": "restart", "detail": ""}')       # as the loop left it
         priv.state = before
-        return out
     finally:
         priv.apply_gate.set()
         web_app.APPLY_WAIT = old_wait
+    for _ in range(500):
+        if client.get("/changes/applying", follow_redirects=False).status_code == 303:     # to the countdown: it ended
+            return out
+        threading.Event().wait(0.02)
+    raise AssertionError("the apply did not end after its gate opened")
 
 
 def _unmatched_texts(client, csrf, stage, priv) -> str:
