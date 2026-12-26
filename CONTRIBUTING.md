@@ -85,6 +85,18 @@ in a pull request anyway and say so: a maintainer runs the checks.
 - Comments say why the code is the way it is, for a reader who was not there: no ticket or plan numbers, no
   dates of decisions, no names of anyone's machines. A test's name says what it checks.
 
+**When a version in `pyproject.toml` changes** (`dependencies`, or the `web` or `dev` extra), the file the pull-request
+check installs from changes with it: `.github/requirements-ci.txt` names every package by version and hash, and a test
+fails while the two differ. Make it again with Python 3.13 and [pip-tools](https://pypi.org/project/pip-tools/) from a
+virtual environment of its own, at the top of the tree; add `--upgrade` to move the packages that are not pinned in
+`pyproject.toml` too. `PIP_CONFIG_FILE=/dev/null` keeps a package index of your own machine out of it.
+
+```sh
+PIP_CONFIG_FILE=/dev/null pip-compile --generate-hashes --allow-unsafe --strip-extras \
+    --extra web --extra dev --build-deps-for editable \
+    --output-file .github/requirements-ci.txt pyproject.toml
+```
+
 [`AGENTS.md`](AGENTS.md) has the working rules in detail, for people and for tools.
 
 ## Sign your commits off
