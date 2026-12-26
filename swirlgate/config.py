@@ -1160,20 +1160,42 @@ def names_this_box(url) -> bool:
     return a.is_loopback or a.is_unspecified
 
 
+def address_in_disguise(host: str) -> str | None:
+    """The IPv4 address the resolver reads `host` as, when it is not written as one; None for a plain address and for a
+    name. The C library takes fewer than four parts, a bare number, hex and octal parts: `10.1`, `3232235786`,
+    `0xc0.0.2.10`, and `192.0.2.010` is 192.0.2.8. Nothing is looked up."""
+    if _ip(host, BOTH) is not None or not re.fullmatch(r"[0-9A-Fa-fXx.]+", host):
+        return None
+    try:
+        return socket.inet_ntoa(socket.inet_aton(host))
+    except OSError:
+        return None
+
+
 def fetch_url_errors(cfg: "Config", running: "Config | None" = None) -> list["ConfigError"]:
     """A URL the box fetches as root (a webhook channel, a block feed, a DNS feed) must not name the box itself:
-    the services that listen on the loopback only are not for whoever can set a URL in the console. Checked for
-    a new config only, with the other new-config checks and never in `validate`, which also runs at boot: a
-    running config that already has such a URL keeps booting, and that URL is let through."""
-    def urls(c):
-        if c is None:
-            return []
+    the services that listen on the loopback only are not for whoever can set a URL in the console. Nor may the host of
+    such a URL, or of the log export's, be an address written as something else (address_in_disguise): it reads as one
+    machine and is another. Checked for a new config only, with the other new-config checks and never in `validate`,
+    which also runs at boot: a running config that already has such a URL keeps booting, and that URL is let through."""
+    def fetched(c):
         return ([(f"notify[{i}].url", n.url) for i, n in enumerate(c.notify)]
                 + [(f"block_feed[{i}].url", f.url) for i, f in enumerate(c.block_feeds)]
                 + [(f"dns.feed[{i}].url", f.url) for i, f in enumerate(c.dns.feed)])
-    had = {u for _, u in urls(running)}
-    return [ConfigError(path, "the address is this box itself; a URL the box fetches names another machine")
-            for path, u in urls(cfg) if u not in had and names_this_box(u)]
+
+    def posted(c):                      # `validate` refuses the box itself here
+        return [("journal_export.url", c.journal_export.url)] if c.journal_export is not None else []
+    had = {u for _, u in fetched(running) + posted(running)} if running is not None else set()
+    out = [ConfigError(path, "the address is this box itself; a URL the box fetches names another machine")
+           for path, u in fetched(cfg) if u not in had and names_this_box(u)]
+    named = {e.path for e in out}
+    for path, u in fetched(cfg) + posted(cfg):
+        m = re.match(r"https?://([A-Za-z0-9.-]+)", u) if isinstance(u, str) and u not in had else None
+        address = address_in_disguise(m[1]) if m is not None and path not in named else None
+        if address is not None:
+            out.append(ConfigError(path, f"the resolver reads the host '{m[1]}' as the address {address}: write the "
+                                         "address you mean in its plain form, four decimal numbers without leading zeros"))
+    return out
 
 
 def argument_name_errors(cfg: "Config", running: "Config | None" = None) -> list["ConfigError"]:
