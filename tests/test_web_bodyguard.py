@@ -211,6 +211,19 @@ def raw_app(tmp_path):
                       sys_root=tmp_path, docs_dir=docs)
 
 
+def client_that_stays(body: bytes = b""):
+    """The `receive` of a client that sends one request and keeps the connection: after the body comes nothing more, as
+    from a real server. An app may go on listening for the disconnect while it answers."""
+    sent = []
+
+    async def receive():
+        if sent:
+            await asyncio.Event().wait()
+        sent.append(1)
+        return {"type": "http.request", "body": body, "more_body": False}
+    return receive
+
+
 def call(app, raw_path: str, method: str = "GET", body: bytes = b""):
     """One request straight into the ASGI app; (status, headers, body). Exceptions are not caught."""
     scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": method, "scheme": "https",
@@ -219,13 +232,10 @@ def call(app, raw_path: str, method: str = "GET", body: bytes = b""):
              "headers": [(b"host", b"swirlgate.test"), (b"content-length", str(len(body)).encode())]}
     out = []
 
-    async def receive():
-        return {"type": "http.request", "body": body, "more_body": False}
-
     async def send(m):
         out.append(m)
 
-    asyncio.run(app(scope, receive, send))
+    asyncio.run(app(scope, client_that_stays(body), send))
     return out[0]["status"], dict(out[0]["headers"]), b"".join(m.get("body", b"") for m in out[1:])
 
 
@@ -316,13 +326,10 @@ def call_with(app, path, extra):
              "headers": [(b"host", b"swirlgate.test"), *extra]}
     out = []
 
-    async def receive():
-        return {"type": "http.request", "body": b"", "more_body": False}
-
     async def send(m):
         out.append(m)
 
-    asyncio.run(app(scope, receive, send))
+    asyncio.run(app(scope, client_that_stays(), send))
     return out[0]["status"], dict(out[0]["headers"]), b"".join(m.get("body", b"") for m in out[1:])
 
 
