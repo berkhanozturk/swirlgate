@@ -351,6 +351,14 @@ With `[multiwan]` applied: each uplink on its own, from the service's state. A f
 
 **Usual fix:** `swirlgate uplinks` shows the state and the last probe of each; `journalctl -u swirlgate-multiwan`. Check the cable and the modem of the uplink that is down. For the shaper, add the other uplink's rates under `[sqm]`, or accept the warning.
 
+## `uplink-address`
+
+With an uplink that takes its address by DHCP: the address did not come from the box's own DHCP server (a failure: the uplink is plugged into the box's own LAN) and does not lie in one of the box's own networks (a warning: the network in front of the box uses the same range).
+
+**Why it matters:** An uplink whose cable ended up in the inside switch looks healthy: it is up and has an address, a gateway and a DNS server. All three are the box itself, and nothing reaches the internet.
+
+**Usual fix:** Put the uplink's cable into the modem or the provider's box. When the network in front of the box really uses the range of an inside network, give the inside network another one (Network, Interfaces).
+
 ## `dns-servers`
 
 The box's DNS forwarder has somewhere to ask: `[dns] upstream`, DoH servers, Unbound, or the servers the uplink learnt (DHCP or PPPoE); with several uplinks, every uplink has learnt its own. With DoH, the proxy's own log must not say that it reaches none of its servers; some reachable is green and counted.

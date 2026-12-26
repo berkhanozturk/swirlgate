@@ -273,7 +273,8 @@
 #                its main process, not tried. Needs the .deb and the console running, and the configuration in which
 #                [brain] has no link keys; purges the agent's package at the end (agent-sandbox-clean does that alone)
 #   bench.sh uplinkdns    no [dns] upstream → the DHCP lease's / PPPoE IPCP servers, a renewed lease
-#                followed without a dnsmasq restart, then back to no-resolv
+#                followed without a dnsmasq restart, then back to no-resolv; the uplink plugged into the box's own LAN
+#                takes a lease from the box itself, and doctor says so
 #   bench.sh mac          clone_mac on the uplink port: applied live, seen by the upstream, and gone again
 #   bench.sh dns-flood      one device floods the resolver with questions nobody answers; another device still resolves
 #   bench.sh console-names  the self-signed console certificate: after an apply that changes a LAN address it names the new
@@ -3448,6 +3449,14 @@ PY
     cp $BENCH/resolv.conf.before /etc/resolv.conf 
     kill "$(cat $BENCH/up-dns2.pid)" 2>/dev/null
     sed -i '/# swirlgate-bench$/d' /etc/ppp/chap-secrets; rm -f /etc/swirlgate/pppoe.secret
+    echo "-- the uplink's cable in the box's own LAN (home's switch)"
+    uplink_check() { python3 -m swirlgate.cli doctor --json | python3 -c 'import json,sys; print(next(c["level"] + " " + c["detail"] for c in json.load(sys.stdin) if c["name"] == "uplink-address"))'; }
+    in_ up ip link set u0 netns c_home
+    in_ c_home sh -c 'ip link add sw type bridge; ip link set c0 master sw; ip link set u0 master sw; ip link set u0 up; ip link set sw up'
+    $CTL apply --window 300 $BENCH/updhcp.toml >/dev/null && $CTL confirm >/dev/null
+    ok "the uplink takes a lease from the box's own DHCP server" "wait_for 60 \"ip -4 addr show lan1 | grep -q 'inet 192.168.40.'\""
+    ok "doctor fails and names the uplink and the network it is plugged into" "uplink_check | grep -q \"^fail uplink wan got its address 192.168.40.*own DHCP server: lan1 is plugged into the box's own network home\""
+    teardown >/dev/null
     echo "passed $PASS, failed $FAILS"; [ $FAILS -eq 0 ]
 }
 

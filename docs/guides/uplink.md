@@ -16,6 +16,11 @@ proto = "dhcp"
 zone = "wan"
 ```
 
+An uplink plugged into the inside network by mistake gets an address too: from the box's own DHCP server. It then looks
+connected, and nothing reaches the internet. `sudo swirlgate doctor` says so
+([`uplink-address`](../reference/doctor.md#uplink-address)), and also when the network in front of the box uses the same
+range as one of your inside networks.
+
 ## PPPoE
 
 The provider asks for a user name and password. The address and the default route come over PPP, so
