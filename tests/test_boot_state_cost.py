@@ -87,7 +87,7 @@ def _count(monkeypatch):
 def test_the_walk_stops_at_the_newest_entry_that_renders(tmp_path, monkeypatch):
     p = _history(tmp_path, [True] * 40)
     n = _count(monkeypatch)
-    record, cfg = apply._pick_fallback(p, [])
+    record, cfg = next(apply._fallback_candidates(p, []))
     assert record["used"].startswith("2025") and cfg is not None
     assert n == {"loads": 1, "renders": 1}
 
@@ -96,7 +96,7 @@ def test_an_entry_that_cannot_be_loaded_is_never_rendered(tmp_path, monkeypatch)
     p = _history(tmp_path, [True] + [False] * 39)
     n = _count(monkeypatch)
     nics(tmp_path, nic0=LAN_MAC)
-    record, _ = apply._pick_fallback(p, [])
+    record, _ = next(apply._fallback_candidates(p, []))
     assert record["used"] is not None
     assert n["loads"] == 40 and n["renders"] == 1
 
@@ -105,6 +105,5 @@ def test_a_history_with_nothing_usable_renders_nothing(tmp_path, monkeypatch):
     p = _history(tmp_path, [False] * 40)
     n = _count(monkeypatch)
     nics(tmp_path, nic0=LAN_MAC)
-    record, _ = apply._pick_fallback(p, [])
-    assert record["used"] is None
+    assert not any(record["used"] for record, _ in apply._fallback_candidates(p, []))
     assert n["renders"] == 0 and n["loads"] <= 41
