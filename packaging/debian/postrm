@@ -193,7 +193,25 @@ if [ "$1" = purge ]; then
     fi
     rm -f /etc/ssh/sshd_config.d/10-swirlgate.conf
     getent passwd swirlgate >/dev/null && deluser --system swirlgate >/dev/null 2>&1 || true
-    getent passwd swirlgate-ppp >/dev/null && deluser --system swirlgate-ppp >/dev/null 2>&1 || true
+    # pppd's user, and first what was opened to it: the next user to get its number would find it open. The log of Debian's
+    # ip-up and ip-down keeps every other entry of its access list; without one left the list goes, and the mask with it.
+    if getent passwd swirlgate-ppp >/dev/null; then
+        for f in /var/log/ppp-ipupdown.log*; do
+            [ -f "$f" ] && [ ! -L "$f" ] || continue
+            python3 -I -c 'import os, struct, sys
+path, uid, name = sys.argv[1], int(sys.argv[2]), "system.posix_acl_access"
+USER, GROUP, MASK = 2, 8, 16
+raw = os.getxattr(path, name)
+left = [e for e in struct.iter_unpack("<HHI", raw[4:]) if (e[0], e[2]) != (USER, uid)]
+if not any(e[0] in (USER, GROUP) for e in left):
+    left = [e for e in left if e[0] != MASK]
+os.setxattr(path, name, raw[:4] + b"".join(struct.pack("<HHI", *e) for e in left))' \
+                "$f" "$(getent passwd swirlgate-ppp | cut -d: -f3)" 2>/dev/null || true
+        done
+        if [ "$(stat -c %G /dev/ppp 2>/dev/null)" = swirlgate-ppp ]; then chown root:root /dev/ppp && chmod 600 /dev/ppp || true; fi
+        deluser --system swirlgate-ppp >/dev/null 2>&1 || true
+        udevadm control --reload >/dev/null 2>&1 || true
+    fi
     # The agent's user came with this package for the rules that are gone now. An agent that is still installed keeps it.
     if [ "$(dpkg-query -W -f '${db:Status-Status}' swirlagent 2>/dev/null)" != installed ]; then
         getent passwd swirlagent >/dev/null && deluser --system swirlagent >/dev/null 2>&1 || true
