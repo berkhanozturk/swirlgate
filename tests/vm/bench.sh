@@ -21,6 +21,8 @@
 #                pppd's sandbox refuses, what follows a session outside it (DNS, resolv.conf, chrony, upnp),
 #                sessions that flap, hostile notes, two sessions with [multiwan]
 #   bench.sh multiwan-share  two PPPoE uplinks in balance: how the clients' new connections are shared between them
+#   bench.sh multiwan-purge  `apt purge` with two PPPoE and with two static uplinks in use: no rule, route, address or resolver
+#                file of [multiwan] stays. Needs the .deb of the installed version in dist/, which it installs again at the end
 #   bench.sh pppoe-upgrade  a session started by an older package, upgraded under it: its next ip-down and ip-up
 #                leave DNS, resolv.conf and chrony right, and a remove gives Debian's hooks back. Needs
 #                SWIRLGATE_BENCH_OLD_DEB and SWIRLGATE_BENCH_NEW_DEB (paths on this machine); ends with the new one installed
@@ -1613,6 +1615,58 @@ PY
     networkctl reconfigure eth0; ok "the VM has its own way out again" "wait_for 20 \"ip route show default | grep -q 'dev eth0'\""
     chronyc online >/dev/null       # each source starts with a burst; the next suite wants them past it
     ok "and its time sources" "wait_for 40 \"chronyc activity | grep -q '^[1-9][0-9]* sources online'\""
+    echo "passed $PASS, failed $FAILS"; [ $FAILS -eq 0 ]
+}
+ours_left() {   # what [multiwan] has in the kernel: rules of its band, the uplinks' tables, its routes in main, the copies on lo
+    ip -4 rule show | grep -E '^[1-3][0-9][0-9]:'
+    ip -4 route show table all | grep -E 'table 10[1-8]( |$)|proto 250( |$)'
+    ip -4 -o addr show dev lo | grep 'lo:uplink'
+    nft list tables | grep multiwan
+}
+purge_and_look() {   # what
+    ok "$1: the control: rules, tables and routes are there" "wait_for 30 'ip -4 rule show | grep -q ^300: && ip -4 route show table 101 | grep -q default && ip -4 route show table main proto 250 | grep -q default'"
+    ok "$1: and the box asks its own resolver" "wait_for 20 \"head -1 /etc/resolv.conf | grep -q '^# swirlgate: with several uplinks'\""
+    apt-get purge -y -q swirlgate >/dev/null 2>&1
+    no "$1: the package is gone" "dpkg -s swirlgate"
+    eq "$1: nothing of [multiwan] is left" "ours_left" ""
+    ok "$1: the box has its resolver file back" "cmp /etc/resolv.conf $BENCH.keep/resolv.plain"
+    tar -C / -xf $BENCH.keep/state.tar
+    env -u PYTHONPATH DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$DEB" >/dev/null 2>&1; systemctl daemon-reload
+}
+multiwan_purge_test() {
+    echo "== apt purge while several uplinks are in use"
+    local DEB n; DEB=$REPO/dist/swirlgate_$(dpkg-query -W -f '${Version}' swirlgate)_all.deb
+    [ -f "$DEB" ] || { echo "FAIL  $DEB is missing"; return 1; }
+    teardown >/dev/null; setup >/dev/null; mkdir -p $BENCH.keep
+    tar -C / --exclude=var/lib/swirlgate/debug-shell -cf $BENCH.keep/state.tar etc/swirlgate var/lib/swirlgate 2>/dev/null
+    # networkd told to keep what is not its own: what goes is then the purge's doing
+    mkdir -p /run/systemd/networkd.conf.d
+    printf '[Network]\nManageForeignRoutingPolicyRules=no\nManageForeignRoutes=no\n' > /run/systemd/networkd.conf.d/90-bench.conf
+    systemctl restart systemd-networkd
+    isp_up 10.64.0.1; pppoe_config; second_isp; multi_config; plain_resolver; cp $BENCH/resolv.plain $BENCH.keep/
+    for n in wan wan2; do printf 'benchpass\n' | $CTL pppoe-password --network $n >/dev/null; done
+    $CTL apply --window 300 $BENCH/multi.toml >/dev/null 2>&1 && $CTL confirm >/dev/null
+    ok "two PPPoE uplinks: the sessions' addresses are on lo too" "wait_for 60 '[ \$(ip -4 -o addr show dev lo | grep -c lo:uplink) = 2 ]'"
+    purge_and_look "two PPPoE uplinks"
+    teardown >/dev/null; setup >/dev/null; plain_resolver
+    ip link add lan7 address 02:00:00:00:00:07 type veth peer name u1 netns up
+    in_ up ip link set u1 up; in_ up ip addr add 10.65.0.1/24 dev u1
+    python3 - <<PY
+import dataclasses, sys; sys.path.insert(0, "$REPO")
+from pathlib import Path
+from swirlgate import config
+cfg, _ = config.load(Path("$BENCH/bench.toml"))
+w = cfg.network("wan"); w.gateway = "100.64.0.1"; cfg.routes = []
+cfg.ports.append(config.Port("lan7", "02:00:00:00:00:07"))
+cfg.networks.append(dataclasses.replace(w, name="wan2", ports=["lan7"], address="10.65.0.2/24", gateway="10.65.0.1"))
+cfg.multiwan = config.Multiwan(probe_targets=["198.51.100.1", "10.9.0.2"])
+Path("$BENCH/static.toml").write_text(config.dumps(cfg))
+PY
+    $CTL apply --window 300 $BENCH/static.toml >/dev/null 2>&1 && $CTL confirm >/dev/null
+    purge_and_look "two static uplinks"
+    rm -rf $BENCH.keep /run/systemd/networkd.conf.d/90-bench.conf; systemctl restart systemd-networkd
+    sed -i '/# swirlgate-bench$/d' /etc/ppp/chap-secrets; rm -f /etc/swirlgate/pppoe*.secret
+    teardown >/dev/null
     echo "passed $PASS, failed $FAILS"; [ $FAILS -eq 0 ]
 }
 second_isp() {   # pppoe-server on u1 behind lan7
@@ -7688,7 +7742,7 @@ case "${1:-all}" in
     backup) backup_test ;;
     suricata) suricata_test ;; ips) ips_test ;; openvpn) openvpn_test ;; ups) ups_test ;; metrics) metrics_test ;; mac) mac_test ;; uplinkdns) uplinkdns_test ;; blocklist) blocklist_test ;; doh) doh_test ;; unbound) unbound_test ;; records) records_test ;; wg) wg_test ;; sqm) sqm_test ;; pppoe) pppoe_test ;; pppoe-upgrade) pppoe_upgrade_test ;; ntp) ntp_test ;; vlan) vlan_test ;; zeek) zeek_test ;; export) export_test ;; builtins) builtins_test ;; priv) priv_test ;; sshkeys) sshkeys_test ;; hostname) hostname_test ;; system) system_test ;; v6) v6_test ;; feeds) feeds_test ;; geoip) geoip_test ;; notify) notify_test ;; policy) policy_test ;; mdns) mdns_test ;; counters) counters_test ;; crowdsec) crowdsec_test ;; updates) updates_test ;;
     snapshots) snapshots_test ;; snapshots-check) snapshots_check ;;
-    multiwan-share) multiwan_share_test ;;
+    multiwan-share) multiwan_share_test ;; multiwan-purge) multiwan_purge_test ;;
     pppoe-reboot-arm) pppoe_reboot_arm single ;; multiwan-reboot-arm) pppoe_reboot_arm multi ;; isp-boot) isp_boot ;; pppoe-reboot-clean) pppoe_reboot_clean ;; pppoe-reboot-check) pppoe_reboot_check ;;
     reboot-arm) reboot_arm ;; reboot-check) reboot_check ;; pin-arm) pin_arm ;; pin-check) pin_check ;;
     setup) setup ;; apply) do_apply ;; check) check ;; rollback-test) rollback_test ;; teardown) teardown ;;

@@ -82,6 +82,23 @@ bridges_delete() {
         ip link delete dev "$b" type bridge >/dev/null 2>&1 || true
     done
 }
+# What swirlgate-multiwan.service wrote outside its nft table: the policy rules (its band, priorities 100-399), the uplinks'
+# routing tables, the main table's routes of its protocol and the copies of the PPPoE addresses on the loopback device.
+# Its own cleanup cannot do it here, as the code is gone. networkd drops foreign rules and routes from a link it
+# reconfigures, but not the loopback copies, and nothing at all where the admin told it to keep them
+# (ManageForeignRoutingPolicyRules=, ManageForeignRoutes=). Only with the settings file there: without it the service is
+# off and a rule with such a priority is the admin's.
+multiwan_off() {
+    [ -f /run/swirlgate/multiwan-settings.json ] || return 0
+    for p in $(ip -4 rule show 2>/dev/null | sed -n 's/^\([1-3][0-9][0-9]\):.*/\1/p'); do
+        ip -4 rule del priority "$p" >/dev/null 2>&1 || true
+    done
+    for t in $(sed -n 's/^ *"table": \([0-9][0-9]*\),*$/\1/p' /run/swirlgate/multiwan-settings.json); do
+        ip -4 route flush table "$t" >/dev/null 2>&1 || true
+    done
+    ip -4 route flush table main proto 250 >/dev/null 2>&1 || true
+    ip -4 addr flush dev lo label lo:uplink >/dev/null 2>&1 || true
+}
 if [ "$1" = purge ] && [ -s /var/lib/swirlgate/package-units ]; then
     # The purge takes the box's own addresses away, so an SSH session through an inside port is cut on the
     # way; the purge must not die with it (a hangup, a reader gone): it runs to the end, then dpkg finishes or, when
@@ -109,6 +126,7 @@ if [ "$1" = purge ] && [ -s /var/lib/swirlgate/package-units ]; then
         [ -z "$router" ] || networkd_files_off
         [ -z "$router" ] || bridges_delete
         [ -z "$router" ] || forwarding_off
+        multiwan_off
         for t in "inet swirlgate" "bridge swirlgate" "netdev swirlgate" "inet swirlgate_crowdsec" "ip swirlgate_multiwan" "arp swirlgate"; do
             nft delete table $t >/dev/null 2>&1 || true
         done
@@ -135,6 +153,19 @@ resolver_back() {
         if cmp -s "$kept" "$f"; then rm -f "$kept"; fi
     done
 }
+# With several uplinks the file names the box's own resolver, which a purge stops: the file from before comes back, unless
+# something has written another since. A remove leaves it, as that resolver runs on. Before resolver_back: the file from
+# before may be a PPPoE session's.
+multiwan_resolver_back() {
+    kept=/var/lib/swirlgate/multiwan/resolv.conf.orig
+    [ -f "$kept" ] && [ -f /etc/resolv.conf ] && [ ! -L /etc/resolv.conf ] || return 0
+    if head -n 1 /etc/resolv.conf | grep -q '^# swirlgate: with several uplinks'; then
+        cat "$kept" > /etc/resolv.conf || return 1
+    fi
+}
+if [ "$1" = purge ]; then
+    multiwan_resolver_back || echo "swirlgate: could not put /etc/resolv.conf back; it names the resolver that was removed" >&2
+fi
 if [ "$1" = remove ] || [ "$1" = purge ]; then
     for d in up down; do
         dpkg-divert --package swirlgate --remove --rename --quiet --divert "/etc/ppp/ip-$d.d/0000usepeerdns.swirlgate.disabled" \
