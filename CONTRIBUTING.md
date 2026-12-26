@@ -99,6 +99,18 @@ PIP_CONFIG_FILE=/dev/null pip-compile --generate-hashes --allow-unsafe --strip-e
     --output-file .github/requirements-ci.txt pyproject.toml
 ```
 
+**Dependabot proposes the next versions of the test tools and the fuzzer** once a week, in one pull request
+(`.github/dependabot.yml`; the packages pinned to Debian's version are left out). It changes a version and its hashes in
+`pyproject.toml` and in the two files under `.github/`, but it edits the lines and does not work out the dependencies
+again. A maintainer finishes the pull request on its branch:
+
+- A test says that `pyproject.toml` and a requirements file differ: put the new version into the one that lacks it, then make
+  `.github/requirements-ci.txt` again with the command above.
+- `pip install --require-hashes` stops at a package without a hash, or at two versions that do not fit together: a new version
+  brought a dependency or a limit along. Make `.github/requirements-ci.txt` again with the command above;
+  `.github/requirements-fuzz.txt` is kept by hand, so add the package there with its version and hash.
+- A new `ruff` reports something new: mend it in the same pull request, or leave `ruff` where it is.
+
 [`AGENTS.md`](AGENTS.md) has the working rules in detail, for people and for tools.
 
 ## Sign your commits off
