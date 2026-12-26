@@ -175,7 +175,14 @@ the box**: the firewall marks a failed login, and a refused try, for such a name
 the name itself: the `events` answer shows the actor *(not signed in)* and the address alone), and `login_probes` (8) of those marked rows within the
 window raise `login.failures`. So five logins for names that do not exist and three more tries the limit refused
 for such a name raise it within a minute, while five mistypes of your own password followed by five refused tries
-with your own name raise nothing. The facts say `count` (the real failed logins), `unknown_user` (the marked
+with your own name raise nothing.
+
+At most 60 failed console logins a minute have a row of their own, all addresses together. The last 30 of those rows are
+for addresses that have none in that minute yet, so a few that fail again and again do not hide another. The rest are one
+row, `login.fail.more`: *12 more failed sign-ins from 9 sources in this minute were not listed*. The signal counts them,
+and is then about the box and not about one device.
+
+The facts say `count` (the real failed logins), `unknown_user` (the marked
 tries) and `rate_limited` (the refused tries held, whoever they were for). The signal is the same signal, with the
 same weight (3).
 

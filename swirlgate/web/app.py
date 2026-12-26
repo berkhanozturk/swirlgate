@@ -38,7 +38,7 @@ from swirlgate import (__version__, actions, addon_summary, audit, bootmark, bra
                        status, storage, sysinfo, users)
 from swirlgate.modules import ups
 from swirlgate.web.bodyguard import BodyGuard
-from swirlgate.web import signin_wait
+from swirlgate.web import login_rows, signin_wait
 from swirlgate.web.hostcheck import HostCheck
 from swirlgate.web.staging import MOVED_UNDER_STAGED, NO_PORT_MATCHES, NOTHING_TO_ROLL_BACK, REBASE_REFUSED, SWEEP_FAILED, SWEEP_REMOVED, Staging, apply_audit_detail, apply_failed
 
@@ -365,6 +365,14 @@ def create_app(state_dir: Path | None = None, staging: Staging | None = None,
     # (the tests drive it without a thread).
     own_sampler = sampler or sysinfo.Sampler(sys_root)
 
+    def count_failed(detail: str) -> None:          # from a timer's thread too: a connection of its own
+        c = db.connect(state)
+        try:
+            audit.record(c, audit.NOT_SIGNED_IN, login_rows.MORE, detail)
+        finally:
+            c.close()
+    failed_rows = login_rows.FailedSignins(count_failed)
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         # a lifespan, not add_event_handler("startup"): Starlette 1.x removed the event handlers
@@ -374,6 +382,7 @@ def create_app(state_dir: Path | None = None, staging: Staging | None = None,
         flush = getattr(_app.state, "mcp_flush", None)      # the brain's counted read calls, written when the process stops
         if flush is not None:
             flush()
+        failed_rows.flush()
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
@@ -394,6 +403,7 @@ def create_app(state_dir: Path | None = None, staging: Staging | None = None,
     app.state.sys_root = sys_root
     app.state.sampler = own_sampler
     app.state.state_dir = state
+    app.state.failed_rows = failed_rows
     app.state.brain_throttle = brain.Throttle()      # brain.refused's rhythm
     failures: dict[str, list[tuple[float, str]]] = {}      # key -> (slot, account name) of the tries in the window
     app.state.signin_failures = failures
@@ -793,7 +803,8 @@ def create_app(state_dir: Path | None = None, staging: Staging | None = None,
             raise
         if user is None:
             settle(key, slot, "wrong", name)
-            audit.record(conn, audit.NOT_SIGNED_IN, "login.fail", audit.login_detail(ip, username))
+            if failed_rows.listed(signin_wait.source_of(ip)):
+                audit.record(conn, audit.NOT_SIGNED_IN, "login.fail", audit.login_detail(ip, username))
             log_login("failed", ip, username)
             return render(request, "login.html", 401, username=username, next=safe_next(next),
                           error="Wrong username or password.")
