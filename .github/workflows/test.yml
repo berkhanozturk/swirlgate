@@ -7,16 +7,53 @@ permissions:
   contents: read
 jobs:
   test:
-    # Debian 13 (trixie) ships Python 3.13; the [web] pins match its packages.
     runs-on: ubuntu-24.04
+    container:
+      # What a box runs: Debian 13, with Debian's own Python and Debian's builds of the console's libraries. Debian mends
+      # those without changing their version numbers, so a copy from PyPI with the same number is other code. The packages
+      # come from the archive of the day and not from the image, so an older digest here costs only a longer apt run.
+      image: debian:13@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+      # The firewall tests give their rule sets to `nft -c` and make network namespaces, which a plain container may not.
+      # The machine under it lives for this one job.
+      options: --privileged
+    defaults:
+      run:
+        shell: bash                     # in a container the default is sh
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      # A console library or an nft that is missing is a failure, not a skipped test.
+      SWIRLGATE_REQUIRE_WEB: "1"
+      SWIRLGATE_REQUIRE_NFT: "1"
     steps:
+      # First line: what the checkout needs. Second: the package's Python `Depends:` (packaging/build-deb.sh); a test
+      # compares the two lists. Third: the test tools, at Debian's versions. Rest: the programs the tests call.
+      - name: install Debian's packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates git \
+            python3 python3-fastapi python3-uvicorn python3-jinja2 python3-python-multipart python3-tomli-w \
+            python3-httpx python3-pytest python3-pytest-xdist python3-setuptools python3-venv \
+            apt-utils cpio curl e2fsprogs gpg gpg-agent gpgv iproute2 nftables nodejs openssl rclone rsync sudo \
+            systemd xz-utils
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.13"
-      # Every package by version and hash, the build backend too, so nothing is fetched that this file does not name.
-      # CONTRIBUTING.md says how the file is made.
-      - run: python -m pip install --require-hashes -r .github/requirements-ci.txt
-      - run: python -m pip install --no-deps --no-build-isolation -e .
-      - run: python -m ruff check
-      - run: python -m pytest -q -n auto
+          persist-credentials: false
+      # The virtual environment holds the linter and swirlgate itself, and takes everything else from Debian's packages.
+      # The linter's version decides its result, and Debian has no package of it.
+      - name: install the linter, by version and hash
+        run: |
+          python3 -m venv --system-site-packages /opt/check
+          /opt/check/bin/python -m pip install --require-hashes -r .github/requirements-ci.txt
+      - run: /opt/check/bin/python -m pip install --no-index --no-deps --no-build-isolation -e .
+      - run: /opt/check/bin/python -m ruff check
+      # As an ordinary user who may use sudo: some tests check what somebody other than root is refused. setpriv leaves
+      # the environment as it is, so PATH still has the sbin directories, where nft is.
+      - name: run the tests
+        run: |
+          useradd --create-home tester
+          echo 'tester ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/tester
+          mkdir /home/tester/.cache               # a test makes its directories there
+          chown -R tester: /home/tester .
+          setpriv --reuid=tester --regid=tester --init-groups \
+            env HOME=/home/tester /opt/check/bin/python -m pytest -q -n auto -rs

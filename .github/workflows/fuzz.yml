@@ -13,19 +13,37 @@ jobs:
   fuzz:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    # Debian's packages on Debian, for the reasons test.yml gives: the form parser fuzzed here is the one a box runs.
+    container:
+      image: debian:13@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+      options: --shm-size=1g            # tools/fuzz.sh keeps the targets' files in /dev/shm, 64 MB by default
+    defaults:
+      run:
+        shell: bash                     # in a container the default is sh
     env:
+      DEBIAN_FRONTEND: noninteractive
       SECONDS_EACH: ${{ github.event_name == 'pull_request' && '20' || '330' }}
     steps:
+      # First line: what the checkout needs. Second: the package's Python `Depends:` (packaging/build-deb.sh); a test
+      # compares the two lists.
+      - name: install Debian's packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates git \
+            python3 python3-fastapi python3-uvicorn python3-jinja2 python3-python-multipart python3-tomli-w \
+            python3-venv
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-      - run: "python -m pip install --require-hashes --only-binary=:all: -r .github/requirements-fuzz.txt"
+      # The virtual environment holds the fuzzer only and takes everything else from Debian's packages.
+      - name: install the fuzzer, by version and hash
+        run: |
+          python3 -m venv --system-site-packages /opt/fuzz
+          /opt/fuzz/bin/python -m pip install --require-hashes --only-binary=:all: -r .github/requirements-fuzz.txt
       - run: tools/fuzz.sh "$SECONDS_EACH" "$RUNNER_TEMP/fuzz"
         env:
-          PYTHON: python
+          PYTHON: /opt/fuzz/bin/python
       - name: keep the inputs that broke a target
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
