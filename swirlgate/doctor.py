@@ -1516,7 +1516,7 @@ def check_snapshots(root: Path, st: dict, is_root: bool = True) -> Check:
     snapper = st.get("snapper") or {}
     if not snapper.get("present"):
         return Check("snapshots", "warn", "apt upgrades are not snapshotted",
-                     "snapper create-config -f btrfs -c root /, and the apt hook that takes a "
+                     "snapper -c root create-config /, and the apt hook that takes a "
                      "snapshot before the transaction")
     snaps = st.get("snapshots") or []
     listed = next((e for e in st.get("errors") or [] if e.startswith("snapshots:")), None)
@@ -1570,7 +1570,7 @@ def check_snapshot_space(st: dict) -> Check:
         return Check("snapshot-space", "warn",
                      f"{pct * 100:.0f}% of the device free, under {FREE_WARN * 100:.0f}%"
                      f" ({snapshots.fmt_size(free)} of {snapshots.fmt_size(total)}){quotas}",
-                     "snapper -c root modify-config --set-number-limit NUMBER_LIMIT=5, or delete "
+                     "snapper -c root set-config NUMBER_LIMIT=10 (five pairs), or delete "
                      "a snapshot you do not need"
                      + ("; quotas are off, so snapper's SPACE_LIMIT cannot help you"
                         if not space.get("quotas") else ""))

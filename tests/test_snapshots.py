@@ -9,6 +9,7 @@ subvolume ids, and mv/snapshot/delete that change them — so the rename sequenc
 sequence, including what it looks like when one of the steps fails.
 """
 import json
+import re
 import subprocess
 from datetime import datetime
 from pathlib import Path
@@ -1324,3 +1325,15 @@ def test_a_post_snapshot_is_refused_without_the_staging_text(monkeypatch, capsys
     assert "#4 is a post snapshot (its pre is #3)" in err
     assert "roll the operating system back" not in out and "can be cancelled" not in out
     assert verbs_of(calls) == []
+
+
+@pytest.mark.parametrize("limit, pairs", [("20", "10"), ("10", "5"), ("10-20", "10"), ("", "?"), ("many", "?")])
+def test_snappers_limit_counts_snapshots_and_a_pair_is_two(limit, pairs):
+    assert snapshots.kept_pairs({"NUMBER_LIMIT": limit}) == pairs
+
+
+def test_the_installer_keeps_the_ten_pairs_the_guide_promises():
+    root = Path(__file__).resolve().parents[1]
+    [limit] = re.findall(r"set-config .*\bNUMBER_LIMIT=(\d+)", (root / "installer/late.sh").read_text())
+    assert snapshots.kept_pairs({"NUMBER_LIMIT": limit}) == "10"
+    assert "The newest ten pairs are kept" in (root / "docs/guides/snapshots.md").read_text()
