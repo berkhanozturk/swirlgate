@@ -22,11 +22,12 @@ reader promises), or an input that takes 10 seconds. The text at the top of each
 
 ## Run one
 
-Atheris has wheels for x86-64 Linux; elsewhere pip builds it and needs `clang` with libFuzzer. Use Python 3.13 and a
-virtual environment of its own: the fuzzer is no dependency of swirlgate.
+PyPI has Atheris for x86-64 Linux only; elsewhere it is built from its own repository, with a `clang` that has libFuzzer. Use
+Debian 13 and a virtual environment of its own that sees Debian's packages: the parser fuzzed is then the one a box runs, and
+the fuzzer is no dependency of swirlgate. `.github/workflows/fuzz.yml` lists the packages.
 
 ```sh
-python3.13 -m venv /tmp/fuzz-venv
+python3 -m venv --system-site-packages /tmp/fuzz-venv
 /tmp/fuzz-venv/bin/pip install --require-hashes -r .github/requirements-fuzz.txt
 PYTHON=/tmp/fuzz-venv/bin/python tools/fuzz.sh 60 /tmp/fuzz-out dns_query_log
 ```
