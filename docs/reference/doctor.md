@@ -121,9 +121,9 @@ AppArmor is enabled in the kernel (Debian's default).
 
 ## `sudo`
 
-No passwordless sudo rule is left on the box.
+No passwordless sudo rule is left on the box. A rule for named commands only (`NOPASSWD: /usr/bin/swirlgate doctor`) is a warning too, and the check lists the commands; a rule with `ALL`, an alias, or a pattern or a directory in place of a command counts as one for everything.
 
-**Why it matters:** A NOPASSWD rule makes any login as that user a root login.
+**Why it matters:** `NOPASSWD: ALL` makes any login as that user a root login. A rule that names commands lets such a login run exactly those as root, which is as safe as they are: an editor or an interpreter among them is a root login again.
 
 **Usual fix:** Delete the named file under `/etc/sudoers.d/`. The console reaches root through its own helper socket, not sudo.
 
