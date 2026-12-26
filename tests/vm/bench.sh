@@ -23,11 +23,12 @@
 #   bench.sh multiwan-share  two PPPoE uplinks in balance: how the clients' new connections are shared between them
 #   bench.sh multiwan-purge  `apt purge` with two PPPoE and with two static uplinks in use: no rule, route, address or resolver
 #                file of [multiwan] stays. Needs the .deb of the installed version in dist/, which it installs again at the end
-#   bench.sh pppoe-sandbox  the part of `pppoe` about what a taken-over pppd can reach, alone: files, systemd, sockets
+#   bench.sh pppoe-sandbox  the part of `pppoe` about what a taken-over pppd can reach, alone: files, systemd, sockets. And
+#                what a pppd that is not root needs: its user, /dev/ppp, notes and scripts of another user's
 #   bench.sh pppoe-line   a session on a tagged VLAN with a cloned MAC and an MTU of its own: IPv6CP, a delegated prefix over it,
 #                and three redials by the same pppd
 #   bench.sh pppoe-upgrade  a session started by an older package, upgraded under it: its next ip-down and ip-up
-#                leave DNS, resolv.conf and chrony right, and a remove gives Debian's hooks back. Needs
+#                leave DNS, resolv.conf and chrony right, and a remove gives Debian's hooks back. Also the way back to it. Needs
 #                SWIRLGATE_BENCH_OLD_DEB and SWIRLGATE_BENCH_NEW_DEB (paths on this machine); ends with the new one installed
 #   bench.sh pppoe-reboot-arm | multiwan-reboot-arm   one PPPoE session, or two with [multiwan], then REBOOT. With
 #                SWIRLGATE_BENCH_OLD_DEB and SWIRLGATE_BENCH_NEW_DEB the session is started by the old package and the new one
@@ -1281,6 +1282,51 @@ no_root_left() {   # unit, its password file: a taken-over pppd has the network 
     kill $f
     eq "$unit: none of the host's sockets is reachable from inside" "reachable_sockets $unit" ""
 }
+without_root() {     # one session up: what a pppd that is not root needs of the box, and what is there when that is missing
+    local d=/run/swirlgate/uplink-dns hook=/etc/ppp/ip-up.d/bench-mine t
+    echo "-- a note another user's hook left half-way"
+    systemctl stop swirlgate-uplink-dns.path; rm -f $d/ppp-wan $d/.changed; echo "nameserver 198" > $d/.ppp-wan.tmp
+    note up 10.64.0.1
+    eq "one of root's does not stop pppd's user" "cat $d/ppp-wan; stat -c %U $d/ppp-wan; ls -A $d | grep -c tmp" "nameserver 10.64.0.1
+swirlgate-ppp
+0"
+    rm -f $d/ppp-wan $d/.changed $d/.ppp-wan.tmp; setpriv --reuid=swirlgate-ppp --regid=swirlgate-ppp --clear-groups sh -c "echo 'nameserver 198' > $d/.ppp-wan.tmp"
+    PPP_IFACE=ppp-wan DNS1=10.64.0.1 DNS2='' setpriv --bounding-set=-all,+net_admin,+net_raw sh /etc/ppp/ip-up.d/swirlgate-uplink-dns
+    eq "one of pppd's user does not stop a session of an older version, root without the right to write everywhere" \
+       "cat $d/ppp-wan; stat -c %U $d/ppp-wan; ls -A $d | grep -c tmp" "nameserver 10.64.0.1
+root
+0"
+    systemctl start swirlgate-uplink-dns.path
+    echo "-- an owner's script for root alone"
+    printf '#!/bin/sh\n[ "$PPP_IFACE" = ppp-wan ] || exit 0      # the fake ISP runs it too\necho ran >> /run/swirlgate/uplink-dns/.bench-ran\nsetpriv --reuid=65534 true 2>/dev/null && echo gave-up >> /run/swirlgate/uplink-dns/.bench-ran\nexit 0\n' > $hook
+    chmod 700 $hook; systemctl restart swirlgate-pppoe.service
+    ok "the session comes up" "wait_for 40 session_new 10.64.0.1"
+    no "without the script" "test -e $d/.bench-ran"
+    ok "which the doctor says" "$CTL doctor --json | grep -q 'passes over what that user may not run or read: $hook'"
+    chmod 755 $hook; systemctl restart swirlgate-pppoe.service; wait_for 40 session_new 10.64.0.1
+    eq "opened, it runs, and is refused when it asks to be another user" "cat $d/.bench-ran" "ran"
+    ok "and the doctor is content" "$CTL doctor --json | grep -q 'pppd can run and read what is kept for it'"
+    rm -f $hook $d/.bench-ran
+    echo "-- the user is not there: an upgrade that was cut off before its last step"
+    systemctl stop swirlgate-pppoe.service; userdel swirlgate-ppp; groupdel swirlgate-ppp 2>/dev/null
+    no "the control: there is no such user or group" "getent passwd swirlgate-ppp || getent group swirlgate-ppp"
+    systemctl start swirlgate-pppoe.service
+    ok "the session's start makes it and dials" "wait_for 40 session_new 10.64.0.1"
+    eq "as the package does: no shell, no home, no password" "getent passwd swirlgate-ppp | cut -d: -f6,7; passwd -S swirlgate-ppp | cut -d' ' -f2" "/nonexistent:/usr/sbin/nologin
+L"
+    eq "its pppd may run Debian's by the group dip" "id -nG $(id -u swirlgate-ppp); sed -n 's/^Groups:[[:space:]]*//p' /proc/\$(systemctl show -p MainPID --value swirlgate-pppoe.service)/status | tr ' ' '\n' | grep -cx \$(getent group dip | cut -d: -f3)" "swirlgate-ppp
+1"
+    echo "-- the device's node is not there, and comes with the module"
+    udevadm control --reload          # the rule names the group by its number, and it has another now
+    systemctl stop swirlgate-pppoe.service; pkill -x pppoe-server; in_ up pkill pppd; sleep 2
+    wait_for 20 'for m in pppoe pppox ppp_async ppp_deflate bsd_comp ppp_mppe ppp_generic; do modprobe -r $m; done; ! lsmod | grep -q ^ppp_generic'
+    rm -f /dev/ppp
+    no "the control: neither module nor node" "lsmod | grep -q ^ppp_generic || test -e /dev/ppp"
+    modprobe ppp_generic; udevadm settle
+    eq "udev opens it to pppd's group" "stat -c '%a %U %G' /dev/ppp" "660 root swirlgate-ppp"
+    isp_up 10.64.0.1; systemctl start swirlgate-pppoe.service
+    ok "and the session dials" "wait_for 60 session_new 10.64.0.1"
+}
 pppoe_sandbox_test() {      # the part of `pppoe` about what pppd can reach, alone
     echo "== what a taken-over pppd can reach"
     teardown >/dev/null; setup >/dev/null; install_units
@@ -1291,6 +1337,7 @@ pppoe_sandbox_test() {      # the part of `pppoe` about what pppd can reach, alo
     sandboxed swirlgate-pppoe.service 0000000000003000 user
     confined swirlgate-pppoe.service
     no_root_left swirlgate-pppoe.service /etc/swirlgate/pppoe.secret
+    without_root
     sed -i '/# swirlgate-bench$/d' /etc/ppp/chap-secrets; rm -f /etc/swirlgate/pppoe.secret
     teardown >/dev/null
     echo "passed $PASS, failed $FAILS"; [ $FAILS -eq 0 ]
@@ -1969,6 +2016,29 @@ root"
     $swg apply --window 300 $BENCH/bench.toml >/dev/null 2>&1 && $swg confirm >/dev/null
     ip link del lan7 2>/dev/null; restore_resolver
 }
+pppoe_downgrade_two() {   # the way back with two sessions up, whose pppds are not root
+    echo "-- two sessions, and the older package under them"
+    teardown >/dev/null; setup >/dev/null; $install "$SWIRLGATE_BENCH_NEW_DEB" >/dev/null 2>&1; systemctl daemon-reload
+    isp_up 10.64.0.1; pppoe_config; second_isp; multi_config; plain_resolver
+    local n d=/run/swirlgate/uplink-dns f=/run/swirlgate/uplink-servers.conf
+    for n in wan wan2; do printf 'benchpass\n' | env -u PYTHONPATH swirlgate pppoe-password --network $n >/dev/null; done
+    systemctl start swirlgate-render.service
+    $swg apply --window 300 $BENCH/multi.toml >/dev/null && $swg confirm >/dev/null
+    ok "both are up, with notes of pppd's user" "wait_for 60 '[ \"\$(stat -c %U $d/ppp-wan $d/ppp-wan2 | xargs)\" = \"swirlgate-ppp swirlgate-ppp\" ]'"
+    ok "the box has both sessions' servers" "wait_for 15 'grep -q @ppp-wan\$ $f && grep -q @ppp-wan2\$ $f'"
+    $install "$SWIRLGATE_BENCH_OLD_DEB" > $BENCH/down.out 2>&1; systemctl daemon-reload; sleep 3
+    eq "the older package is installed" "grep -c ^User= /usr/lib/systemd/system/swirlgate-pppoe@.service" "0"
+    eq "it says once what to start again" "tr -d '\r' < $BENCH/down.out | grep -o 'sudo systemctl restart swirlgate-pppoe.*'" \
+       "sudo systemctl restart swirlgate-pppoe@wan.service swirlgate-pppoe@wan2.service"
+    ok "it still has both sessions' servers" "grep -q @ppp-wan\$ $f && grep -q @ppp-wan2\$ $f"
+    for n in wan wan2; do
+        systemctl restart swirlgate-pppoe@$n.service
+        ok "ppp-$n started again: its pppd is root's, and so is its note" \
+           "wait_for 40 '[ \"\$(stat -c %U $d/ppp-$n)\" = root ] && [ \"\$(pstat \$(systemctl show -p MainPID --value swirlgate-pppoe@$n.service) Uid)\" = 0 ]' && wait_for 20 'grep -q @ppp-$n\$ $f'"
+    done
+    $swg apply --window 300 $BENCH/bench.toml >/dev/null 2>&1 && $swg confirm >/dev/null
+    ip link del lan7 2>/dev/null; restore_resolver
+}
 pppoe_upgrade_test() {
     echo "== an upgrade under a running PPPoE session"
     if [ ! -f "${SWIRLGATE_BENCH_OLD_DEB:-}" ] || [ ! -f "${SWIRLGATE_BENCH_NEW_DEB:-}" ]; then
@@ -1978,6 +2048,7 @@ pppoe_upgrade_test() {
     local swg="env -u PYTHONPATH swirlgate" install="env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --allow-downgrades --reinstall"
     local pid
     pppoe_upgrade_two
+    pppoe_downgrade_two
     echo "-- one session"
     teardown >/dev/null; setup >/dev/null
     $install "$SWIRLGATE_BENCH_OLD_DEB" >/dev/null 2>&1; systemctl daemon-reload

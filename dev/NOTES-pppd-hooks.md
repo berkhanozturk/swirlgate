@@ -77,7 +77,9 @@ as ambient ones. What stood in the way, and what was tried on the test host:
   for `CAP_NET_ADMIN`, the discovery socket for `CAP_NET_RAW`. File capabilities would not help: the check is of the uid,
   and `NoNewPrivileges=` switches them off.
 - So a seccomp filter answers `getuid` and `geteuid` with 0, and `setuid` and `setresuid` (glibc's `seteuid`) too, which pppd
-  calls before a hook and around opening files: a filter may end a call with "errno 0", which is success. In systemd's own
+  calls before a hook and around opening files: a filter may end a call with "errno 0", which is success. Read in pppd's source
+  and its PPPoE plugin: the uid they set is 0 or what `getuid` just said. So the two are answered for 0 and for "no change" alone;
+  for any other uid the kernel refuses, and a hook that wants to give its rights up hears of it. In systemd's own
   words that would be `SystemCallFilter=getuid:0`, but it says "Allow-listed system calls cannot take error number, ignoring". So
   setpriv(1) loads it (`tools/pppd_uid_filter.py` writes it at build time) and then becomes pppd. It takes no compiler and no
   interpreter at a dial, and pppd stays Debian's.
@@ -92,6 +94,13 @@ as ambient ones. What stood in the way, and what was tried on the test host:
 
 What followed from the other uid:
 
+- The user comes from `sysusers.d`. systemd-sysusers.service alone would not make it on a box whose upgrade was cut off before
+  postinst: at a boot it runs only when `/usr` is newer than `/etc/.updated`, and dpkg leaves the time of `/usr` alone. So
+  `swirlgate-pppd-prepare.service` runs systemd-sysusers on that one file before each start. `dip` is a fixed group of Debian's
+  (gid 30), and the unit names it: the user is no member of it.
+- An owner's files. With `/etc/ppp/options` (or `options.<port>`) closed to its user pppd logs "Warning: can't open options file",
+  goes on without them and dials. A script without the right to run is passed over by run-parts and by Debian's ip-up without a
+  word, one with the right to run and not to read ends with 2. The doctor's `ppp-hooks` looks at the modes.
 - `/dev/ppp` is root's alone, mode 0600. Normally the node is there before the module (kmod's static nodes), and keeps its owner
   and mode when the first open of it loads the module. Where it is missing, the kernel makes one with the module, again root's
   alone. A udev rule with `static_node=` covers both, and `swirlgate-pppd-prepare.service` says it again before each start.

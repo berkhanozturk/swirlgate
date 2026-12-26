@@ -2,6 +2,7 @@
 import importlib.util
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -202,29 +203,82 @@ def test_what_pppds_user_finds_open_to_it():
     assert f'GROUP="{ppp_state.USER}", MODE="0660", OPTIONS+="static_node=ppp"' in rule
     assert not [f.name for f in SYSTEMD.glob("*") if f.is_file() and "swirlgate/uplink-dns" in words(f, "RuntimeDirectory")]
     build, postinst = (packaging / "build-deb.sh").read_text(), (packaging / "debian/postinst").read_text()
-    for shipped in ("packaging/tmpfiles/swirlgate-pppd.conf", "packaging/udev/60-swirlgate-ppp.rules", "tools/pppd_uid_filter.py"):
+    for shipped in ("packaging/tmpfiles/swirlgate-pppd.conf", "packaging/udev/60-swirlgate-ppp.rules", "packaging/sysusers/swirlgate-ppp.conf",
+                    "tools/pppd_uid_filter.py"):
         assert shipped in build
-    made = postinst.index(f"--shell /usr/sbin/nologin {ppp_state.USER}")
+    made = postinst.index(f"systemd-sysusers {ppp_state.USER}.conf")
     assert made < postinst.index("udevadm control --reload") < postinst.index("systemctl restart swirlgate-uplink-dns.path")
 
 
-@pytest.mark.parametrize("arch", pppd_uid_filter.CALLS)
-def test_the_filter_answers_the_calls_about_the_uid_and_lets_every_other_through(arch):
-    def answer(arch, number):
-        at, held = 0, 0
-        while True:
-            code, yes, no, value = pppd_uid_filter.program()[at]
-            at += 1
-            if code == pppd_uid_filter.LOAD:
-                held = {pppd_uid_filter.NUMBER: number, pppd_uid_filter.ARCH: arch}[value]
-            elif code == pppd_uid_filter.IF_EQUAL:
-                at += yes if held == value else no
-            else:
-                return value
-    answered = {n for n in range(600) if answer(arch, n) == pppd_uid_filter.RETURN_ZERO}
-    assert answered == set(pppd_uid_filter.CALLS[arch])
-    assert {answer(arch, n) for n in range(600)} == {pppd_uid_filter.RETURN_ZERO, pppd_uid_filter.ALLOW}
-    assert {answer(0x40000003, n) for n in range(600)} == {pppd_uid_filter.ALLOW}        # another architecture
+def test_pppds_user_has_one_definition_and_is_made_again_before_a_session_that_has_none():
+    """An upgrade cut off between unpack and configure leaves the new unit and no user."""
+    packaging = SYSTEMD.parent
+    (line,) = [ln for ln in (packaging / "sysusers/swirlgate-ppp.conf").read_text().splitlines() if not ln.startswith("#")]
+    assert line == f'u {ppp_state.USER} - "swirlgate PPPoE" /nonexistent /usr/sbin/nologin'
+    postinst = (packaging / "debian/postinst").read_text().replace("\\\n", " ")
+    assert not [ln for ln in postinst.splitlines() if "adduser" in ln.split("#")[0] and ppp_state.USER in ln]
+    prepare = SYSTEMD / "swirlgate-pppd-prepare.service"
+    assert settings(prepare, "ExecStart") == ["-/usr/bin/systemd-sysusers /usr/lib/sysusers.d/swirlgate-ppp.conf",
+                                              "/usr/bin/systemd-tmpfiles --create /usr/lib/tmpfiles.d/swirlgate-pppd.conf"]
+    assert "/etc" in words(prepare, "ReadWritePaths")                  # systemd-sysusers writes there
+
+
+def _answer(arch, number, *args):
+    """What the filter says to one call: the program run as the kernel would."""
+    f, at, held = pppd_uid_filter, 0, 0
+    data = {f.NUMBER: number, f.ARCH: arch} | dict(zip(f.ARGS, (*args, 0, 0, 0)))
+    while True:
+        code, yes, no, value = f.program()[at]
+        at += 1
+        if code == f.LOAD:
+            held = data[value]
+        elif code == f.IF_EQUAL:
+            at += yes if held == value else no
+        else:
+            return value
+
+
+@pytest.mark.parametrize("arch,getuid,geteuid,setuid,setresuid", [(0xC000003E, 102, 107, 105, 117), (0xC00000B7, 174, 175, 146, 147)],
+                         ids=["x86_64", "aarch64"])
+def test_the_filter_answers_the_calls_about_the_uid_and_lets_every_other_through(arch, getuid, geteuid, setuid, setresuid):
+    zero, allow, same = 0x00050000, 0x7FFF0000, 0xFFFFFFFF
+    assert {n for n in range(600) if _answer(arch, n) == zero} == {getuid, geteuid, setuid, setresuid}
+    assert {_answer(arch, n) for n in range(600)} == {zero, allow}
+    assert {_answer(0x40000003, n) for n in range(600)} == {allow}              # another architecture
+    assert _answer(arch, setuid, 65534) == _answer(arch, setuid, same) == allow
+    for uids in ((0, 0, 0), (same, 0, same), (same, same, same)):
+        assert _answer(arch, setresuid, *uids) == zero
+    for uids in ((65534, 65534, 65534), (same, 65534, same), (0, 0, 65534), (65534, 0, 0)):
+        assert _answer(arch, setresuid, *uids) == allow
+
+
+UNDER_THE_FILTER = """
+import ctypes, os, sys
+if os.getuid() == 0:                        # a build as root: what is asked below must not be allowed to it
+    os.setgroups([]); os.setresgid(65534, 65534, 65534); os.setresuid(65534, 65534, 65534)
+code = sys.stdin.buffer.read()
+class Program(ctypes.Structure):
+    _fields_ = [("length", ctypes.c_ushort), ("code", ctypes.c_char_p)]
+libc = ctypes.CDLL(None, use_errno=True)
+zero = ctypes.c_ulong(0)
+assert libc.prctl(38, ctypes.c_ulong(1), zero, zero, zero) == 0                                         # PR_SET_NO_NEW_PRIVS
+assert libc.prctl(22, ctypes.c_ulong(2), ctypes.byref(Program(len(code) // 8, code)), zero, zero) == 0    # PR_SET_SECCOMP
+def says(call, *args):
+    try:
+        call(*args)
+    except PermissionError:
+        return "refused"
+    return "done"
+real = [line.split()[1] != "0" for line in open("/proc/self/status") if line.startswith("Uid:")]
+print(os.getuid(), os.geteuid(), says(os.setuid, 0), says(os.seteuid, 0), says(os.setresuid, 0, 0, 0),
+      says(os.setuid, 65533), says(os.seteuid, 65533), says(os.setresuid, 65533, 65533, 65533), real)
+"""
+
+
+def test_a_process_under_the_filter_is_told_it_is_root_and_is_refused_any_other_uid():
+    """In the kernel of the machine this runs on, so a wrong number for its architecture shows."""
+    r = subprocess.run([sys.executable, "-c", UNDER_THE_FILTER], input=pppd_uid_filter.binary(), capture_output=True, timeout=30)
+    assert r.stdout.decode().split("\n")[0] == "0 0 done done done refused refused refused [True]", r.stderr.decode()
 
 
 @pytest.mark.parametrize("file,unit,caps", UNITS + JOBS, ids=[u[1] for u in UNITS + JOBS])

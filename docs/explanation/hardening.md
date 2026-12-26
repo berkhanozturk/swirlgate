@@ -153,7 +153,10 @@ the box, so root's files are closed to it, a program that trusts root does not t
 listen to the device events it can send. With `CAP_NET_ADMIN` and `CAP_NET_RAW`:
 
 - it can rewrite the firewall and the routes, and sniff and spoof on the networks behind the box;
-- it knows its own session's name and password, which it needs to dial; not those of another session;
+- it knows its own session's name and password, which it needs to dial. The stored password of another session is closed to it, but
+  not what goes over the wire: on another PPPoE uplink of the box it can cut the session and listen to the next login, and a
+  provider that asks for PAP is sent the password in the clear. The unit cannot forbid that: PPPoE itself is spoken over
+  packet sockets, which see every port;
 - it can read what every user of the box can read: `/etc/passwd`, the programs, the settings that are nobody's secret;
 - it can lie about its session: say that it is up or down, and name DNS servers of its choice for the box. With several
   sessions it can do so for each of them, as they leave their notes in one directory;

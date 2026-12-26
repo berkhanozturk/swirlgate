@@ -48,8 +48,8 @@ if [ "$1" = configure ]; then
     getent passwd dnsmasq >/dev/null || adduser --system --group --no-create-home --shell /usr/sbin/nologin dnsmasq >/dev/null
     # pppd's user (swirlgate-pppoe.service). udev read the rule that names its group before the group was there. The device and
     # the notes' directory are made ready now and not only at a session's start: before the path unit below makes the directory.
-    getent passwd swirlgate-ppp >/dev/null || adduser --system --group --home /nonexistent --no-create-home \
-        --shell /usr/sbin/nologin swirlgate-ppp >/dev/null
+    # sysusers and not adduser: swirlgate-pppd-prepare.service makes the user from the same file, when an upgrade was cut off here.
+    systemd-sysusers swirlgate-ppp.conf
     if [ -d /run/systemd/system ]; then
         udevadm control --reload >/dev/null 2>&1 || true
         systemd-tmpfiles --create /usr/lib/tmpfiles.d/swirlgate-pppd.conf || true
@@ -308,6 +308,8 @@ print("; ".join(" ".join(str(p).split()) for p in parts if p)[:600])' 2>/dev/nul
             # again (and recorded) now; reactivate reloads them only on a change.
             timeout 60 /usr/bin/python3 -I -m swirlgate.egress attach >/dev/null 2>&1 || echo "swirlgate: attaching the egress chains after the upgrade reported a problem; see: sudo swirlgate doctor" >&2
         fi
+        # What the owner keeps in /etc/ppp for root alone: pppd passes over it from the next start of the session, in silence.
+        timeout 60 /usr/bin/python3 -I -m swirlgate.ppp_files || true
         # The uplink service is a long-running program: without this it goes on as the version that was unpacked over
         # until the next apply or reboot. After the re-render above, so that it reads the settings file this version
         # wrote (the re-render restarts it itself when the file changed; this covers the file that did not). A restart keeps
