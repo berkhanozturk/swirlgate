@@ -33,7 +33,8 @@
 #                SWIRLGATE_BENCH_OLD_DEB and SWIRLGATE_BENCH_NEW_DEB the session is started by the old package and the new one
 #                installed under it first. eth0 loses its default route until the check is through. Wait for SSH, then:
 #   bench.sh pppoe-reboot-check   the session, routes, DNS, resolv.conf, chrony and the path unit as nobody touched them;
-#                with two sessions also each and both dropped. Puts the machine back (pppoe-reboot-clean does only that).
+#                and the egress chains, bound before a link was up; with two sessions also both uplinks up in `swirlgate
+#                uplinks` and the doctor, then each and both dropped. Puts the machine back (pppoe-reboot-clean does only that).
 #                (isp-boot is what the arm's own unit runs at that boot, not a suite to start by hand.)
 #   bench.sh sqm          cake on the uplink: qdiscs, iperf3 held to the rates, removal
 #   bench.sh records      built-in local DNS records (exact, subdomains, reverse, vs the blocklist) and
@@ -590,6 +591,7 @@ reboot_check() {
     no "pending config is gone" "test -e /var/lib/swirlgate/pending.toml"
     eq "state is idle" "python3 -c 'import json;print(json.load(open(\"/var/lib/swirlgate/state.json\"))[\"state\"])'" "idle"
     ok "firewall table loaded at boot" "nft list table inet swirlgate"
+    egress_after_boot
     ok "swirlgate-render ran" "systemctl is-active swirlgate-render.service"
     ok "management reachable (eth0 address)" "ip -4 addr show eth0 | grep -q 'inet '"
     echo "passed $PASS, failed $FAILS"; [ $FAILS -eq 0 ]
@@ -1668,7 +1670,8 @@ cfg.zone("wan").masquerade = True
 Path("$BENCH/pppoe.toml").write_text(config.dumps(cfg))
 PY
 }
-multi_config() {   # multi.toml: a second session on lan7, and [multiwan]
+multi_config() {   # multi.toml: a second session on lan7, and [multiwan], whose probe targets answer in the upstream netns on either
+    # line: the default ones are on the internet, which no session of the bench leads to, and both uplinks would be down for good
     python3 - <<PY
 import sys; sys.path.insert(0, "$REPO")
 from pathlib import Path
@@ -1678,7 +1681,7 @@ import dataclasses
 cfg.sqm = cfg.upnp = None
 cfg.ports.append(config.Port("lan7", "02:00:00:00:00:07"))
 cfg.networks.append(dataclasses.replace(cfg.network("wan"), name="wan2", ports=["lan7"]))
-cfg.multiwan = config.Multiwan()
+cfg.multiwan = config.Multiwan(probe_targets=["198.51.100.1", "10.9.0.2"])
 Path("$BENCH/multi.toml").write_text(config.dumps(cfg))
 PY
 }
@@ -1720,7 +1723,6 @@ from pathlib import Path
 from swirlgate import config
 cfg, _ = config.load(Path("$BENCH/multi.toml"))
 cfg.zone("iot").force_dns = True
-cfg.multiwan.probe_targets = ["198.51.100.1", "10.9.0.2"]       # both answer in the upstream netns, on either line
 Path("$BENCH/share.toml").write_text(config.dumps(cfg))
 PY
     systemctl stop swirlgate-render.service         # as on a box installed and not rebooted since: it has not run in this boot
@@ -1862,6 +1864,19 @@ TimeoutStartSec=60
 [Install]
 WantedBy=multi-user.target
 UNIT
+    # What networkd finds: the egress chains, and the links, when it starts. It takes a device over once udev is done with it.
+    cat > /etc/systemd/system/swirlgate-bench-egress.service <<UNIT
+[Unit]
+DefaultDependencies=no
+After=systemd-remount-fs.service swirlgate-firewall.service swirlgate-bench-isp.service
+Before=systemd-networkd.service
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'udevadm settle -t 10; python3 -m swirlgate.egress list > $ARMED/egress; ip -br link show up > $ARMED/links'
+TimeoutStartSec=20
+[Install]
+WantedBy=multi-user.target
+UNIT
     # A boot that does not get as far as sshd undoes the setup and boots again: nobody stands at the bench. Nothing waits for it.
     cat > /etc/systemd/system/swirlgate-bench-rescue.service <<UNIT
 [Unit]
@@ -1871,8 +1886,9 @@ ExecStart=/bin/sh -c 'sleep 300; systemctl is-active -q ssh.service && exit 0; r
 [Install]
 WantedBy=sysinit.target
 UNIT
-    systemctl daemon-reload; systemctl enable swirlgate-bench-isp.service swirlgate-bench-rescue.service >/dev/null 2>&1
-    systemd-analyze verify swirlgate-bench-isp.service swirlgate-bench-rescue.service 2>&1 | grep swirlgate-bench && { echo "FAIL  the bench's units are not sound: not rebooting"; return 1; }
+    systemctl daemon-reload; rm -f $ARMED/egress $ARMED/links
+    systemctl enable swirlgate-bench-isp.service swirlgate-bench-egress.service swirlgate-bench-rescue.service >/dev/null 2>&1
+    systemd-analyze verify swirlgate-bench-isp.service swirlgate-bench-egress.service swirlgate-bench-rescue.service 2>&1 | grep swirlgate-bench && { echo "FAIL  the bench's units are not sound: not rebooting"; return 1; }
     cat /proc/sys/kernel/random/boot_id > $ARMED/boot_id
     echo "armed ($1): rebooting — wait for SSH to come back, then run: bench.sh pppoe-reboot-check"
     sync; systemctl reboot
@@ -1883,6 +1899,15 @@ isp_boot() {
     isp_up 10.64.0.1
     if [ "$(cat $ARMED/mode)" = multi ]; then second_isp; fi
 }
+# every chain of the file was on its device when networkd started, and none of those devices was up before
+egress_early() {
+    [ "$(grep -c 'bound$' $ARMED/egress)" -ge 2 ] && ! grep -v 'bound$' $ARMED/egress && ! grep -wF "$(cut -f1 $ARMED/egress)" $ARMED/links
+}
+egress_after_boot() {   # a chain of a device that is not there (the bench's ports, in a boot without them) has nothing to be bound to
+    eq "every egress chain is bound now" "python3 -m swirlgate.egress list | cut -f2 | grep -v '^no device\$' | sort -u" "bound"
+    no "no attach that udev ran in this boot failed" "journalctl -b --no-pager | grep 'swirlgate.egress attach.*failed'"
+}
+uplinks_up() { [ "$(swirlgate uplinks | grep -cE '^wan2? +up ')" = 2 ] && ! swirlgate uplinks | grep -E 'WARNING|error:'; }
 path_waits() { [ "$(systemctl show -p SubState --value swirlgate-uplink-dns.path)" = waiting ]; }
 two_up() { ip route show default | grep -q 'dev ppp-wan ' && ip route show default | grep -q 'dev ppp-wan2 '; }
 pppoe_reboot_check() {
@@ -1890,6 +1915,8 @@ pppoe_reboot_check() {
     echo "== a cold boot with $([ "$mode" = single ] && echo "one PPPoE session" || echo "two PPPoE sessions and [multiwan]"), nobody signed in to help"
     ok "no rescue was needed" "! test -e $ARMED/rescued"
     ok "this is another boot" "! cmp /proc/sys/kernel/random/boot_id $ARMED/boot_id"
+    ok "every egress chain was bound to its device before a link came up" "egress_early"
+    egress_after_boot
     timeout 90 systemctl is-system-running --wait >/dev/null 2>&1
     echo "      up $(cut -d. -f1 /proc/uptime) s"
     if [ "$mode" = single ]; then
@@ -1899,6 +1926,8 @@ pppoe_reboot_check() {
         confined swirlgate-pppoe.service               # writes a note of its own
     else
         ok "both sessions are up, each with its default route" "wait_for 60 two_up"
+        ok "swirlgate uplinks: every uplink is up" "wait_for 30 uplinks_up"
+        ok "and the doctor's multiwan line is OK" "swirlgate doctor | grep -q '^OK  *multiwan .*wan up.*wan2 up'"
         ok "both sessions' servers are in dnsmasq's file" \
            "wait_for 20 \"grep -q '@ppp-wan\$' /run/swirlgate/uplink-servers.conf && grep -q '@ppp-wan2\$' /run/swirlgate/uplink-servers.conf\""
         ok "the box asks its own resolver" "head -1 /etc/resolv.conf | grep -q '^# swirlgate: with several uplinks'"
@@ -1926,8 +1955,8 @@ pppoe_reboot_clean() {   # after the check, or by hand when the check never ran
     for f in resolv.saved resolvconf.saved; do
         if [ -L $ARMED/$f ] && ! [ -L $BENCH/$f ]; then cp -P $ARMED/$f $BENCH/; fi
     done
-    systemctl disable --now swirlgate-bench-rescue.service >/dev/null 2>&1; systemctl disable swirlgate-bench-isp.service >/dev/null 2>&1
-    rm -f /etc/systemd/system/swirlgate-bench-isp.service /etc/systemd/system/swirlgate-bench-rescue.service
+    systemctl disable --now swirlgate-bench-rescue.service >/dev/null 2>&1; systemctl disable swirlgate-bench-isp.service swirlgate-bench-egress.service >/dev/null 2>&1
+    rm -f /etc/systemd/system/swirlgate-bench-isp.service /etc/systemd/system/swirlgate-bench-egress.service /etc/systemd/system/swirlgate-bench-rescue.service
     systemctl stop swirlgate-pppoe.service 2>/dev/null
     rm -f /etc/chrony/sources.d/swirlgate-bench.sources /etc/systemd/network/*-netplan-eth0.network
     rm -f /etc/swirlgate/pppoe.secret /etc/swirlgate/pppoe-wan.secret /etc/swirlgate/pppoe-wan2.secret
