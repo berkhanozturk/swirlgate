@@ -4018,7 +4018,7 @@ print({"error": last.get("error"), "ok": last.get("ok"), "count": len(s.get("arc
        "warning": last.get("warning"), "archive": last.get("archive")}[sys.argv[1]])' "$1"; }
 BACKUP_IMG=/var/tmp/swirlgate-bench-usb.img BACKUP_DIR=/srv/swirlgate-bench-backup BACKUP_STATE=/var/lib/swirlgate/backup BACKUP_UNMASK=
 BACKUP_WIDER=/etc/systemd/system/swirlgate-backup.service.d/bench-wider.conf BACKUP_FSTAB=/var/tmp/swirlgate-bench-fstab
-BACKUP_RPCBIND= BACKUP_HOLD=
+BACKUP_RPCBIND= BACKUP_HOLD= BACKUP_TIMER=
 backup_disk() {   # a command, run with the "USB disk" mounted at $BENCH/look
     # In a mount namespace of its own: the disk is never mounted on the box, which the product would refuse, and it is let
     # go even when umount is not. umount can be: "busy" while another service that is just starting copies the mounts.
@@ -4073,6 +4073,10 @@ backup_clean() {   # what this suite, or one that was cut off, left on the box; 
         rm -f /run/systemd/system/swirlgate-backup.*.d/swirlgate.conf; systemctl daemon-reload
     fi
     systemctl reset-failed swirlgate-backup.service 2>/dev/null
+    if [ -n "$BACKUP_TIMER" ]; then          # its last run is now: it has none of the suite's hours to catch up on
+        touch /var/lib/systemd/timers/stamp-swirlgate-backup.timer; systemctl start swirlgate-backup.timer
+    fi
+    BACKUP_TIMER=
 }
 backup_seen() {   # a pattern for /proc/<pid>/mountinfo: run the backup and note who sees such a mount while it goes on
     local w r p
@@ -4122,6 +4126,9 @@ backup_test() {   # [backup]: the hour, a directory, a USB disk, an NFS share
     backup_clean                              # before teardown: it empties $BENCH, a disk mounted there included
     trap 'backup_clean end >/dev/null' EXIT
     teardown >/dev/null; setup >/dev/null; install_units
+    # The timer is persistent: an hour that has passed since its last run makes it run at once, beside the suite's own
+    # runs. Stopped it starts nothing, an apply does not start it, and its loaded hour can still be read.
+    if systemctl is-active -q swirlgate-backup.timer; then BACKUP_TIMER=1; systemctl stop swirlgate-backup.timer; fi
     HOST=$(python3 -c 'import socket; from swirlgate import backup_target; print(backup_target.default_folder(socket.gethostname()))')
     UUID=$(cat /proc/sys/kernel/random/uuid); BDEV=
     [ -d $STATE ] && mv $STATE $STATE.bench-aside
