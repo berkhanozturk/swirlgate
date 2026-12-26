@@ -9,7 +9,8 @@ Whoever writes one of these files does it through `write` and names no mode itse
 disk right: after an upgrade, at every boot (a file placed by hand, before anything was confirmed) and after a restore
 (an archive brings the modes, and the group's number, of the box it was made on).
 
-  python3 -I -m swirlgate.private_files     (root) settle, one line per file that was changed
+  python3 -I -m swirlgate.private_files [--verbose]     (root) settle, and say how many files were changed; what could
+                                                        not be done is named on stderr. --verbose names every file
 """
 from __future__ import annotations
 
@@ -93,12 +94,15 @@ def settle(root: Path = Path("/")) -> tuple[list[str], list[str]]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    if sys.argv[1:] if argv is None else argv:
-        print("usage: python3 -I -m swirlgate.private_files", file=sys.stderr)
+    args = sys.argv[1:] if argv is None else argv
+    if args not in ([], ["--verbose"]):
+        print("usage: python3 -I -m swirlgate.private_files [--verbose]", file=sys.stderr)
         return 2
     changed, problems = settle()
-    for name in changed:
+    for name in changed if args else ():
         print(f"{name}: mode and owner set")
+    if changed:
+        print(f"swirlgate: mode and owner set on {len(changed)} configuration file{'s' if len(changed) != 1 else ''}")
     for line in problems:
         print(line, file=sys.stderr)
     return 1 if problems else 0

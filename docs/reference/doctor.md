@@ -157,7 +157,7 @@ The configuration (`/etc/swirlgate/swirlgate.toml`), its history, `state.json`, 
 
 **Why it matters:** An address in the configuration may carry a token (a block list, a DNS feed, a webhook), and the login screen's text holds the setup code until the first account exists. A service that was broken into could read them and go on from there.
 
-**Usual fix:** `sudo python3 -I -m swirlgate.private_files` gives each its owner and mode. A boot, an upgrade and `swirlgate backup --after-restore` do the same; a file that was made anew by hand (a copy, some editors) is the usual cause.
+**Usual fix:** `sudo python3 -I -m swirlgate.private_files` gives each its owner and mode and says how many it changed (`--verbose` names them). A boot, an upgrade and `swirlgate backup --after-restore` do the same; a file that was made anew by hand (a copy, some editors) is the usual cause.
 
 ## `user-names`
 
