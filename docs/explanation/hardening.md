@@ -266,6 +266,12 @@ It has `AF_INET`, `AF_INET6` and `AF_UNIX` sockets and no netlink, so it cannot 
 neighbours either. It has no user namespace and no network namespace of its own: it needs the box's network to reach
 the model, and what it may reach there is the next part.
 
+This is about what the process can open. What the console **shows** it is another matter: the answers of the tools its
+mode's permissions allow. With the permission `config` that is the text of the running configuration and of earlier ones,
+with your networks, device names, MAC addresses and user names in it. The passwords, private keys and tokens are in files of their own and in no
+answer, and every address in the text is cut to its scheme, host and port, because the rest of one can carry a token
+([the groups](../guides/brain-permissions.md#the-groups)).
+
 What this leaves: a Unix socket with an abstract name is not a file, so the file view does not hide it. Nothing
 swirlgate ships listens on one; `swirlgate doctor` (`listen`) lists a service that does.
 

@@ -21,8 +21,9 @@ This page is the short version. The [full guide](brain.md) is a set of pages wit
 - **It writes to the Brain page:** a checkup every 6 hours, a daily digest, and a report for every incident.
 - **It is an untrusted client.** The firewall decides which tools it has, what arguments they take and which
   devices it may never touch. Nothing depends on what the model is told or says.
-- **It is shut in.** It cannot read the firewall's configuration, secrets or logs, and it can connect to the console and
-  your model and to nothing else ([Hardening](../explanation/hardening.md#in-place-the-agent-on-the-box)).
+- **It is shut in.** Its process can open none of the firewall's files: not the configuration, not a secret, not a log. It
+  learns what the console answers it: alerts, checks and, with the permission `config`, the text of the running
+  configuration, which holds no password and no key. It can connect to the console and your model and to nothing else ([Hardening](../explanation/hardening.md#in-place-the-agent-on-the-box)).
 - **It sees and cuts only what passes through the firewall.** Two devices behind the same switch or access
   point talk to each other without the box.
 

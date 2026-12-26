@@ -56,7 +56,8 @@ as if it had already been taken over:
 
 - it accepts no connection, and it can open two: to the console, over a socket on the box, and to
   [your model's address and port](brain-model.md#where-the-agent-may-connect);
-- it sees none of the firewall's files: not the configuration, not the secrets, not the logs;
+- it can open none of the firewall's files: not the configuration, not the secrets, not the logs. What it is to know of
+  them it asks the console for, and gets what [its permissions](brain-permissions.md#the-groups) allow;
 - it has fixed limits: 256 MB of memory, half a processor core, and 64 MB of disk in a file system of its own. When the
   box runs out of memory, the agent is the first process to be ended.
 

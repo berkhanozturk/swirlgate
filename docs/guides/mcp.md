@@ -36,7 +36,7 @@ is a fixed set; the paired [brain](brain.md)'s set comes from its mode.
 | Group | Tools |
 |---|---|
 | `health` | `status` (health, links, rates; a PPPoE network is up while its session is), `doctor`, `ipv6`, `updates`, `backup`, `snapshots`, `storage`, `services`, `uplink` |
-| `config` | `config` (the running swirlgate.toml: no password or key is in it, but the address of a feed or a webhook can carry a token, and is shown), `history` (versions and diffs) |
+| `config` | `config` (the running swirlgate.toml with its comments: no password or key is in it, and an address of a feed or a webhook, which can carry a token, is cut to its scheme, host and port), `history` (versions and diffs) |
 | `alerts` | `alerts` (Suricata, CrowdSec, Zeek), `scans` (Zeek: inside to inside), `events` (the audit trail), `actions` (timed actions) |
 | `devices` | `leases` (DHCP), `neighbours` (the ARP and NDP table) |
 | `dns` | `dns_queries` (with `[dns] log_queries = true`) |
