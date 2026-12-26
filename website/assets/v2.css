@@ -65,7 +65,7 @@ h1{font-size:clamp(38px,5.4vw,66px);line-height:1.04;letter-spacing:-.035em;font
 /* ticker */
 .ticker{margin-top:64px;border-block:1px solid var(--line);padding:16px 0;overflow:hidden;
   -webkit-mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}
-.ticker-track{display:flex;gap:44px;width:max-content;animation:slide 38s linear infinite}
+.ticker-track{display:flex;gap:44px;width:max-content;animation:slide 61s linear infinite}
 .ticker:hover .ticker-track{animation-play-state:paused}
 .ticker span{font:500 14px/1 var(--mono);color:var(--dim);white-space:nowrap}
 .ticker span b{color:var(--mut);font-weight:600}
