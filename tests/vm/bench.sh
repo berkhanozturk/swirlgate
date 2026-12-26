@@ -23,6 +23,9 @@
 #   bench.sh multiwan-share  two PPPoE uplinks in balance: how the clients' new connections are shared between them
 #   bench.sh multiwan-purge  `apt purge` with two PPPoE and with two static uplinks in use: no rule, route, address or resolver
 #                file of [multiwan] stays. Needs the .deb of the installed version in dist/, which it installs again at the end
+#   bench.sh pppoe-sandbox  the part of `pppoe` about what a taken-over pppd can reach, alone: files, systemd, sockets
+#   bench.sh pppoe-line   a session on a tagged VLAN with a cloned MAC and an MTU of its own: IPv6CP, a delegated prefix over it,
+#                and three redials by the same pppd
 #   bench.sh pppoe-upgrade  a session started by an older package, upgraded under it: its next ip-down and ip-up
 #                leave DNS, resolv.conf and chrony right, and a remove gives Debian's hooks back. Needs
 #                SWIRLGATE_BENCH_OLD_DEB and SWIRLGATE_BENCH_NEW_DEB (paths on this machine); ends with the new one installed
@@ -1177,11 +1180,15 @@ plain_resolver() {
 }
 # The control group is joined by hand: `nsenter --join-cgroup` (util-linux 2.41) puts another file in the place of standard
 # input, and a check whose question comes on stdin (the list of sockets) then asks nothing.
-inside() (   # unit, command…: run it where the unit's main process is, as its uid, with its bounding set (not its seccomp)
+inside() (   # unit, command…: run it where the unit's main process is, as its user, with its groups and capabilities (not its seccomp)
     pid=$(systemctl show -p MainPID --value "$1") cg=/sys/fs/cgroup$(systemctl show -p ControlGroup --value "$1"); shift
+    uid=$(pstat $pid Uid) gid=$(pstat $pid Gid) groups=$(sed -n 's/^Groups:[[:space:]]*//p' /proc/$pid/status | xargs | tr ' ' ,)
+    if [ -n "$groups" ]; then groups=--groups=$groups; else groups=--clear-groups; fi
+    ambient=; [ "$(pstat $pid CapAmb)" = 0000000000000000 ] || ambient="--inh-caps=-all,+net_admin,+net_raw --ambient-caps=-all,+net_admin,+net_raw"
     echo $BASHPID > "$cg/cgroup.procs" || exit 125
-    exec nsenter -t "$pid" -a setpriv --bounding-set=-all,+net_admin,+net_raw --no-new-privs "$@"
+    exec nsenter -t "$pid" -a setpriv --reuid=$uid --regid=$gid $groups --bounding-set=-all,+net_admin,+net_raw $ambient --no-new-privs "$@"
 )
+tries() { local unit=$1; shift; inside "$unit" python3 - "$@" < $REPO/tests/vm/pppd_inside.py; }      # what a taken-over pppd would
 reachable() {   # unit; paths on stdin: the sockets among them a connect() from inside gets to
     inside "$1" python3 -c 'import socket, sys
 for path in sys.stdin.read().split():
@@ -1203,7 +1210,7 @@ confined() {   # unit: a taken-over pppd gets no root from the box
     eq "$1: the control: what a process inside is given on stdin arrives" "echo given | inside $1 cat" "given"
     # a socket of the host in the one directory the unit shares with it
     f=/run/swirlgate/uplink-dns/.bench.sock
-    python3 -c 'import socket, sys, time; s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(); time.sleep(30)' $f &
+    python3 -c 'import os, socket, sys, time; s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); os.chmod(sys.argv[1], 0o666); s.listen(); time.sleep(30)' $f &
     eq "$1: the control: a socket it does share is found, and one that is not there is not" \
        "wait_for 5 'test -S $f'; printf '%s\\n' $f $f.none | reachable $1" "$f"
     kill $!; rm -f $f
@@ -1218,7 +1225,7 @@ confined() {   # unit: a taken-over pppd gets no root from the box
         eq "$1: $f is mounted read-only" "inside $1 awk -v at=$f '\$5 == at { o = \$6 } END { print substr(o, 1, 3) }' /proc/self/mountinfo" "ro,"
     done
     for f in /proc/sys/kernel/core_pattern /proc/sys/kernel/modprobe /sys/kernel/uevent_helper /etc/passwd /etc/shadow /etc/resolv.conf; do
-        no "$1: $f cannot be written" "inside $1 test -w $f"
+        no "$1: $f cannot be written" "inside $1 sh -c ': >> $f'"        # opened, not asked for: access() leaves capabilities out
     done
     setsid -f script -qfc 'tty > /run/swirlgate-bench/pts; sleep 20' /dev/null </dev/null >/dev/null 2>&1     # someone's login, as root
     wait_for 5 "test -s $BENCH/pts"
@@ -1232,8 +1239,125 @@ confined() {   # unit: a taken-over pppd gets no root from the box
     eq "systemd's debug shell is masked: a forged device event could start it" "systemctl is-enabled debug-shell.service" "masked"
     inside "$1" sh -c 'mkdir -p /run/systemd/system && : > /run/systemd/system/bench-probe.service; : > /run/swirlgate/bench-probe'
     no "$1: what it makes in /run is not in the host's" "ls /run/systemd/system/bench-probe.service /run/swirlgate/bench-probe"
-    ok "$1: the session's forwarding switch can be written" "inside $1 test -w /proc/sys/net/ipv4/conf/all/forwarding"
+    ok "$1: the session's forwarding switch can be written" "inside $1 sh -c 'cat /proc/sys/net/ipv4/conf/ppp-wan/forwarding > /proc/sys/net/ipv4/conf/ppp-wan/forwarding'"
     ok "$1: so can the notes" "inside $1 sh -c ': > /run/swirlgate/uplink-dns/.bench-probe && rm /run/swirlgate/uplink-dns/.bench-probe'"
+}
+no_root_left() {   # unit, its password file: a taken-over pppd has the network and nothing of what uid 0 gives
+    local unit=$1 secret=$2 pid f dir forged=/devices/virtual/mem/full at="" planted=() probe=bench-uid0-$$
+    pid=$(systemctl show -p MainPID --value $unit)
+    eq "$unit: the control: what is tried from inside has pppd's own user, groups and capabilities" \
+       "inside $unit grep -E '^(Uid|Gid|Groups|CapPrm|CapEff|CapBnd|CapAmb|NoNewPrivs):' /proc/self/status | xargs" \
+       "$(grep -E '^(Uid|Gid|Groups|CapPrm|CapEff|CapBnd|CapAmb|NoNewPrivs):' /proc/$pid/status | xargs)"
+    echo "-- $unit: files"
+    for dir in /etc/swirlgate /etc/swirlgate/wireguard /etc/swirlgate/openvpn /etc/swirlgate/sources /var/lib/swirlgate \
+               /var/lib/swirlgate/console-keys /etc/ssl/private /etc/ppp /etc/ppp/peers /etc/systemd/network; do
+        [ -d $dir ] || continue
+        f=$dir/.bench-root-only; (umask 077; echo secret > $f); planted+=("$f")
+    done
+    chgrp dip /etc/ppp/peers/.bench-root-only; chmod 640 /etc/ppp/peers/.bench-root-only
+    for f in "${planted[@]}" /etc/shadow /etc/ssh/ssh_host_ed25519_key /etc/ppp/chap-secrets /var/lib/swirlgate/console/tls.key; do
+        ok "the control: $f is there and is not for everyone" "test -s $f && ! setpriv --reuid=65534 --regid=65534 --clear-groups cat $f"
+        no "$unit: $f cannot be read" "inside $unit cat $f"
+    done
+    at=$(tries $unit readable | sort | awk 'NR <= 12 { print } END { if (NR > 12) print "and", NR - 12, "more" }' | xargs)
+    eq "$unit: of all files an ordinary user cannot read, its own session's password is the only one it can" "echo '$at'" \
+       "$secret /run/credentials/$unit/pppoe.secret"
+    rm -f "${planted[@]}"
+    echo "-- $unit: device events"
+    printf '[Service]\nType=oneshot\nExecStart=/usr/bin/touch %s/forged\n' $BENCH > /run/systemd/system/bench-forged.service
+    systemctl daemon-reload; rm -f $BENCH/forged
+    eq "$unit: a forged device event can be sent from inside" "tries $unit forge $forged bench-forged.service" "sent"
+    sleep 3
+    no "$unit: and starts no unit" "test -e $BENCH/forged"
+    # the same event from a uid 0 with no capability but the one it takes to send it. A device systemd knows by now asks for nothing
+    [ ! -e $BENCH/forged ] || { rm -f $BENCH/forged; forged=/devices/virtual/mem/zero; }
+    setpriv --bounding-set=-all,+net_admin python3 $REPO/tests/vm/pppd_inside.py forge $forged bench-forged.service >/dev/null
+    ok "the control: the same event from uid 0 does" "wait_for 5 test -e $BENCH/forged"
+    rm -f /run/systemd/system/bench-forged.service $BENCH/forged; systemctl daemon-reload
+    echo "-- $unit: sockets that trust uid 0"
+    python3 $REPO/tests/vm/pppd_inside.py serve $probe & f=$!; sleep 1
+    eq "the control: a server that trusts uid 0 serves root" "python3 $REPO/tests/vm/pppd_inside.py ask $probe" "at your service"
+    eq "$unit: and does not take it for root, where it can reach one (an abstract socket)" "tries $unit ask $probe" "not root"
+    kill $f
+    eq "$unit: none of the host's sockets is reachable from inside" "reachable_sockets $unit" ""
+}
+pppoe_sandbox_test() {      # the part of `pppoe` about what pppd can reach, alone
+    echo "== what a taken-over pppd can reach"
+    teardown >/dev/null; setup >/dev/null; install_units
+    isp_up 10.64.0.1; pppoe_config; plain_resolver
+    printf 'benchpass\n' | /usr/sbin/swirlgate-priv pppoe-password >/dev/null
+    $CTL apply --window 300 $BENCH/pppoe.toml >/dev/null && $CTL confirm >/dev/null
+    ok "the session is up" "wait_for 40 session_is 10.64.0.1"
+    sandboxed swirlgate-pppoe.service 0000000000003000 user
+    confined swirlgate-pppoe.service
+    no_root_left swirlgate-pppoe.service /etc/swirlgate/pppoe.secret
+    sed -i '/# swirlgate-bench$/d' /etc/ppp/chap-secrets; rm -f /etc/swirlgate/pppoe.secret
+    teardown >/dev/null
+    echo "passed $PASS, failed $FAILS"; [ $FAILS -eq 0 ]
+}
+pppoe_line_test() {
+    echo "== a PPPoE line with IPv6, on a tagged VLAN with a cloned MAC and an MTU of its own"
+    teardown >/dev/null; setup >/dev/null; install_units
+    in_ up ip link add link u0 name u0.35 type vlan id 35; in_ up ip link set u0.35 up
+    isp_up 10.64.0.1; pkill -x pppoe-server
+    printf '+ipv6\nipv6 ::1,::2\n' >> $BENCH/srv.options
+    in_ up /usr/sbin/pppoe-server -I u0.35 -L 10.64.0.1 -R 10.64.0.10 -N 2 -O $BENCH/srv.options
+    python3 - <<PY
+import sys; sys.path.insert(0, "$REPO")
+from pathlib import Path
+from swirlgate import config
+cfg, _ = config.load(Path("$BENCH/bench.toml"))
+cfg.vlans.append(config.Vlan(name="isp", port="lan1", id=35))
+next(p for p in cfg.ports if p.name == "lan1").clone_mac = "02:00:00:00:35:35"
+w = cfg.network("wan"); w.proto, w.address, w.gateway, w.username, w.ports, w.mtu = "pppoe", None, None, "benchuser", ["isp"], 1480
+w.ipv6, w.pd_length = "dhcpv6", 56
+cfg.network("home").ipv6, cfg.network("home").subnet_id = "delegated", 1
+cfg.routes = []; cfg.zone("wan").masquerade = True
+Path("$BENCH/line.toml").write_text(config.dumps(cfg))
+PY
+    printf 'benchpass\n' | /usr/sbin/swirlgate-priv pppoe-password >/dev/null
+    $CTL apply --window 300 $BENCH/line.toml >/dev/null && $CTL confirm >/dev/null
+    ok "the session is up over the VLAN" "wait_for 40 \"ip -4 addr show ppp-wan | grep -q 'inet 10.64'\""
+    local pid; pid=$(systemctl show -p MainPID --value swirlgate-pppoe.service)
+    no "its pppd is not root" "[ \"\$(pstat $pid Uid)\" = 0 ]"
+    ok "its packets carry the cloned MAC" "ip link show isp | grep -q 02:00:00:00:35:35 && journalctl -u swirlgate-pppoe.service -n 50 -o cat | grep -q 'via interface isp'"
+    ok "and the PPP device the network's MTU" "ip link show ppp-wan | grep -q 'mtu 1480 '"
+    ok "IPv6CP gave it a link-local address" "wait_for 20 \"ip -6 addr show ppp-wan scope link | grep -q 'fe80::.* peer fe80::'\""
+    in_ up sysctl -qw net.ipv6.conf.all.forwarding=1; in_ up ip addr add 2001:db8:ffff::1/128 dev lo
+    install -m 755 /usr/sbin/kea-dhcp6 /usr/local/sbin/kea-dhcp6-bench; mkdir -p $BENCH/kea
+    line_isp6; dhcp c_home >/dev/null
+    ok "networkd got a prefix over the session, home has its /64" "wait_for 60 \"ip -6 -o addr show dev lan3 scope global | grep -Eq 'inet6 2001:db8:1[0-9a-f]{2}:[0-9a-f]*1::1/64'\""
+    ok "and the IPv6 default route goes out by it" "ip -6 route show default | grep -q 'dev ppp-wan'"
+    ok "a client reaches the IPv6 internet through it" "v6_wait c_home 'inet6 2001:db8:1' 30; wait_for 10 'in_ c_home ping -6 -c1 -W3 2001:db8:ffff::1'"
+    local i good=0
+    for i in 1 2 3; do
+        in_ up pkill -f 'pppd.*10.64.0.1'; in_ up pkill -f kea-dhcp6-bench; in_ up pkill radvd
+        wait_for 30 "! ip -4 addr show ppp-wan | grep -q 'inet 10.64'"; wait_for 60 "ip -4 addr show ppp-wan | grep -q 'inet 10.64'"
+        wait_for 20 "ip -6 addr show ppp-wan scope link | grep -q 'fe80::'"; line_isp6
+        if wait_for 60 'in_ c_home ping -6 -c1 -W3 2001:db8:ffff::1'; then good=$((good+1)); fi
+    done
+    eq "after each of three redials by the same pppd IPv6 works again" "echo $good \$(systemctl show -p MainPID --value swirlgate-pppoe.service)" "3 $pid"
+    refusals swirlgate-pppoe.service "$(date +%s -d '-10 min')"
+    sed -i '/# swirlgate-bench$/d' /etc/ppp/chap-secrets
+    $CTL apply --window 300 $BENCH/bench.toml >/dev/null && $CTL confirm >/dev/null
+    rm -f /etc/swirlgate/pppoe.secret; teardown >/dev/null
+    echo "passed $PASS, failed $FAILS"; [ $FAILS -eq 0 ]
+}
+line_isp6() {   # the ISP's side of the session that is up: router advertisements, DHCPv6 and the delegated prefix's route
+    local dev; dev=$(in_ up ip -4 -o addr show | grep "peer $(ip -4 -o addr show ppp-wan | awk '{print $4}')/" | awk '{print $2}' | head -1)
+    # kea takes the address of the other end for this one's on a point-to-point device, and cannot bind it: a plain one instead
+    in_ up ip -6 addr flush dev "$dev" scope link; in_ up ip -6 addr add fe80::1/64 dev "$dev" nodad
+    printf 'interface %s { AdvSendAdvert on; UnicastOnly off; MinRtrAdvInterval 3; MaxRtrAdvInterval 6; AdvManagedFlag on; AdvOtherConfigFlag on; };\n' "$dev" > $BENCH/radvd.conf
+    in_ up radvd -C $BENCH/radvd.conf -p $BENCH/radvd.pid -u root
+    cat > $BENCH/kea6.json <<CONF
+{"Dhcp6": {"interfaces-config": {"interfaces": ["$dev"], "service-sockets-max-retries": 100, "service-sockets-retry-wait-time": 1000},
+  "lease-database": {"type": "memfile", "persist": false},
+  "subnet6": [{"id": 1, "subnet": "2001:db8:0:ff::/64", "interface": "$dev", "pools": [{"pool": "2001:db8:0:ff::100-2001:db8:0:ff::1ff"}],
+    "pd-pools": [{"prefix": "2001:db8:100::", "prefix-len": 40, "delegated-len": 56}]}],
+  "loggers": [{"name": "kea-dhcp6", "output-options": [{"output": "stdout"}], "severity": "INFO"}]}}
+CONF
+    in_ up env KEA_PIDFILE_DIR=$BENCH/kea KEA_LOCKFILE_DIR=$BENCH/kea sh -c "kea-dhcp6-bench -c $BENCH/kea6.json >$BENCH/kea6.log 2>&1 &"
+    in_ up ip -6 route replace 2001:db8:100::/40 dev "$dev"
 }
 session_is() {   # the DNS server the session was given: it is in dnsmasq's file and in resolv.conf, alone, and chrony is online
     [ "$(grep ^nameserver /run/swirlgate/uplink-resolv.conf)" = "nameserver $1" ] && [ "$(grep ^nameserver /etc/resolv.conf)" = "nameserver $1" ] \
@@ -1253,7 +1377,7 @@ resolver_whole() {   # /etc/resolv.conf is the session's with one copy of the pl
 }
 session_gone() { ! grep -q ^nameserver /run/swirlgate/uplink-resolv.conf && cmp -s /etc/resolv.conf $BENCH/resolv.plain; }
 note() {   # up|down, server: what pppd runs at a session's change, by hand
-    PPP_IFACE=ppp-wan DNS1=${2:-} DNS2='' sh /etc/ppp/ip-$1.d/swirlgate-uplink-dns
+    PPP_IFACE=ppp-wan DNS1=${2:-} DNS2='' setpriv --reuid=swirlgate-ppp --regid=swirlgate-ppp --clear-groups sh /etc/ppp/ip-$1.d/swirlgate-uplink-dns
 }
 hostile_note() {   # what, how to make it ($n is its path): ignored, one line said, nothing else moves
     local n=/run/swirlgate/uplink-dns/ppp-wan t
@@ -1298,7 +1422,7 @@ PY
     ok "ppp-wan is up with the ISP's address" "ip -4 addr show ppp-wan | grep -Eq 'inet 10[.]64[.]0[.]1[01] peer 10[.]64[.]0[.]1/'"
     ok "the default route goes out by ppp-wan" "ip route show default | grep -q 'dev ppp-wan'"
     eq "forwarding is on for ppp-wan" "cat /proc/sys/net/ipv4/conf/ppp-wan/forwarding" "1"
-    sandboxed swirlgate-pppoe.service 0000000000003000 root
+    sandboxed swirlgate-pppoe.service 0000000000003000 user
     ok "the ip-up hook wrote the ISP's DNS server" "wait_for 10 \"grep -qx 'nameserver 10.64.0.1' /run/swirlgate/uplink-dns/ppp-wan\""
     ok "and it reaches the servers file dnsmasq reads" "wait_for 10 \"grep -qx 'nameserver 10.64.0.1' /run/swirlgate/uplink-resolv.conf\""
     ok "the session's server is in /etc/resolv.conf" "wait_for 10 \"grep -qx 'nameserver 10.64.0.1' /etc/resolv.conf\""
@@ -1306,6 +1430,7 @@ PY
     ok "the ip-up had chrony's sources marked online" "wait_for 20 chrony_online"
     no "pppd writes no file of servers of its own" "test -e /etc/ppp/resolv.conf"
     confined swirlgate-pppoe.service
+    no_root_left swirlgate-pppoe.service /etc/swirlgate/pppoe.secret
     no "the password is not in the rendered options" "grep -q benchpass /run/swirlgate/pppoe.options"
     ok "MSS clamping in the ruleset" "nft list chain inet swirlgate mangle_forward | grep -q 'oifname \"ppp-wan\".*maxseg size set rt mtu'"
     dhcp c_home >/dev/null
@@ -1443,7 +1568,7 @@ PY
     : > /run/swirlgate/uplink-dns/.changed; chmod 000 /run/swirlgate/uplink-dns; t=$(date +%s.%N); sleep 12
     ok "and so does a notes directory that is closed to it" \
        "[ \$(journalctl -u swirlgate-uplink-dns.service --since @$t -o cat | grep -c Starting) -le 6 ]"
-    chmod 755 /run/swirlgate/uplink-dns
+    chmod 775 /run/swirlgate/uplink-dns
     ok "open again, the step takes the marker away" "wait_for 15 '! test -e /run/swirlgate/uplink-dns/.changed'"
     rm -rf /run/swirlgate/uplink-dns/.changed /run/swirlgate/uplink-dns/*
     isp_dns 10.64.0.1; systemctl start swirlgate-pppoe.service
@@ -1473,13 +1598,15 @@ PY
     echo "-- two PPPoE uplinks with [multiwan]: a session unit each, and the box's own resolver"
     for n in wan wan2; do
         ok "ppp-$n is up" "wait_for 60 \"ip -4 addr show ppp-$n | grep -q 'inet 10.6'\""
-        sandboxed swirlgate-pppoe@$n.service 0000000000003000 root
+        sandboxed swirlgate-pppoe@$n.service 0000000000003000 user
         no "ppp-$n: systemd-run from inside" "inside swirlgate-pppoe@$n.service systemd-run --quiet --wait true"
         eq "ppp-$n: the control: what a process inside is given on stdin arrives" "echo given | inside swirlgate-pppoe@$n.service cat" "given"
         eq "ppp-$n: none of the host's sockets is reachable from inside" "reachable_sockets swirlgate-pppoe@$n.service" ""
         eq "forwarding is on for ppp-$n" "cat /proc/sys/net/ipv4/conf/ppp-$n/forwarding" "1"
         ok "ppp-$n's servers are in the uplink DNS directory" "wait_for 10 \"grep -q '^nameserver 10.6' /run/swirlgate/uplink-dns/ppp-$n\""
     done
+    no_root_left swirlgate-pppoe@wan.service /etc/swirlgate/pppoe-wan.secret
+    no "ppp-wan: the other session's password cannot be read" "inside swirlgate-pppoe@wan.service cat /etc/swirlgate/pppoe-wan2.secret"
     no "the single-session unit is stopped" "systemctl is-active -q swirlgate-pppoe.service"
     ok "the box asks its own resolver" "wait_for 20 \"head -1 /etc/resolv.conf | grep -q '^# swirlgate: with several uplinks'\""
     eq "and keeps the file from before the sessions" "cat /var/lib/swirlgate/multiwan/resolv.conf.orig" "$(cat $BENCH/resolv.plain)"
@@ -1812,6 +1939,36 @@ pppoe_reboot_clean() {   # after the check, or by hand when the check never ran
     rm -rf $ARMED
 }
 
+pppoe_upgrade_two() {     # the part of pppoe-upgrade with two sessions: one is restarted after the upgrade, the other goes on as it was
+    echo "-- two sessions, one of them restarted after the upgrade"
+    teardown >/dev/null; setup >/dev/null; $install "$SWIRLGATE_BENCH_OLD_DEB" >/dev/null 2>&1; systemctl daemon-reload
+    isp_up 10.64.0.1; pppoe_config; second_isp; multi_config; plain_resolver
+    local n old=/run/swirlgate/uplink-dns/ppp-wan2
+    for n in wan wan2; do printf 'benchpass\n' | env -u PYTHONPATH swirlgate pppoe-password --network $n >/dev/null; done
+    # it has run in this boot, as on a box in service: in older versions the start of [multiwan] ran it otherwise, and it
+    # took away what the apply had just rendered (after an earlier suite's purge it has not)
+    systemctl start swirlgate-render.service
+    $swg apply --window 300 $BENCH/multi.toml >/dev/null && $swg confirm >/dev/null
+    ok "both are up under the old package" "wait_for 60 'test -s /run/swirlgate/uplink-dns/ppp-wan && test -s $old'"
+    pid=$(systemctl show -p MainPID --value swirlgate-pppoe@wan2.service)
+    eq "with a pppd that is root" "pstat $pid Uid" "0"
+    $install "$SWIRLGATE_BENCH_NEW_DEB" >/dev/null 2>&1
+    eq "the upgrade left it running" "systemctl show -p MainPID --value swirlgate-pppoe@wan2.service" "$pid"
+    systemctl restart swirlgate-pppoe@wan.service
+    ok "the restarted one has its note, of a pppd that is not root" "wait_for 40 '[ \"\$(stat -c %U /run/swirlgate/uplink-dns/ppp-wan)\" = swirlgate-ppp ]'"
+    pkill -f 'pppoe-server -I u1'; in_ up pkill -f 'pppd.*10.65.0.1'
+    ok "the other, still root's, takes its note away when its line drops" "wait_for 60 '! test -e $old'"
+    in_ up /usr/sbin/pppoe-server -I u1 -L 10.65.0.1 -R 10.65.0.10 -N 2 -O $BENCH/srv2.options
+    ok "and makes it again at the redial" "wait_for 60 test -s $old"
+    eq "by the old process" "systemctl show -p MainPID --value swirlgate-pppoe@wan2.service; stat -c %U $old" "$pid
+root"
+    ok "the box has both sessions' servers" "wait_for 15 'grep -q @ppp-wan\$ /run/swirlgate/uplink-servers.conf && grep -q @ppp-wan2\$ /run/swirlgate/uplink-servers.conf'"
+    # killed, it takes nothing away: the next one, which is not root, has to replace a note of root's
+    kill -9 "$pid"
+    ok "after a kill its successor replaces root's note" "wait_for 60 '[ \"\$(stat -c %U $old)\" = swirlgate-ppp ]'"
+    $swg apply --window 300 $BENCH/bench.toml >/dev/null 2>&1 && $swg confirm >/dev/null
+    ip link del lan7 2>/dev/null; restore_resolver
+}
 pppoe_upgrade_test() {
     echo "== an upgrade under a running PPPoE session"
     if [ ! -f "${SWIRLGATE_BENCH_OLD_DEB:-}" ] || [ ! -f "${SWIRLGATE_BENCH_NEW_DEB:-}" ]; then
@@ -1820,10 +1977,14 @@ pppoe_upgrade_test() {
     # the installed packages' own code throughout, never the copy in $REPO
     local swg="env -u PYTHONPATH swirlgate" install="env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --allow-downgrades --reinstall"
     local pid
+    pppoe_upgrade_two
+    echo "-- one session"
     teardown >/dev/null; setup >/dev/null
-    $install "$SWIRLGATE_BENCH_OLD_DEB" >/dev/null 2>&1
+    $install "$SWIRLGATE_BENCH_OLD_DEB" >/dev/null 2>&1; systemctl daemon-reload
     echo "      old: $(dpkg-query -W swirlgate)"
-    ok "the old package has Debian's hooks in place" "test -x /etc/ppp/ip-up.d/0000usepeerdns && test -x /etc/ppp/ip-down.d/0000usepeerdns"
+    if dpkg --compare-versions "$(dpkg-query -W -f '${Version}' swirlgate)" lt 0.0.63; then
+        ok "the old package has Debian's hooks in place" "test -x /etc/ppp/ip-up.d/0000usepeerdns && test -x /etc/ppp/ip-down.d/0000usepeerdns"
+    fi
     isp_up 10.64.0.1
     pppoe_config
     plain_resolver
@@ -1845,8 +2006,12 @@ pppoe_upgrade_test() {
     isp_up 10.64.0.7
     ok "and its ip-up: the new server, chrony online" "wait_for 60 session_is 10.64.0.7"
     eq "still the old process" "systemctl show -p MainPID --value swirlgate-pppoe.service" "$pid"
+    eq "and still root, as its version started it" "pstat $pid Uid" "0"
+    ok "which the doctor says" "$swg doctor --json | grep -q 'swirlgate-pppoe.service runs as root'"
     systemctl restart swirlgate-pppoe.service
     ok "a restart takes the new sandbox and comes up" "wait_for 40 session_new 10.64.0.7"
+    no "its pppd is not root" "[ \"\$(pstat \$(systemctl show -p MainPID --value swirlgate-pppoe.service) Uid)\" = 0 ]"
+    no "and the doctor has nothing more to say about it" "$swg doctor --json | grep -q 'swirlgate-pppoe.service runs as root'"
     no "which has no systemd in it" "inside swirlgate-pppoe.service systemctl restart systemd-timesyncd.service"
     echo "-- the package goes while the session is up"
     env -u PYTHONPATH apt-get remove -y -q swirlgate >/dev/null 2>&1
@@ -1879,7 +2044,7 @@ pppoe_upgrade_test() {
     tar -C / -xf $BENCH.keep/state.tar; rm -rf $BENCH.keep
     $install "$SWIRLGATE_BENCH_NEW_DEB" >/dev/null 2>&1; systemctl daemon-reload
     eq "installed again, it is masked again" "systemctl is-enabled debug-shell.service" "masked"
-    sed -i '/# swirlgate-bench$/d' /etc/ppp/chap-secrets; rm -f /etc/swirlgate/pppoe.secret
+    sed -i '/# swirlgate-bench$/d' /etc/ppp/chap-secrets; rm -f /etc/swirlgate/pppoe*.secret
     teardown >/dev/null
     echo "passed $PASS, failed $FAILS"; [ $FAILS -eq 0 ]
 }
@@ -7778,7 +7943,7 @@ case "${1:-all}" in
     console-names) console_names_test ;;
     dns-flood) dns_flood_test ;;
     backup) backup_test ;;
-    suricata) suricata_test ;; ips) ips_test ;; openvpn) openvpn_test ;; ups) ups_test ;; metrics) metrics_test ;; mac) mac_test ;; uplinkdns) uplinkdns_test ;; blocklist) blocklist_test ;; doh) doh_test ;; unbound) unbound_test ;; records) records_test ;; wg) wg_test ;; sqm) sqm_test ;; pppoe) pppoe_test ;; pppoe-upgrade) pppoe_upgrade_test ;; ntp) ntp_test ;; vlan) vlan_test ;; zeek) zeek_test ;; export) export_test ;; builtins) builtins_test ;; priv) priv_test ;; sshkeys) sshkeys_test ;; hostname) hostname_test ;; system) system_test ;; v6) v6_test ;; feeds) feeds_test ;; geoip) geoip_test ;; notify) notify_test ;; policy) policy_test ;; mdns) mdns_test ;; counters) counters_test ;; crowdsec) crowdsec_test ;; updates) updates_test ;;
+    suricata) suricata_test ;; ips) ips_test ;; openvpn) openvpn_test ;; ups) ups_test ;; metrics) metrics_test ;; mac) mac_test ;; uplinkdns) uplinkdns_test ;; blocklist) blocklist_test ;; doh) doh_test ;; unbound) unbound_test ;; records) records_test ;; wg) wg_test ;; sqm) sqm_test ;; pppoe) pppoe_test ;; pppoe-upgrade) pppoe_upgrade_test ;; pppoe-sandbox) pppoe_sandbox_test ;; pppoe-line) pppoe_line_test ;; ntp) ntp_test ;; vlan) vlan_test ;; zeek) zeek_test ;; export) export_test ;; builtins) builtins_test ;; priv) priv_test ;; sshkeys) sshkeys_test ;; hostname) hostname_test ;; system) system_test ;; v6) v6_test ;; feeds) feeds_test ;; geoip) geoip_test ;; notify) notify_test ;; policy) policy_test ;; mdns) mdns_test ;; counters) counters_test ;; crowdsec) crowdsec_test ;; updates) updates_test ;;
     snapshots) snapshots_test ;; snapshots-check) snapshots_check ;;
     multiwan-share) multiwan_share_test ;; multiwan-purge) multiwan_purge_test ;;
     pppoe-reboot-arm) pppoe_reboot_arm single ;; multiwan-reboot-arm) pppoe_reboot_arm multi ;; isp-boot) isp_boot ;; pppoe-reboot-clean) pppoe_reboot_clean ;; pppoe-reboot-check) pppoe_reboot_check ;;
