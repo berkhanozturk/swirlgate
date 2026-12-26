@@ -570,8 +570,8 @@
   "title": "Networks",
   "w": 1280,
   "h": {
-   "light": 922,
-   "dark": 922
+   "light": 990,
+   "dark": 990
   },
   "links": [
    {
@@ -828,8 +828,8 @@
   "title": "Add-ons",
   "w": 1280,
   "h": {
-   "light": 1108,
-   "dark": 1108
+   "light": 1175,
+   "dark": 1175
   },
   "links": [
    {
@@ -1611,8 +1611,8 @@
   "title": "Security",
   "w": 1280,
   "h": {
-   "light": 1478,
-   "dark": 1478
+   "light": 1416,
+   "dark": 1416
   },
   "links": [
    {
@@ -3571,8 +3571,8 @@
   "title": "Certificate",
   "w": 1280,
   "h": {
-   "light": 2355,
-   "dark": 2355
+   "light": 2262,
+   "dark": 2262
   },
   "links": [
    {
@@ -8250,8 +8250,8 @@
   "title": "WireGuard",
   "w": 1280,
   "h": {
-   "light": 948,
-   "dark": 948
+   "light": 968,
+   "dark": 968
   },
   "links": [
    {
@@ -9176,8 +9176,8 @@
   "title": "Brain",
   "w": 1280,
   "h": {
-   "light": 4444,
-   "dark": 4444
+   "light": 4464,
+   "dark": 4464
   },
   "links": [
    {
