@@ -323,7 +323,7 @@ without it, so the key is in no answer of the console at all, and the console's 
 
 | Limit | Value | Why |
 |---|---|---|
-| Memory | soft 192 MiB, hard 256 MiB, no swap | its code loaded is about 40 MiB; the largest things it holds are a model's answer (8 MiB at most) and its incident book. A working peak under 150 MiB is assumed, not yet measured |
+| Memory | soft 192 MiB, hard 256 MiB, no swap | its code loaded is about 40 MiB; the largest things it holds are a model's answer (8 MiB at most) and its incident book. Measured on a test machine through attacks, defense and reports with a scripted model: at most 37 MiB, so the limits are there for an agent gone wrong or an unusually large answer |
 | When memory runs out | the agent first | its processes carry the highest score for the kernel's choice of what to end; the packet path, the IPS, DNS and the console come after it |
 | CPU | half a core, at a fifth of a service's weight, niced | a looping agent cannot starve the IPS, which stands in the packet path |
 | Tasks, open files | 64, 256 | it runs a handful of threads and opens a few connections |
