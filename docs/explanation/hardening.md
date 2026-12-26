@@ -98,7 +98,7 @@ console killed in between, `web_e2e.py`).
 
 | Service | Runs as | May hold | Left open, and why |
 |---|---|---|---|
-| PPPoE (`swirlgate-pppoe.service`, `swirlgate-pppoe@.service`) | root | `CAP_NET_ADMIN`, `CAP_NET_RAW` | the network, and reading root's files (below) |
+| PPPoE (`swirlgate-pppoe.service`, `swirlgate-pppoe@.service`) | `swirlgate-ppp` | `CAP_NET_ADMIN`, `CAP_NET_RAW` | the network (below) |
 | DNS and DHCP (`swirlgate-dnsmasq.service`, the policy instances) | `dnsmasq` | net bind, net admin, net raw; set uid and gid to drop from root | |
 | Flow export (`swirlgate-netflow.service`) | a user made at each start | `CAP_NET_RAW` | |
 | mDNS reflector (`swirlgate-mdns.service`) | `avahi` | chroot, set uid and gid, chown, all given up once started | |
@@ -111,7 +111,7 @@ console killed in between, `web_e2e.py`).
 | Swirlgate's exporter (`swirlgate-metrics.service`) | a user made at each start | nothing | IPv4 sockets; writes the time of the last scrape |
 
 Each also has no new privileges, a system call filter and a read-only system, with the directories it writes to listed in
-the unit. PPPoE and the CrowdSec units stay root, and root is trusted by systemd: its private socket and the
+the unit. The CrowdSec units stay root, and root is trusted by systemd: its private socket and the
 system bus do not exist for them, so they cannot ask it for a process without these limits. `swirlgate doctor`
 (`sandbox`) reads the running processes and warns when one holds more. A package upgrade restarts these services except
 PPPoE, whose restart would drop the uplink: it takes a changed sandbox at the next boot or `systemctl restart`.
@@ -133,9 +133,10 @@ One address may have eight connections open to the two ports, and swirlgate's ex
 one address cannot fill the 128 MB each of them may use; `allow` keeps out a device that takes many addresses.
 [Metrics](../guides/metrics.md) says what is in it.
 
-**PPPoE, what it can reach.** pppd reads what the far end of the line sends, before any firewall. It has a `/run` of its
-own, empty but for the session's options, the socket for the log and one directory for notes, and it sees no process but
-its own. It may write the network switches under `/proc/sys/net`, that directory, and `/var/log/ppp-ipupdown.log` if you
+**PPPoE, what it can reach.** pppd reads what the far end of the line sends, before any firewall. It runs as a
+user of its own, `swirlgate-ppp`, not as root. It has a `/run` of its own, empty but for the session's options, the socket
+for the log and one directory for notes, and it sees no process but its own. The session's password reaches it as a copy
+systemd makes for it; the file itself stays root's. It may write the network switches under `/proc/sys/net`, that directory, and `/var/log/ppp-ipupdown.log` if you
 made that file; nothing in `/etc`, `/usr`, `/var` or `/dev`. Of the devices it can open `/dev/ppp` and five harmless ones such as
 `/dev/null`: no terminal, so not that of somebody signed in, and no disk.
 
@@ -147,23 +148,30 @@ read, and only up to two addresses are taken from it. The hooks of Debian's `ppp
 stand aside while swirlgate is installed and come back when it is removed. Debian's chrony hooks stay; inside the sandbox
 they find no chrony and end.
 
-**PPPoE, what a compromised pppd can still do.** It cannot have systemd run a command of its choice outside the sandbox, or write a file
-that another program of the box runs or reads as its settings. It is still uid 0 with `CAP_NET_ADMIN` and `CAP_NET_RAW`:
+**PPPoE, what a compromised pppd can still do.** It has the network and nothing else. It is an ordinary user to the rest of
+the box, so root's files are closed to it, a program that trusts root does not take it for root, and systemd does not
+listen to the device events it can send. With `CAP_NET_ADMIN` and `CAP_NET_RAW`:
 
 - it can rewrite the firewall and the routes, and sniff and spoof on the networks behind the box;
-- it reads root's files: the PPPoE password, the VPNs' private keys, the console's certificate key, and the
-  saved install-time certificate pair in `/var/lib/swirlgate/console-keys` when another certificate is in use;
-- it can lie about its session: say that it is up or down, and name DNS servers of its choice for the box;
-- it can fill the memory `/run` is allowed to use;
-- it can have systemd start any unit that is **installed**. `CAP_NET_ADMIN` lets it send device events; udev ignores the
-  forged ones, but systemd itself listens for events too, takes any from root, and starts the unit one names. Tried from
-  inside pppd's sandbox: a harmless unit started. It cannot say what a unit runs, so this is no root shell by itself, but it can
-  switch the box off (`systemd-poweroff.service`). It could also open systemd's debug shell, a root shell without a password on
-  the ninth console for whoever stands at the machine, so the package masks `debug-shell.service`. That is done once: after
-  `sudo systemctl unmask debug-shell.service` upgrades leave it alone, and a purge undoes the package's own mask only.
+- it knows its own session's name and password, which it needs to dial; not those of another session;
+- it can read what every user of the box can read: `/etc/passwd`, the programs, the settings that are nobody's secret;
+- it can lie about its session: say that it is up or down, and name DNS servers of its choice for the box. With several
+  sessions it can do so for each of them, as they leave their notes in one directory;
+- it can fill the memory `/run` is allowed to use, and write to the log.
 
-An upgrade does not restart pppd, so a session started by an older version keeps that version's limits until it is
-restarted or the box reboots.
+Whoever rewrites the firewall can open the box's own services to the internet, and whoever sits on the line sees what passes
+unencrypted. A taken-over pppd is still a serious matter; it is not root.
+
+pppd itself insists on being root. Swirlgate starts it with a small filter that answers `0` when pppd or one of its hooks
+asks for its user number. That is for pppd's own check only: the kernel and every other program go by the real user.
+
+An upgrade does not restart pppd, so a session started by an older version keeps that version's limits, a pppd that is root
+among them, until the session's service is restarted or the box reboots. A redial after a dropped line is made by the same
+pppd and changes nothing about that. `swirlgate doctor` (`sandbox`) names such a session.
+
+The package also masks systemd's `debug-shell.service`, a root shell without a password on the ninth console for whoever stands
+at the machine: a pppd that ran as root could have started it. That is done once: after
+`sudo systemctl unmask debug-shell.service` upgrades leave it alone, and a purge undoes the package's own mask only.
 
 ## In place: the UPS services
 
@@ -467,7 +475,7 @@ On a new install only; an upgrade removes nothing from a running box.
 - Packages nothing on the box uses: `os-prober` (it mounts every filesystem it finds, as root, whenever the boot menu is
   written), the installer's own helpers, `ifupdown` and `dhcpcd-base` (systemd-networkd runs the ports).
 - The setuid bit of `chfn`, `chsh`, `newgrp`, `gpasswd`, `ssh-keysign` and `pppd`: a bug in a setuid program is a way
-  from any account to root. The box dials PPPoE without it, because systemd starts `pppd` as root. `su`, `sudo`,
+  from any account to root. The box dials PPPoE without it, because systemd gives `pppd` the two capabilities it needs. `su`, `sudo`,
   `passwd`, `mount` and `umount` keep theirs. The change is a `dpkg-statoverride`, so package upgrades keep it. To undo
   one: `sudo dpkg-statoverride --remove <file>`, then `sudo apt reinstall <package>`.
 

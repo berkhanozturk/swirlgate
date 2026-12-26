@@ -63,10 +63,49 @@ More ways out, for a uid 0 with `CAP_NET_ADMIN` and `CAP_NET_RAW` and nothing el
 - Device events. udevd drops an event that does not come from the kernel. PID 1 listens on udevd's own netlink group (2) and
   checks only that the sender is uid 0; sending there takes `CAP_NET_ADMIN`. With `TAGS=:systemd:` and `SYSTEMD_WANTS=<unit>` it
   starts that unit. Tried from inside the real unit: an installed oneshot ran; the same event on the kernel's group (1) was
-  not tried apart. Nothing in the unit can close this while pppd may open netlink sockets: the address family filter does
-  not see the protocol. Without `AF_NETLINK` pppd still dials (it falls back to ioctls and logs two errors), and the forged
-  events, nftables and routes would all be out of its reach; the hooks an owner keeps in `/etc/ppp` would lose `ip` and `nft`
-  with it. Not done here.
+  not tried apart. Nothing in the unit can close this for a uid 0 that may open netlink sockets: the address family filter
+  does not see the protocol. Hence the next section.
+
+## pppd without uid 0
+
+All of the above, and root's files, hang on the uid alone. So pppd is an ordinary user, `swirlgate-ppp`, with the two capabilities
+as ambient ones. What stood in the way, and what was tried on the test host:
+
+- pppd's own check. As a plain `User=` with `AmbientCapabilities=` it ends at once with "using the plugin option requires
+  root privilege": `privileged` is `getuid() == 0`, and later it wants `geteuid() == 0`. No option of pppd takes
+  capabilities instead. The kernel does: `/dev/ppp`, the interface's ioctls, routes and the switches under `/proc/sys/net` ask
+  for `CAP_NET_ADMIN`, the discovery socket for `CAP_NET_RAW`. File capabilities would not help: the check is of the uid,
+  and `NoNewPrivileges=` switches them off.
+- So a seccomp filter answers `getuid` and `geteuid` with 0, and `setuid` and `setresuid` (glibc's `seteuid`) too, which pppd
+  calls before a hook and around opening files: a filter may end a call with "errno 0", which is success. In systemd's own
+  words that would be `SystemCallFilter=getuid:0`, but it says "Allow-listed system calls cannot take error number, ignoring". So
+  setpriv(1) loads it (`tools/pppd_uid_filter.py` writes it at build time) and then becomes pppd. It takes no compiler and no
+  interpreter at a dial, and pppd stays Debian's.
+- `PrivateUsers=` (uid 0 in a user namespace of its own): with `yes`, `self` and `identity` alike the dial ends at "unrecognized option 'nic-…'": the
+  plugin cannot open its socket, as the capabilities of a user namespace count for nothing in the host's network namespace.
+- AppArmor for the uevent socket: the parser of 4.1 takes `network netlink raw` and nothing finer; a protocol is refused as an "invalid
+  network rule conditional". So it is all of netlink or nothing.
+- A network namespace of its own: not tried. The Ethernet port would have to move in and the ppp device out, away from networkd,
+  the shaper, the MAC clone and the multi-uplink service, all of which hold the port by name in the host's.
+- No `AF_NETLINK`: pppd still dials (it falls back to ioctls and logs two errors), and the hooks an owner keeps in `/etc/ppp`
+  lose `ip` and `nft`. It would close the forged events and leave root's files open. Not needed any more.
+
+What followed from the other uid:
+
+- `/dev/ppp` is root's alone, mode 0600. Normally the node is there before the module (kmod's static nodes), and keeps its owner
+  and mode when the first open of it loads the module. Where it is missing, the kernel makes one with the module, again root's
+  alone. A udev rule with `static_node=` covers both, and `swirlgate-pppd-prepare.service` says it again before each start.
+- Debian's pppd is 4754 root:dip, so the unit is in `dip`. What else that group may read, `/etc/ppp/peers` and
+  `/etc/chatscripts`, is closed to it.
+- The rendered options name the password's file, and may not change (a changed options file restarts the session of a box that
+  upgrades). So systemd's copy of the password (`LoadCredential=`) is bound over that path.
+- The notes' directory is root's and writable by the group, not a `RuntimeDirectory=`, which systemd would give to the unit's user. A
+  session of an older version is uid 0 without `CAP_DAC_OVERRIDE`: with two uplinks, one restarted after an upgrade and
+  one not, it could not write its note in a directory of `swirlgate-ppp`.
+- Debian's ip-up appends to `/var/log/ppp-ipupdown.log` when it exists, and ends before any hook when it cannot. An ACL lets the user
+  in, and `/var/log` is otherwise empty in the sandbox: a log made while a session is up is not seen, and cannot end the hooks of
+  the next redial.
+- `ip` drops its capabilities when it is run by a user; it asks `getuid` first, so with the filter it keeps them.
 
 ## The design
 
@@ -89,7 +128,7 @@ More ways out, for a uid 0 with `CAP_NET_ADMIN` and `CAP_NET_RAW` and nothing el
    in prerm waits for that. For a step that was killed all the same, postrm removes a copy that equals the file.
 8. Debian's two `0000usepeerdns` are diverted. chrony's stay: without `/run/chrony/chronyd.pid` in sight they do nothing.
 9. pppd: a `/run` of its own (`TemporaryFileSystem=`) with the options, the log socket and the notes; `PrivatePIDs=`;
-   `/dev`, `/proc/sys` and `/sys` read-only but for `/proc/sys/net`; `/etc` read-only with no exception.
+   `/dev`, `/proc/sys` and `/sys` read-only but for `/proc/sys/net`; `/etc` read-only with no exception. And no uid 0 (above).
 10. `noresolvconf` stands in the unit and not in the rendered options: a changed options file restarts the session, and an
     upgrade renders them again.
 

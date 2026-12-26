@@ -52,10 +52,12 @@ The PPP MTU is 1492 unless you set `mtu`.
 ### Something of your own when the session comes up
 
 Scripts in `/etc/ppp/ip-up.d` and `/etc/ppp/ip-down.d` still run, but inside the sandbox of the session's service
-([what it can reach](../explanation/hardening.md#in-place-the-services-that-read-the-network)). There a script can read
-most files and change the network (addresses, routes, `nft`), with pppd's variables (`PPP_IFACE`, `PPP_LOCAL`, `DNS1`, …). It
+([what it can reach](../explanation/hardening.md#in-place-the-services-that-read-the-network)). There a script is not root: it
+runs as the user `swirlgate-ppp`, so that user must be able to read and run it (`sudo chmod 755 <script>`). It can read what every user
+of the box can read, and change the network (addresses, routes, `nft`), with pppd's variables (`PPP_IFACE`, `PPP_LOCAL`, `DNS1`, …). It
 cannot call `systemctl`, write a file outside the notes directory, or see other programs and what they keep in `/run`. The
-script fails at that point; create `/var/log/ppp-ipupdown.log` to see its messages.
+script fails at that point. To see its messages, create `/var/log/ppp-ipupdown.log` and restart the session.
+`id` says `root` in there; that is what `pppd` has to be told, and gives a script no rights.
 
 For anything else, let systemd react to the session. Swirlgate keeps a file per session that is up,
 `/run/swirlgate/uplink-dns/ppp-<network>`, writes it again at every redial and removes it when the session ends. A path unit on
@@ -105,6 +107,13 @@ This concerns a box that ran 0.0.62 or a lower version. Two things changed with 
   A line you edit by hand during a session is overwritten sooner than before: the servers are always the session's, your other
   lines stay, and the file from before comes back when the session ends. **Do:** nothing, unless you edit that file by hand: edit it
   while the session is down. A `/etc/resolv.conf` that is a link into `/run` (another program's file) is left as it is.
+
+Older versions also ran these scripts as root. The session's service is no longer root, so:
+
+- **A script that only root may read or run, or that reads a file of root's, stops working** at the next restart of the
+  session's service, not at the upgrade. `run-parts` skips a script it may not run without a word. **Do:** if you have a script of your own
+  there, look at its mode (`ls -l /etc/ppp/ip-up.d /etc/ppp/ip-down.d`), and move what needs root to a path unit as
+  [above](#something-of-your-own-when-the-session-comes-up).
 
 ## A fixed address
 

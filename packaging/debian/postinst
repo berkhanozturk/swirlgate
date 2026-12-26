@@ -46,6 +46,14 @@ if [ "$1" = configure ]; then
     getent passwd swirlagent >/dev/null || adduser --system --group --home /var/lib/swirlagent --no-create-home \
         --shell /usr/sbin/nologin swirlagent >/dev/null
     getent passwd dnsmasq >/dev/null || adduser --system --group --no-create-home --shell /usr/sbin/nologin dnsmasq >/dev/null
+    # pppd's user (swirlgate-pppoe.service). udev read the rule that names its group before the group was there. The device and
+    # the notes' directory are made ready now and not only at a session's start: before the path unit below makes the directory.
+    getent passwd swirlgate-ppp >/dev/null || adduser --system --group --home /nonexistent --no-create-home \
+        --shell /usr/sbin/nologin swirlgate-ppp >/dev/null
+    if [ -d /run/systemd/system ]; then
+        udevadm control --reload >/dev/null 2>&1 || true
+        systemd-tmpfiles --create /usr/lib/tmpfiles.d/swirlgate-pppd.conf || true
+    fi
     install -d -m 755 -o root -g root /etc/swirlgate /var/lib/swirlgate /var/lib/swirlgate/dns-block.d \
         /var/lib/swirlgate/dns-block
     install -d -m 700 -o swirlgate -g swirlgate /var/lib/swirlgate/console
@@ -148,8 +156,8 @@ if [ "$1" = configure ]; then
             echo "swirlgate: could not divert /etc/ppp/ip-$d.d/0000usepeerdns (Debian's hook also writes /etc/resolv.conf)" >&2
     done
     # systemd's debug-shell.service is a root shell on tty9 without a password, off by default. A program that is root with
-    # CAP_NET_ADMIN alone, as pppd is, can have systemd start any unit that is installed (docs/explanation/hardening.md), so
-    # it is masked. Once: the record says what was done, and an owner who unmasks it, or had it on or masked before, is
+    # CAP_NET_ADMIN alone, as pppd was before it had a user of its own and is in a session from then, can have systemd start
+    # any unit that is installed, so it is masked. Once: the record says what was done, and an owner who unmasks it, or had it on or masked before, is
     # not overruled by an upgrade.
     if ! grep -qsx 'masked\|left' /var/lib/swirlgate/debug-shell; then
         case "$(systemctl is-enabled debug-shell.service 2>/dev/null || true)" in

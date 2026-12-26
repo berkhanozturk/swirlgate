@@ -78,6 +78,10 @@ for u in crowdsec crowdsec-firewall-bouncer crowdsec-hubupdate; do
 done
 install -m 755 packaging/lib/sqm "$ROOT/usr/lib/swirlgate/sqm"
 install -m 755 packaging/lib/pppd-stop "$ROOT/usr/lib/swirlgate/pppd-stop"
+# pppd without root: the filter it is started with, and what is open to its user
+python3 tools/pppd_uid_filter.py > "$ROOT/usr/lib/swirlgate/pppd-uid.bpf"
+install -d "$ROOT/usr/lib/tmpfiles.d"
+install -m 644 packaging/tmpfiles/swirlgate-pppd.conf "$ROOT/usr/lib/tmpfiles.d/swirlgate-pppd.conf"
 # The UPS add-on: upsmon's hook, and the very last step of a shutdown on battery (it ends at once in any other).
 install -m 755 packaging/lib/ups-notify "$ROOT/usr/lib/swirlgate/ups-notify"
 install -d "$ROOT/usr/lib/systemd/system-shutdown"
@@ -106,6 +110,7 @@ install -m 644 packaging/modprobe/swirlgate.conf "$ROOT/usr/lib/modprobe.d/swirl
 # The egress chain of a network device that udev adds or renames (swirlgate/egress.py)
 install -d "$ROOT/usr/lib/udev/rules.d"
 install -m 644 packaging/udev/90-swirlgate-egress.rules "$ROOT/usr/lib/udev/rules.d/90-swirlgate-egress.rules"
+install -m 644 packaging/udev/60-swirlgate-ppp.rules "$ROOT/usr/lib/udev/rules.d/60-swirlgate-ppp.rules"
 install -m 644 packaging/ssh/10-swirlgate.conf "$ROOT/usr/share/swirlgate/sshd-hardening.conf"
 install -d "$ROOT/usr/share/swirlgate/crowdsec/parsers" "$ROOT/usr/share/swirlgate/crowdsec/scenarios"
 install -m 644 packaging/crowdsec/parsers/*.yaml "$ROOT/usr/share/swirlgate/crowdsec/parsers/"
@@ -149,7 +154,7 @@ Architecture: all
 Maintainer: Swirlgate maintainers <packages@swirlgate.org>
 Depends: python3 (>= 3.13), python3-fastapi, python3-uvicorn, python3-jinja2, python3-python-multipart,
  python3-tomli-w, nftables, dnsmasq-base, dnscrypt-proxy, pmacct, systemd-journal-remote,
- systemd (>= 256), openssl, gpg, wireguard-tools, chrony, ppp, iproute2, unattended-upgrades, console-setup,
+ systemd (>= 256), util-linux (>= 2.41), openssl, gpg, wireguard-tools, chrony, ppp, iproute2, unattended-upgrades, console-setup,
  miniupnpd-nftables, conntrack
 Section: net
 Priority: optional

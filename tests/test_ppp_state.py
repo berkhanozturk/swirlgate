@@ -333,6 +333,30 @@ def test_a_note_named_after_no_rendered_session_counts_for_nothing(box, name, ca
     assert "198.51.100.66" not in said and said.count("ignored") == (0 if name.startswith(".") else 1)
 
 
+def test_a_note_is_believed_from_root_and_from_pppds_user_alone(box, monkeypatch, capsys):
+    """Root's is that of a session an older version started."""
+    note = box.root / NOTES / "ppp-wan"
+    note.write_text("nameserver 198.51.100.1\n")
+    pppd, real = 64123, os.fstat
+
+    def owned_by(uid):
+        def fstat(fd):
+            st = real(fd)
+            if st.st_ino != note.stat().st_ino:
+                return st
+            return os.stat_result([uid if i == 4 else v for i, v in enumerate(st)])
+        monkeypatch.setattr(ppp_state.safefs.os, "fstat", fstat)
+        return ppp_state.read(box.root)[0].keys()
+    monkeypatch.setattr(ppp_state.pwd, "getpwnam", lambda name: {ppp_state.USER: type("P", (), {"pw_uid": pppd})}[name])
+    assert owned_by(pppd) == owned_by(0) == {"ppp-wan"}
+    assert owned_by(64124) == set()
+
+    def unknown(name):
+        raise KeyError(name)
+    monkeypatch.setattr(ppp_state.pwd, "getpwnam", unknown)
+    assert owned_by(pppd) == set() and owned_by(0) == {"ppp-wan"}
+
+
 def test_only_addresses_are_taken_and_two_at_most(box, capsys):
     box.note(text="nameserver $(reboot)\nnameserver 127.0.0.1\nnameserver 0.0.0.0\nnameserver 224.0.0.1\nserver=/x/198.51.100.66\n"
                   "nameserver 198.51.100.66 # x\nnameserver fe80::1%eth0\n\x00\xff\n"

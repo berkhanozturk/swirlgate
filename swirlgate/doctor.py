@@ -101,7 +101,7 @@ def _caps(*names: str) -> int:
     return sum(1 << CAP_NAMES.index(n) for n in names)
 
 
-_PPPD = (True, _caps("net_admin", "net_raw"))
+_PPPD = (False, _caps("net_admin", "net_raw"))
 _DNSMASQ = (False, _caps("net_bind_service", "net_admin", "net_raw", "setuid", "setgid"))
 
 # The units that read what the network sends, and the most their running process may hold:

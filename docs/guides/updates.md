@@ -399,6 +399,9 @@ know. Such a file is refused, as every change that names an unknown setting is.
 swirlgate-pppoe.service` (`swirlgate-pppoe@<network>.service` for each with several). The session that is up keeps the
 limits it was started with, and the older version's hooks cannot work inside them. Until the restart, a redial
 does not change `/etc/resolv.conf`, does not restart the port-mapping engine and does not tell chrony; traffic passes as before.
+The same command is needed after installing any older version that runs `pppd` as root, and the package says so while the
+older version is installed: that version believes only root's notes, so after the next redial of the session that is up the
+box would not know the provider's DNS servers.
 
 **Going back to 0.0.60 needs one step first.** 0.0.60 has no fallback: it refuses a config that names a setting it does
 not know, renders nothing at the boot, and the box comes up **without a network** (reachable only from its own console).

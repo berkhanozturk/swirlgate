@@ -1,0 +1,4 @@
+# pppd runs as swirlgate-ppp (swirlgate-pppoe.service) and has to open /dev/ppp. The node is normally
+# there before the module, which the first open of it loads: static_node sets that one when udev starts. The rule itself is for
+# a node the kernel makes with the module, which is root's alone.
+KERNEL=="ppp", SUBSYSTEM=="ppp", GROUP="swirlgate-ppp", MODE="0660", OPTIONS+="static_node=ppp"
