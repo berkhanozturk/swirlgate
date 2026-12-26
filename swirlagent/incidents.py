@@ -116,6 +116,9 @@ class Incident:
     # firewall's) mode change raises nothing and repeats no urgent (pipeline.py `_old_evidence`)
     evidence_at: float | None = None
     urgent_told: bool = False
+    # The firewall did not take its verdict's message (a full budget), or it was dropped as too old: the owner has not
+    # heard of it, and the digest says so. Cleared by a verdict's message that went out
+    untold: bool = False
     # What "NOT isolated …" urgents already said for this incident ("<device>|<kind>|<why>"), and its
     # evidence time then: the same again, with nothing new, is not sent twice (defense.not_isolated_repeat)
     isolate_told: list = field(default_factory=list)
@@ -989,7 +992,7 @@ class Book:
                                "first_failed_at": i.first_failed_at, "told": i.told,
                                "protected_rule": i.protected_rule, "defense_score": i.defense_score,
                                "evidence_at": i.evidence_at,
-                               "urgent_told": i.urgent_told, "isolate_told": i.isolate_told,
+                               "urgent_told": i.urgent_told, "untold": i.untold, "isolate_told": i.isolate_told,
                                "isolate_told_ev": i.isolate_told_ev, "offered_change": i.offered_change,
                                "code_at": dict(i.code_at),
                                "held_told": i.held_told, "tester": i.tester, "protected_src": i.protected_src,
@@ -1155,7 +1158,7 @@ def _from_row(row) -> Incident | None:
         inc.verdict_pending = (dict(vp) if isinstance(vp, dict) and isinstance(vp.get("cause"), str)
                                and all(_num(vp.get(k)) for k in ("at", "seen")) else None)
         inc.verdict_owed = owed_of(row.get("verdict_owed"))
-        for flag in ("defense", "fallback", "reported", "told", "protected_rule", "urgent_told",
+        for flag in ("defense", "fallback", "reported", "told", "protected_rule", "urgent_told", "untold",
                      "held_told", "tester", "timed", "protected_src", "until_lifted", "was_spared"):
             setattr(inc, flag, row.get(flag) is True)
         ev = row.get("evidence_at")

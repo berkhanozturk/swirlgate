@@ -80,6 +80,7 @@ All through your [notification](notifications.md) channels, with `[brain]` in fr
 - the mode change back to monitoring (warn);
 - when the brain's own messages reach their hourly limit, one warning from the firewall: *Brain
   notifications are being held back*. The rules' messages above and every action's message still come.
+  A verdict whose own message was held back this way is news in the next digest, which says that you have not heard of it.
 
 The rules' messages (*… acted on*, *… a person should isolate*) are tied to the action they started, or to the
 host they name, and have a budget of their own (see [What it says back](#what-it-says-back)).

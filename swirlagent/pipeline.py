@@ -38,8 +38,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import (backstop, boxclock, calibration, cutnotice, defense, fwclock, incident_report, incidents, log, loop, paths,
-               reports, signals, triage, verdicts)
+from . import (backstop, boxclock, calibration, cutnotice, defense, fwclock, incident_report, incidents, log, loop, notices,
+               paths, reports, signals, triage, verdicts)
 from .channel import ChannelDown, ToolRefused
 from .digest import parse_iso
 from .incidents import Book
@@ -2371,6 +2371,8 @@ class Pipeline:
             return False                                # (no round yet: kept as it is)
         now = self._round[0]
         log.event("kept_urgent_dropped", incident=inc_id, age_s=round(now - at))
+        if (inc := self.book.incidents.get(inc_id)) is not None:
+            inc.untold = True                           # the digest says that the owner has not heard of it
         return True
 
     def _flush_not_isolated(self) -> None:
@@ -2408,6 +2410,8 @@ class Pipeline:
                     defense.not_isolated_told(inc, rest)
                 elif verdicts.HELD_RE.search(str(e)):
                     inc.urgent_told = was       # the queued urgent was refused as held: it was not sent
+                elif notices.lost(str(e)):
+                    inc.urgent_told, inc.untold = was, True
 
     def _second_look_due(self, inc, now: float) -> bool:
         """Does entering defense owe this incident a second look (`_defense_round`'s test)?"""
