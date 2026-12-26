@@ -1,6 +1,6 @@
 """Bench (priv suite): every read-only verb answers the same through the sandboxed helper as when root
 runs it directly — same exit code, same top-level fields, and no error the sandbox caused (a
-read-only filesystem, a refused write). Prints one line per verb that differs; exit 1 if any does.
+read-only filesystem, a refused write). Prints every verb that differs with both answers; exit 1 if any does.
 
 Booleans are compared (running, synced, installed …); other values are not: counters, timestamps
 and journal lines move between the two calls.
@@ -12,6 +12,7 @@ import sys
 from swirlgate import privsock, verbs
 
 ARGS = {"dns-queries": ["5"], "journal": ["this", "warning", "swirlgate"]}
+ANSWER_MAX = 20000                       # characters printed of an answer that differs
 SANDBOX_ERRORS = ("Read-only file system", "Permission denied", "Operation not permitted")
 
 
@@ -71,6 +72,8 @@ def main() -> int:
         if problems:
             bad += 1
             print(f"{verb}: " + "; ".join(problems))
+            for how, rc, text in (("sandboxed", code, out + err), ("direct", d.returncode, d.stdout + d.stderr)):
+                print(f"  {how} (exit {rc}): {text.strip()[:ANSWER_MAX]}")
     print(f"{len(verbs.READ_ONLY_VERBS) - bad}/{len(verbs.READ_ONLY_VERBS)} read-only verbs match")
     return 1 if bad else 0
 

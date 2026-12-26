@@ -3432,8 +3432,8 @@ priv_test() {   # the console reaches root only through /run/swirlgate-priv.sock
     eq "it refuses a verb that changes the box" "cd $REPO && python3 -c 'from swirlgate import privsock as p; print(p.request([\"confirm\"], path=p.SOCKET_RO)[0])'" "2"
     eq "the full helper refuses a read-only verb" "cd $REPO && python3 -c 'from swirlgate import privsock as p; print(p.request([\"state\"], path=p.SOCKET)[0])'" "2"
     ok "its unit has a read-only filesystem and no new privileges" "grep -qx ProtectSystem=strict /usr/lib/systemd/system/swirlgate-priv-ro@.service && grep -qx NoNewPrivileges=yes /usr/lib/systemd/system/swirlgate-priv-ro@.service"
-    ok "every read-only verb answers as it does unsandboxed" "cd $REPO && python3 tests/vm/priv_ro_compare.py"
-    cd $REPO && python3 tests/vm/priv_ro_compare.py | sed 's/^/      /'
+    ok "every read-only verb answers as it does unsandboxed" "(cd $REPO && python3 tests/vm/priv_ro_compare.py) > $BENCH/ro-compare 2>&1"
+    sed 's/^/      /' $BENCH/ro-compare          # what this run saw: a second one may not show the difference again
     ok "and left nothing behind" "! systemctl list-units --all --no-legend 'swirlgate-priv-ro@*' | grep -q ."
     echo "-- the login screen's text (it holds the setup code until the first account exists)"
     local SCREEN=/run/issue.d/50-swirlgate.issue
