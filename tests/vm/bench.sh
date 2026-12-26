@@ -552,7 +552,9 @@ teardown() {
     rm -rf /var/tmp/jr /run/systemd/journal-upload.conf.d /run/systemd/system/systemd-journal-upload.service.d
     # the feed list first: a minute run between the tables and the rm below finds no sets and stays a failed unit, as no later
     # run (there is no list then) clears it
-    rm -f /run/swirlgate/blockfeed.json; systemctl stop swirlgate-blockfeed.service 2>/dev/null
+    rm -f /run/swirlgate/blockfeed.json
+    # (a run cut off by this stop ends as failed: that is the stop's doing)
+    systemctl is-active -q swirlgate-blockfeed.service || [ "$(systemctl show -P ActiveState swirlgate-blockfeed.service)" = activating ] && { systemctl stop swirlgate-blockfeed.service; systemctl reset-failed swirlgate-blockfeed.service; } 2>/dev/null
     nft delete table inet swirlgate 2>/dev/null; nft delete table bridge swirlgate 2>/dev/null; nft delete table netdev swirlgate 2>/dev/null
     # The console's database outlives a suite, so the next suite would start with these rows:
     #  - the timed-action ledger (`actions`): a block left running is put back by the next apply, and the
@@ -3892,9 +3894,10 @@ feeds_test() {   # [[block_feed]] ip + mac from an http server on the srv segmen
     systemctl start swirlgate-blockfeed.service
     ok "back to the first list" "nft list set inet swirlgate block_v4 | grep -qw 198.51.100.1"
     ip netns pids c_srv1 | xargs -r kill; sleep 1
-    systemctl start swirlgate-blockfeed.service; sleep 1
+    python3 -m swirlgate.blockfeed update --force; sleep 1       # (the lists are not due again within this minute)
     ok "with the server gone the last good list stays" "nft list set inet swirlgate block_v4 | grep -q 198.51.100.1"
-    ok "and the status says why" "swirlgate priv blockfeed-status | grep -q error"
+    ok "and the status says why" "swirlgate priv blockfeed-status | python3 -c 'import json,sys; sys.exit(not json.load(sys.stdin)[\"feeds\"][\"ips\"][\"error\"])'"
+    no "no run of it ended as failed" "systemctl is-failed swirlgate-blockfeed.service"
     $CTL apply --window 120 $BENCH/bench.toml >/dev/null && $CTL confirm >/dev/null
     no "without feeds the sets are gone" "nft list set inet swirlgate block_v4"
     ok "and home reaches the address again" "in_ c_home nc -z -w3 198.51.100.1 80"

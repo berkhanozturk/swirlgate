@@ -3,6 +3,9 @@ Description=swirlgate: fetch the [[block_feed]] lists that are due and refill th
 After=network-online.target swirlgate-firewall.service
 Wants=network-online.target
 ConditionPathExists=/run/swirlgate/blockfeed.json
+# Started by its timer once a minute, and by hand: a few starts in ten seconds are no fault, and the default limit would
+# leave the unit failed, for good when the feeds are taken out next.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot

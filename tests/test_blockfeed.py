@@ -297,6 +297,7 @@ def test_a_run_starts_no_download_past_its_budget_and_the_rest_is_due_at_the_nex
     st = blockfeed.update(cfg, slow, now=1060, clock=lambda: clock[0], **at)
     assert all("timed out" in r["error"] for r in st.values())
     unit = (Path(__file__).resolve().parents[1] / "packaging/systemd/swirlgate-blockfeed.service").read_text()
+    assert "StartLimitIntervalSec=0" in unit
     assert int(re.search(r"TimeoutStartSec=(\d+)", unit).group(1)) > blockfeed.BUDGET_S + 60 + 3 * 120      # + [geoip]'s three months
 
 
