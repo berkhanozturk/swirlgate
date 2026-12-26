@@ -60,7 +60,7 @@ def main_args(args: list[str]) -> tuple[int, str | None] | None:
     """`dns-queries [minutes] [client]` for swirlgate-priv: None when the arguments are not acceptable."""
     minutes, client = 60, None
     if args:
-        if not args[0].isdigit() or not 1 <= int(args[0]) <= 1440:
+        if not re.fullmatch(r"[0-9]{1,4}", args[0]) or not 1 <= int(args[0]) <= 1440:
             return None
         minutes = int(args[0])
     if len(args) > 1:
