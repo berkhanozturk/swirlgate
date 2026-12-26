@@ -107,3 +107,11 @@ def test_markdown_has_no_site_only_syntax():
                 if re.search(rx, line):
                     found.append(f"{p.relative_to(ROOT)}:{n}: {what}")
     assert found == [], "GitHub shows these as raw text:\n" + "\n".join(found)
+
+
+def test_a_generated_sentence_keeps_the_case_of_a_word_one_types():
+    s = gen_docs.sentence
+    assert s("(root) swirlgate.toml, history and secrets") == "(root) swirlgate.toml, history and secrets"
+    assert s("wg0 or another interface") == "wg0 or another interface" and s("--json: as JSON") == "--json: as JSON"
+    assert s("clear: the address to let in", {"list", "clear"}) == "clear: the address to let in"
+    assert s("(root) list the accounts") == "(root) List the accounts" and s("the peer's name") == "The peer's name"
