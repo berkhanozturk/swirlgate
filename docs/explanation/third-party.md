@@ -1,16 +1,16 @@
 # Third-party software and licences
 
-swirlgate's own code is free software under the **GPL-3.0-or-later** ([`LICENSE`](https://github.com/swirlgate/swirlgate/blob/main/LICENSE)).
+Swirlgate's own code is free software under the **GPL-3.0-or-later** ([`LICENSE`](https://github.com/swirlgate/swirlgate/blob/main/LICENSE)).
 It is built on other people's free software. This page names it and its licence, so you know what runs on
 your box and under which terms.
 
-swirlgate does not copy any of it into its own package: everything below is installed by apt as its own
+Swirlgate does not copy any of it into its own package: everything below is installed by apt as its own
 package, or downloaded by the box from its publisher. Each package's full copyright and licence text is on
 the box in `/usr/share/doc/<package>/copyright`.
 
 ## Debian
 
-swirlgate runs on **Debian** stable, and the ISO is Debian's own netinst with an answer file and the
+Swirlgate runs on **Debian** stable, and the ISO is Debian's own netinst with an answer file and the
 swirlgate package added. Every package from Debian (the kernel, systemd, Python and the rest) keeps the
 licence its authors gave it; Debian's [Social Contract](https://www.debian.org/social_contract) and the
 [Debian Free Software Guidelines](https://www.debian.org/social_contract#guidelines) describe what that
@@ -31,7 +31,7 @@ finished ISO by `installer/source-archive.sh`, so the versions are the ISO's. It
 packages the installer downloads from Debian's mirrors during the install are not on it, and come from the
 mirrors straight to your box.
 
-Debian is a registered trademark of Software in the Public Interest, Inc. swirlgate is not affiliated with
+Debian is a registered trademark of Software in the Public Interest, Inc. Swirlgate is not affiliated with
 or endorsed by the Debian project.
 
 ## What swirlgate depends on (from Debian)
@@ -50,7 +50,7 @@ or endorsed by the Debian project.
 | miniupnpd (nftables build) | UPnP, NAT-PMP and PCP port mapping, started only by `[upnp]` | BSD-3-Clause |
 | unattended-upgrades | security updates | GPL-2.0-or-later |
 | OpenSSL, GnuPG | certificates, apt keys | Apache-2.0, GPL-3.0-or-later |
-| Python 3 | swirlgate itself runs on it | PSF License |
+| Python 3 | Swirlgate itself runs on it | PSF License |
 | FastAPI, Pydantic | the console's web framework | MIT |
 | Starlette | under FastAPI | BSD-3-Clause |
 | Uvicorn | the console's web server | BSD-3-Clause |
@@ -82,7 +82,7 @@ Zeek project, CrowdSec SAS); swirlgate is not affiliated with or endorsed by the
 
 ## Data the box downloads
 
-swirlgate never ships these: the box downloads them from their publishers, and each comes under its own
+Swirlgate never ships these: the box downloads them from their publishers, and each comes under its own
 terms.
 
 | Data | Used for | Licence |
@@ -97,7 +97,7 @@ A feed or list you add yourself comes under its publisher's terms.
 ## The brain
 
 The brain's agent (`swirlagent`) is part of swirlgate and under the same GPL-3.0-or-later; it needs only
-Python 3. swirlgate ships no model. The model you run, and the server that runs it, come under their own
+Python 3. Swirlgate ships no model. The model you run, and the server that runs it, come under their own
 licences, which you choose.
 
 ## Documentation, site and logo

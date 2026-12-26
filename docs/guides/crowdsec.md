@@ -11,7 +11,7 @@ Three parts, from the vendor's packages:
   nftables sets.
 - the hub updater (`crowdsec-hubupdate.timer`) — refreshes the scenarios and parsers it ships with.
 
-swirlgate writes the config for both; you never edit CrowdSec's own files.
+Swirlgate writes the config for both; you never edit CrowdSec's own files.
 
 ![Add-ons → CrowdSec](../images/console/crowdsec.png#gh-light-mode-only)
 ![Add-ons → CrowdSec](../images/console/crowdsec-dark.png#gh-dark-mode-only)
@@ -41,7 +41,7 @@ sudo swirlgate priv addon-install crowdsec
 
 The Debian 13 archive carries CrowdSec releases years behind, so swirlgate installs from the vendor's own
 signed apt repository (`https://packagecloud.io/crowdsec/crowdsec/debian/`, suite `bookworm` — that
-repo has no `trixie` suite; the packages are static Go builds, so they run on Debian 13). swirlgate adds
+repo has no `trixie` suite; the packages are static Go builds, so they run on Debian 13). Swirlgate adds
 the source with its key pinned by fingerprint, and pins apt so that repository can supply **only**
 `crowdsec` and `crowdsec-firewall-bouncer-nftables`: it cannot replace a Debian library. It also tells
 the vendor's install script not to register with the Central API — swirlgate registers only when you turn
@@ -143,7 +143,7 @@ every WireGuard network.
 The list lives in two places: CrowdSec's centralized allowlist named `swirlgate` — which drops local
 alerts for those addresses *and* keeps them out of the community decisions
 ([centralized allowlists](https://docs.crowdsec.net/docs/local_api/centralized_allowlists)) — and the
-nft sets `allow_v4`/`allow_v6`, which accept their traffic before any ban rule. swirlgate rewrites both on
+nft sets `allow_v4`/`allow_v6`, which accept their traffic before any ban rule. Swirlgate rewrites both on
 every Apply, so an entry you remove from `swirlgate.toml` is gone from both. The CrowdSec-side list is
 created by the sync step on the first Apply that starts the engine — not by the add-on's install script:
 at install time the engine stays off, so the local API answers nothing and creating it there would just
@@ -155,7 +155,7 @@ WAN on a private network — the box behind an ISP router, double NAT, common in
 throws away every attack from the WAN side: a port scan from there is logged and parsed, and then all of
 it is whitelisted, so nothing is ever banned.
 
-swirlgate does not need it: the list above already keeps
+Swirlgate does not need it: the list above already keeps
 your inside networks out of bans. So swirlgate removes it (`cscli parsers remove --force
 crowdsecurity/whitelists`) at install and at every swirlgate upgrade, on an Apply that changes CrowdSec's
 settings, after every run of the hub timer, and before every engine start — the hub brings it back whenever it installs or upgrades the collection that carries it
@@ -219,7 +219,7 @@ the firewall bouncer:
   `swirlgate.toml`, and an Apply or a rollback does not undo them. Whoever holds the CrowdSec account
   can ban any address here, except:
   - **this box's own networks**, which are never banned: LANs, the management network, WireGuard, the
-    OpenVPN pool. swirlgate puts them in nft sets of its own (`own_v4`/`own_v6` in
+    OpenVPN pool. Swirlgate puts them in nft sets of its own (`own_v4`/`own_v6` in
     `table inet swirlgate_crowdsec`) and accepts them before any ban rule, in both directions. The
     Console cannot change those sets.
 - Console bans are shown on the CrowdSec page as *CrowdSec Console (remote)*, with their own count.
@@ -249,7 +249,7 @@ the owner's step; swirlgate's part is to enroll the box so the Console can see i
    sudo swirlgate crowdsec-enroll          # asks for the key; or: printf '%s\n' KEY | sudo swirlgate crowdsec-enroll
    ```
 
-   The key is never a command argument, so it stays out of `ps` and the shell history. swirlgate stores it
+   The key is never a command argument, so it stays out of `ps` and the shell history. Swirlgate stores it
    in `/etc/swirlgate/sources/crowdsec/console.secret` (root 0600) and runs the `cscli console enroll`
    itself; the key is not written into `swirlgate.toml`, the config history, a log line or an error
    message, and swirlgate's backup already carries that file.
@@ -414,7 +414,7 @@ cscli explain --type syslog --line "…"  # why a log line was (or was not) matc
 - **The bouncer has no API key.** The bouncer's unit restarts in a loop with `API error: access forbidden`,
   `cscli bouncers list` is empty, and `swirlgate doctor` (check `crowdsec`) warns. The cause is a bouncer
   package configured before the engine had made its database, or an install that stopped half-way (below): the
-  vendor's file keeps its placeholder and the local API has no bouncer. swirlgate registers a bouncer named
+  vendor's file keeps its placeholder and the local API has no bouncer. Swirlgate registers a bouncer named
   `swirlgate-firewall-bouncer` and writes its key into the vendor's file by itself: at the install, at the
   package upgrade, and at every Apply with `[crowdsec]` on, before the bouncer is started. A bouncer with a real
   key is left alone while its unit runs, whatever name it was registered under (the vendor's own package registers one by itself on a

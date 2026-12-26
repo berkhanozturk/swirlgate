@@ -210,7 +210,7 @@ listed under `networks` or not), and `EXTERNAL_NET` is everything else (`!$HOME_
 none of your networks, such as another site behind a VPN or the subnet of a router in front of the box, is
 therefore *external* to Suricata, as it is to the firewall.
 
-swirlgate writes these variables, with every other address and port variable Suricata's own rules use
+Swirlgate writes these variables, with every other address and port variable Suricata's own rules use
 (`$HTTP_SERVERS`, `$DNS_SERVERS`, `$HTTP_PORTS`, …), into the `vars:` section of
 `/run/swirlgate/suricata.yaml`. Suricata reads that file when it starts and again when it reloads the rules
 (`systemctl reload swirlgate-suricata.service`, which the nightly update, a change of `drop`, `disable`, `enable`
@@ -543,7 +543,9 @@ packet, for as long as the connection lives — not just the first packet of a f
 firewall's own rules work. On a lightly loaded line that is normally invisible; on a box that also routes a
 busy backup it is not. The unit runs `Nice=5`, `CPUWeight=50` for that reason, and the queues cap at
 four workers however many cores the box has. If you only want to know what is happening, use `ids`:
-a copy of the traffic costs far less than a verdict on it.
+a copy of the traffic costs far less than a verdict on it. When the lines together carry more than the box can inspect,
+packets wait for the CPU, where SQM does not see them: [a measurement with two loaded
+uplinks](../explanation/hardware.md#suricata-inline-with-two-loaded-uplinks) shows how much, and which rates to set.
 
 ## It does not run as root
 
@@ -563,7 +565,7 @@ has what that user may do). What you can notice:
 
 | path | what |
 |---|---|
-| `/run/swirlgate/suricata.yaml` | swirlgate's include: the capture (af-packet in ids, nfq in ips), the rule files, the eve-log, the address and port variables (`HOME_NET` among them) |
+| `/run/swirlgate/suricata.yaml` | Swirlgate's include: the capture (af-packet in ids, nfq in ips), the rule files, the eve-log, the address and port variables (`HOME_NET` among them) |
 | `/run/swirlgate/suricata.env` | `HOME_NET` (the inside networks' subnets, through `--set`; the include holds the same value) and `$CAPTURE` (`--af-packet`, or one `-q` per queue) and, in ips mode, `$EXCEPTIONS` (the `--set` options above) |
 | `/etc/swirlgate/suricata.local.rules` | your rules; swirlgate creates the empty file and never writes it |
 | `/etc/suricata/drop.conf`, `disable.conf`, `enable.conf` | the tuning lists, read by `suricata-update` when it builds `suricata.rules`; swirlgate writes them only when `[suricata]` names the list |

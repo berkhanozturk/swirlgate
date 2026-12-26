@@ -1,6 +1,6 @@
 # Apply and rollback
 
-swirlgate has one source of truth: `/etc/swirlgate/swirlgate.toml`. Everything the box does as a
+Swirlgate has one source of truth: `/etc/swirlgate/swirlgate.toml`. Everything the box does as a
 router — the network units, the nftables ruleset, dnsmasq, the VPNs, the add-ons' settings — is
 **rendered** from that file. Nobody edits the rendered files; the next apply would overwrite them.
 

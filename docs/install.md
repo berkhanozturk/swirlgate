@@ -28,7 +28,7 @@ Tab) and press Enter to go on. Then:
    the box's screen and, once it has a key, over SSH. It may read the system journal without sudo
    (`journalctl -b`; group `systemd-journal`). On a box installed from an older ISO:
    `sudo usermod -aG systemd-journal swirlgateadmin`, then log in again.
-4. **swirlgate:** installed, with a factory config — every wired NIC a port pinned by MAC and named by
+4. **Swirlgate:** installed, with a factory config — every wired NIC a port pinned by MAC and named by
    bus order: `nic0` the WAN (DHCP client), `nic1` the LAN (`192.168.2.1/24`, DHCP for its devices),
    every other port down ([First setup](first-setup.md) has the table) — and `[system] keymap` set to
    the layout you chose, so the box's own screen uses the same keyboard the password was typed on.
@@ -244,7 +244,7 @@ To keep a log of a purge run remotely, start it in a unit of its own:
 read `journalctl -u purge-swirlgate` from the box's screen.
 
 VLANs networkd created stay until a reboot (networkd
-does not delete a device whose file went away); none of them routes. swirlgate ships no sysctl file that turns
+does not delete a device whose file went away); none of them routes. Swirlgate ships no sysctl file that turns
 forwarding on, so after a reboot it stays off unless something else on the box turns it on.
 
 An upgrade stops

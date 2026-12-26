@@ -1,6 +1,6 @@
 # swirlgate — hardening
 
-swirlgate is a product: other people install it on a box that routes their traffic. The base stays
+Swirlgate is a product: other people install it on a box that routes their traffic. The base stays
 Debian stable (security updates, signed kernel, Secure Boot) — no slimmed-down or self-built
 distribution. What a fresh install has is a fixed set: the netinst base, `ssh-server`, and swirlgate's
 dependencies. Hardening is shipped by the package and checked by `swirlgate doctor`.
@@ -12,8 +12,8 @@ dependencies. Hardening is shipped by the package and checked by `swirlgate doct
 | Kernel/network sysctls | `/usr/lib/sysctl.d/90-swirlgate.conf` | network and kernel sysctls; forwarding is networkd's, per interface |
 | SSH: keys only, no root, no forwarding, no package version in the banner | `/etc/ssh/sshd_config.d/10-swirlgate.conf` | placed only when every account that can become root has a key, or the box came from the installer |
 | Daily security updates, never an automatic reboot | `unattended-upgrades` + `/etc/apt/apt.conf.d/52swirlgate-unattended-upgrades` | Debian's default origins (security + point releases) |
-| Firewall input policy drop, management zone only | swirlgate's own nftables | the installer's factory config makes the LAN port (`nic1`) the only reachable one |
-| Anti-spoofing on every network | swirlgate's own nftables, `antispoof` per network (default on) | strict reverse path, IPv4 and IPv6: [Anti-spoofing](../guides/firewall.md#anti-spoofing) |
+| Firewall input policy drop, management zone only | Swirlgate's own nftables | the installer's factory config makes the LAN port (`nic1`) the only reachable one |
+| Anti-spoofing on every network | Swirlgate's own nftables, `antispoof` per network (default on) | strict reverse path, IPv4 and IPv6: [Anti-spoofing](../guides/firewall.md#anti-spoofing) |
 | Check | `sudo swirlgate doctor [--json]` | sysctl, ssh (sshd -T), updates, pending reboot, Secure Boot, AppArmor, passwordless sudo, unexpected listeners; exit 1 on fail |
 
 **Kernel/network sysctls.** The file sets no redirects and no source routing, a loose rp_filter, martians logged, and kptr, dmesg, BPF, kexec and ptrace locked. Forwarding is networkd's, per interface.
@@ -419,7 +419,7 @@ If a database or a virtual machine of your own needs io_uring, put `kernel.io_ur
 |---|---|---|
 | `/var/log`, `/var/lib/swirlgate` (the installer's btrfs subvolumes) | `nosuid,nodev,noexec` | `/etc/fstab`: the installer, or an upgrade on an older box |
 | `/dev/shm` | the same | `swirlgate-shm.service`, at each boot |
-| the add-ons' log directories in memory (`[system] logs`) | the same | swirlgate, when it mounts them |
+| the add-ons' log directories in memory (`[system] logs`) | the same | Swirlgate, when it mounts them |
 
 An upgrade changes `/etc/fstab` once, and only the lines that are still exactly what the installer wrote; the file as it
 was is kept in `/etc/fstab.before-swirlgate`. `/etc/fstab.swirlgate-done` says that it was done: put your old lines back

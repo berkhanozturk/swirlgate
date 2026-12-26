@@ -105,7 +105,7 @@ turn on dnsmasq's own query log.
 ## With several uplinks
 
 Unbound's queries are the box's own traffic: they leave by the best healthy uplink and move to the next when it fails.
-swirlgate then starts Unbound afresh, so that servers which did not answer over the failed line are not avoided on the new
+Swirlgate then starts Unbound afresh, so that servers which did not answer over the failed line are not avoided on the new
 one; the cache starts empty, and dnsmasq's in front of it stays.
 
 A [restricted uplink](multiwan.md#dns-and-the-boxs-own-traffic) carries only what a rule names. The servers that line

@@ -3,7 +3,7 @@
 <div class="admonition abstract" markdown>
 <p class="admonition-title"><strong>In short</strong></p>
 
-swirlgate starts with one maintainer and is written with AI coding agents. Most of the code was typed by a
+Swirlgate starts with one maintainer and is written with AI coding agents. Most of the code was typed by a
 model, under one person's direction. Every check one maintainer can run on a project of this size has been
 run. The aim is a community project, and this page says how the work is done so far, what those checks are,
 and what only other people can add. Read it before you decide whether to put the box in front of your
@@ -34,7 +34,7 @@ would be wrong to present it as the same thing. The checks below are what it rel
 | Strict documentation build | The pages are built with every link and anchor checked, and the reference pages are generated from the code, so the two cannot drift apart silently. | locally; a broken link fails the build |
 | VM suite | A firewall in a virtual machine with real interfaces: apply and rollback with the console killed in between, the root helper's refusals, SSH keys, snapshots, the console end to end (`tests/vm/bench.sh`). | on a hypervisor, before a release; not in CI |
 | Real hardware | The installer ISO and each release candidate on x86 boxes; upgrades from one candidate to the next, interrupted ones included. | by hand, before a release |
-| Brain scenarios | A firewall and a brain on real hardware, with scripted attacks from a third device: scans, attacks on protected devices, forged addresses, a brain that is silenced. | by hand, per release candidate |
+| Brain scenarios | The firewall with its brain switched on, on real hardware, with scripted attacks from another device: scans, attacks on protected devices, forged addresses, a brain that is silenced. | by hand, per release candidate |
 | Attack from the LAN | A build attacked from inside its LAN for hours by several language models under one planner. The WAN side was scanned on every TCP port once, for 0.0.60. | by hand, for some releases and not for all; every round and its findings: [Testing](hardening.md#testing) |
 | Reads by other models | Changes to safety mechanisms are read again by models that did not write them, with no knowledge of the author's reasoning. Findings are checked against the code before anything is changed. | before a release |
 | Daily use | The maintainer's own network has run on swirlgate since November 2026. | one household |
@@ -73,7 +73,7 @@ place you would put the box, that is a reasonable conclusion. Trying it
   checks run in the repository's own workflow, on every change to `main` and every week, and OpenSSF publishes
   the result: pinned build steps, token permissions, branch rules, signed releases. The checks and the scoring
   are theirs, not the project's; the run is the project's.
-- **What the base is.** Debian stable, Debian's signed kernel, Debian's own security updates. swirlgate adds
+- **What the base is.** Debian stable, Debian's signed kernel, Debian's own security updates. Swirlgate adds
   packages; it does not rebuild the distribution.
 
 ## Why the public history is short

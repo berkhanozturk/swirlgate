@@ -4,7 +4,7 @@
 <p class="admonition-title"><strong>In short</strong></p>
 
 An attacker on your network chooses text that ends up in front of the model: a host name, a DNS name, the
-payload behind an alert. swirlgate is built on the assumption that **this text can make the model say
+payload behind an alert. Swirlgate is built on the assumption that **this text can make the model say
 anything**. So nothing the model says is trusted. The firewall decides which tools exist, checks every
 argument, and ends every action by itself. What an injected model can still do is listed on this page, with
 the settings that narrow it.

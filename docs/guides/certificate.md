@@ -54,7 +54,7 @@ box's addresses.
 
 ## Let's Encrypt
 
-swirlgate proves that it owns the name with a **DNS challenge**: it asks your DNS provider to
+Swirlgate proves that it owns the name with a **DNS challenge**: it asks your DNS provider to
 publish one short record, Let's Encrypt looks it up, and the record is removed again. Because the
 challenge is in DNS, Let's Encrypt never has to connect to the box, and the box needs no open
 port 80 or 443. That is what a firewall wants.
@@ -201,7 +201,7 @@ warns when the name does not lead to the box.
 
 ## The key stays the same
 
-swirlgate keeps the console's own private key through everything it does here: Let's Encrypt signs a certificate
+Swirlgate keeps the console's own private key through everything it does here: Let's Encrypt signs a certificate
 request made from that key (`certbot certonly --csr`), a renewal is another request from the same key, and the
 self-signed certificate is always made from it, also when the box's addresses change. A program that pinned the
 console's **public key** goes on trusting it. Only a **certificate file of your own** with a key of its own changes it.

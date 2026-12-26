@@ -1,6 +1,6 @@
 # DNS
 
-swirlgate answers DNS (dnsmasq) on the networks where it runs DHCP, and asks `[dns] upstream` — or its
+Swirlgate answers DNS (dnsmasq) on the networks where it runs DHCP, and asks `[dns] upstream` — or its
 own DNS-over-HTTPS proxy, with `[[dns.doh]]`, or [Unbound](unbound.md), an add-on that asks no provider at all — when
 it does not know an answer. With none of them set, it
 asks the servers the uplink learnt by DHCP or PPPoE, and follows them when they change; `swirlgate
@@ -90,7 +90,7 @@ has is refused, and so is a save from a form that is out of date.
 nxdomain = ["resolver.arpa"]      # the name and everything below it
 ```
 
-swirlgate answers "no such name" and never asks upstream. Up to 64 names, lower-case, no duplicates.
+Swirlgate answers "no such name" and never asks upstream. Up to 64 names, lower-case, no duplicates.
 
 The one worth having is `resolver.arpa` (RFC 9462): a device that can look anything up under it
 discovers an encrypted resolver (DoH/DoT) and starts asking that directly — past swirlgate's DNS, its

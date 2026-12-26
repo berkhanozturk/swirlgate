@@ -79,7 +79,7 @@ console and [doctor](../reference/doctor.md#ddns) read it.
 ## Behind carrier-grade NAT, or a private address
 
 Some ISPs give the line a *shared* address (`100.64.0.0/10`) or a private one (`10.x`, `172.16.x`, `192.168.x`): the
-box is then behind the ISP's own NAT and the internet cannot reach it, whatever the name says. swirlgate does not
+box is then behind the ISP's own NAT and the internet cannot reach it, whatever the name says. Swirlgate does not
 publish such an address. The page and [doctor](../reference/doctor.md#ddns) say that the name cannot be kept because the
 uplink has no public address, and nothing is sent. Ask the ISP for a public address, or publish the name from a
 machine that has one.
