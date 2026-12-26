@@ -5,4 +5,5 @@
 # argument: every device of the file that exists is looked at, whatever name udev hands a RUN key: a chain bound to its
 # device is left alone, a missing one is added, one left without a device (its device went away and came back) is
 # made again. swirlgate/egress.py runs nft by its path: udev gives a RUN program no PATH.
-ACTION=="add|move", SUBSYSTEM=="net", RUN+="/usr/bin/python3 -m swirlgate.egress attach"
+# Not for `lo`: it is never a network of the config, and every device that is has an event of its own.
+ACTION=="add|move", SUBSYSTEM=="net", KERNEL!="lo", RUN+="/usr/bin/python3 -m swirlgate.egress attach"

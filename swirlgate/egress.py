@@ -32,7 +32,9 @@ frames from the box could reach a client behind it). The record makes `attach` r
 record is never dropped while its chain may exist: a device that went away is recorded as GONE, which no ifindex
 matches. No record at all cannot be proven and is made again. One attach at a time (a lock, given up after a
 minute: udev runs the events of several devices at once). A refusal while the kernel has no netdev table yet (udev
-before the firewall unit at boot) is nothing: the unit attaches after the ruleset. nft by its path (firewall.NFT).
+before the firewall unit at boot) is nothing: the unit attaches after the ruleset. The unit loads the ruleset without
+the lock, so the table can also come between the refusal and the look for it: a refused block is therefore tried a
+second time, after a new look, and only the second refusal counts. nft by its path (firewall.NFT).
 
     python3 -m swirlgate.egress attach [DEVICE]      every device of the file that exists, or the one named
     python3 -m swirlgate.egress reload               the ruleset, every chain and the sets' refills: one transaction
@@ -213,11 +215,11 @@ def _attach(device: str | None, *, path: Path, sys_net: Path, bound: Path, run: 
     listed = chains(run)
     record = bound_record(bound)
     kept = dict(record)
-    for dev, script in sorted(blocks(path).items()):
-        if device is not None and dev != device:
-            continue
-        if only is not None and dev not in only:
-            continue
+    todo = [(dev, script, True) for dev, script in sorted(blocks(path).items())
+            if (device is None or dev == device) and (only is None or dev in only)]
+    while todo:
+        dev, block, first = todo.pop(0)
+        script = block
         index = ifindex(dev, sys_net)
         if index is None and not (sys_net / dev).exists():
             absent.append(dev)
@@ -246,6 +248,11 @@ def _attach(device: str | None, *, path: Path, sys_net: Path, bound: Path, run: 
                 kept[dev] = GONE
         elif not kernel_table(run):
             continue                    # no ruleset in the kernel yet (udev before the firewall unit): its attach
+        elif first:
+            # At boot the firewall unit loads the table while udev runs this: refused without it, and by now it is
+            # there. Or the table was replaced since the look, and the chain to delete is gone. Look and load again.
+            listed = chains(run)
+            todo.insert(0, (dev, block, False))
         else:
             refused.append((dev, ((r.stderr or r.stdout or "").strip()[-300:] or "no reason given")))
             if dev in kept:
