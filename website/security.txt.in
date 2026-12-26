@@ -1,0 +1,6 @@
+# To report a vulnerability in swirlgate or on this site. The policy says what to send and what to expect.
+Contact: https://github.com/swirlgate/swirlgate/security/advisories/new
+Contact: mailto:security@swirlgate.org
+Policy: https://github.com/swirlgate/swirlgate/blob/main/SECURITY.md
+Canonical: https://swirlgate.org/.well-known/security.txt
+Preferred-Languages: en

@@ -1,6 +1,6 @@
 #!/bin/sh
 # swirlgate.org: the landing page at the root, the docs site (make docs) under /docs.
-# Output: public/ (with a root 404.html, robots.txt and sitemap.xml) — a static tree for Cloudflare Pages. Brand files and the console screenshots
+# Output: public/ (with a root 404.html, robots.txt, sitemap.xml and .well-known/security.txt) — a static tree for Cloudflare Pages. Brand files and the console screenshots
 # are copied from docs/, so there is one copy of each in the repo.
 #
 # The landing page (website/index.html) is dark only, with motion (reveal on scroll, a ticker, a tilting
@@ -37,6 +37,11 @@ cp -r site public/docs
 # for `/*` carry no Content-Security-Policy, which its inline script would not pass.
 cp site/404.html public/404.html
 cp website/robots.txt public/robots.txt
+# /.well-known/security.txt (RFC 9116) carries the date it is good until, which should be less than a year ahead:
+# every build sets it anew. The directory's name starts with a dot, so whatever packs or uploads public/ must not leave dot-names out.
+expires=$(date -u -d '+180 days' +%Y-%m-%dT%H:%M:%SZ)
+mkdir -p public/.well-known
+{ cat website/security.txt.in; printf 'Expires: %s\n' "$expires"; } > public/.well-known/security.txt
 # /sitemap.xml: the landing page, then every page of the docs' own sitemap (built by zensical from site_url).
 {
   printf '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
