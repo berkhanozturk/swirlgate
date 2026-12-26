@@ -41,6 +41,9 @@ The page then shows **Starting…**, and **Online** after the agent's first hear
 **Install** beside *Brain* on the **Add-ons** page does the same, and so does `sudo swirlgate priv addon-install brain` in a
 shell on the box. The audit row and the notification name who asked: the console's user, or `root` for a shell.
 
+Pressing the button again while the brain is on changes nothing: the agent goes on with the pairing it has. To give it a
+new token, switch the brain off and on.
+
 **When a step fails**, the ones before it are undone and the message names the step. It is refused before anything is
 installed when the AI add-on is missing, when the applied configuration has no `[brain]`, when no source that offers
 `swirlgate` to this box offers `swirlagent` too, and when a source that does not offer `swirlgate` has a package named
@@ -53,7 +56,8 @@ as if it had already been taken over:
 
 - it accepts no connection, and it can open two: to the console, over a socket on the box, and to
   [your model's address and port](brain-model.md#where-the-agent-may-connect);
-- it sees none of the firewall's files: not the configuration, not the secrets, not the logs;
+- it can open none of the firewall's files: not the configuration, not the secrets, not the logs. What it is to know of
+  them it asks the console for, and gets what [its permissions](brain-permissions.md#the-groups) allow;
 - it has fixed limits: 256 MB of memory, half a processor core, and 64 MB of disk in a file system of its own. When the
   box runs out of memory, the agent is the first process to be ended.
 

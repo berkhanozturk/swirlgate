@@ -383,10 +383,16 @@ by address (and by name when they have a static lease), and whether a severe ale
 and *not known* mean that the alert log could not be read back the whole 24 hours. The reason is the model's own words,
 shown as text: check it against the facts.
 
-**What is never proposed.** A rule written for attacks or malware. The firewall checks the answer itself against the
+**What is never proposed.** A rule written for an attack, for an attempt on a device or for malware. The firewall checks the answer itself against the
 table it sent, so this does not depend on the model: without it an attacker could get its own alert silenced by being
 loud. A rule counts as severe when
 
+- its class is not one of information, policy or protocol noise. These are the ones that may be proposed: *Not Suspicious
+  Traffic*, *Unknown Traffic*, *Potentially Bad Traffic*, *Misc activity*, *Generic ICMP event*, *Generic Protocol Command
+  Decode*, *Detection of a non-standard protocol or event*, *A TCP connection was detected*, *A client was using an unusual
+  port*, *Potential Corporate Privacy Violation* and *Device Retrieving External IP Address Detected*. Every other class is
+  never proposed whatever the severity, *Attempted Information Leak* (a device being looked over) for one, and neither is a
+  rule without a class or with one the firewall does not know;
 - its class or name has a word such as *trojan*, *malware*, *command and control*, *exploit*, *attack* or *scan*;
 - its severity is 1, unless its class is informational or about policy;
 - its alerts carry no severity, unless its class is informational or about policy;

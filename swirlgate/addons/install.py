@@ -18,7 +18,7 @@ from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from swirlgate import safefs
+from swirlgate import fsio, safefs
 from swirlgate.addons import REGISTRY, Addon, Source, ai, marker
 
 Run = Callable[[list[str]], subprocess.CompletedProcess]
@@ -386,13 +386,44 @@ def _pairing(make: bool, root: Path, actor: str) -> None:
         raise AddonError(f"{what} ({type(e).__name__}: {e})") from None
 
 
+# Held while the brain is switched on or off. In /run itself, which only root can write.
+BRAIN_LOCK = "run/swirlgate-brain-switch.lock"
+
+
+def _brain_is_on(a: Addon, run: Run, root: Path) -> bool:
+    """Is every part of a switched-on brain in place: the package, a pairing both sides know, the service enabled and
+    running? Whether the console hears it is not asked: that is the watch's and the doctor's."""
+    from swirlgate import brain_local, db
+    if not status(a.name, run, root)["installed"]:
+        return False
+    for ask, want in (("is-enabled", "enabled"), ("is-active", "active")):
+        if (run(["systemctl", ask, BRAIN_UNIT]).stdout or "").strip() != want:
+            return False
+    state = ai._state(root)
+    if not (state / "swirlgate.db").is_file():
+        return False
+    try:
+        conn = db.connect(state)
+        try:
+            return brain_local.whole(root, conn)
+        finally:
+            conn.close()
+    except (OSError, sqlite3.Error):
+        return False
+
+
 def _switch_brain_on(a: Addon, run: Run, root: Path, actor: str) -> dict:
     """Switch the brain on: its package, its pairing with the console, its service. A step that fails undoes the
     ones before it, and the error names it. A package that was installed before this run stays: only what this run did
     is undone. From the pairing on a failure ends with the agent stopped and unpaired, also when it ran before: its old
-    token may be dead by then."""
+    token may be dead by then.
+
+    A brain that is on stays as it is. The button pressed twice sends two requests, and a second pairing would kill the
+    token of the agent the first has just started: the console would refuse that agent and warn of it."""
     if not ai._brain_section(root):
         raise AddonError(NO_BRAIN_SECTION)
+    if _brain_is_on(a, run, root):
+        return status(a.name, run, root)
     had_package = status(a.name, run, root)["installed"]
     undo: list[tuple[str, Callable[[], object]]] = []
     step = "installing the package"
@@ -408,6 +439,8 @@ def _switch_brain_on(a: Addon, run: Run, root: Path, actor: str) -> dict:
         step = "pairing the agent with the console"
         undo.append(("ending the pairing", lambda: _pairing(False, root, actor)))
         undo.append(("stopping the agent", lambda: run(["systemctl", "disable", "--now", BRAIN_UNIT])))
+        # One that runs holds the token this pairing replaces, and would be refused with it until its restart below
+        run(["systemctl", "stop", BRAIN_UNIT])
         _pairing(True, root, actor)
         step = "starting the agent"
         _must(run, ["systemctl", "daemon-reload"], "systemctl daemon-reload")
@@ -445,7 +478,8 @@ def install(name: str, run: Run, root: Path = Path("/"), fetch_key: Callable[[st
     if lacks:
         raise AddonError(lacks)
     if name == "brain":
-        return _switch_brain_on(a, run, root, actor)
+        with fsio.locked(root / BRAIN_LOCK):
+            return _switch_brain_on(a, run, root, actor)
     if a.builtin:
         return _install_builtin(a, run, root)
     why = REFUSE_INSTALL[name](run) if name in REFUSE_INSTALL else None
@@ -686,6 +720,13 @@ def remove(name: str, run: Run, root: Path = Path("/"), delete: bool = False, ac
     `delete`: the owner chose to delete the add-on's data too. The packages are then purged (dpkg forgets their
     configuration files, so a later install writes them again) and the manifest's data paths are deleted; what
     cannot be deleted is named in `left` and the removal stands."""
+    if name == "brain":
+        with fsio.locked(root / BRAIN_LOCK):
+            return _remove(name, run, root, delete, actor)
+    return _remove(name, run, root, delete, actor)
+
+
+def _remove(name: str, run: Run, root: Path, delete: bool, actor: str) -> dict:
     a = get(name)
     if a.builtin and delete:
         raise AddonError(f"the {a.title} add-on has no data of its own to delete")

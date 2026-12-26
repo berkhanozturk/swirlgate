@@ -20,7 +20,7 @@ Whatever is ticked, a paired brain always has its own five tools: `heartbeat`, `
 | Group | Kind | What it lets the brain do | Data |
 |---|---|---|---|
 | `health` | read | See the box: status, doctor checks, IPv6 state | the box |
-| `config` | read | Read the running configuration and its history (no password or key is in it, but the address of a feed or a webhook can carry a token) | the config |
+| `config` | read | Read the text of the running configuration and its history, through the console: the agent cannot open the file. No password or key is in it; an address of a feed or a webhook, which can carry a token, is cut to its scheme, host and port. Comments you wrote in the file are part of it | the config |
 | `alerts` | read | Read detections and the audit trail | detections, the audit trail |
 | `devices` | read | See who is on the network: DHCP leases and the names devices chose (`leases`), the firewall's neighbour table, address to MAC, also for devices with a static address (`neighbours`) | **activity data** |
 | `dns` | read | See which names the devices looked up | **activity data** |
@@ -360,7 +360,7 @@ You ask on the Suricata page ([Ask the brain for rules to silence](suricata.md#a
 - **What the model is sent.** Rule numbers, names, classes, severities and counts, and how many devices each rule was seen
   with. Never an address or a device name, whatever other groups the brain has. With a hosted model those rule names and
   counts leave your network, and the page's warning for such a model says so.
-- **The guard.** A rule written for attacks or malware is never proposed. The firewall drops it from the answer whatever
+- **The guard.** A rule written for an attack, an attempt on a device or malware is never proposed. The firewall drops it from the answer whatever
   the model says, because an attacker could otherwise get its own alert silenced by being loud.
 
 Without the group in the current mode the two tools do not exist for the brain, and a call is refused and audited as

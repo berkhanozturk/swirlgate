@@ -63,13 +63,79 @@ def proposed(conn, cfg, now=NOW + 61):
     ("a local rule", "Misc activity", 3, True),
     ("", "", 3, True),
     ("ET POLICY x", "Potential Corporate Privacy Violation", 1, False),
-    ("ET INFO x", "", 1, False),
+    ("ET INFO x", "", 1, True),
+    ("ET INFO x", "", 3, True),
+    ("ET INFO x", "A class of tomorrow", 3, True),
     ("ET INFO x", "Potentially Bad Traffic", None, False),
     ("ET GAMES x", "Potentially Bad Traffic", None, True),
     ("SURICATA STREAM x", "Generic Protocol Command Decode", 3, False),
 ])
 def test_a_rule_is_severe_unless_its_name_and_class_say_otherwise(name, category, severity, want):
     assert suricata_rules.severe({"signature": name, "category": category, "severity": severity}) is want
+
+
+# Suricata's classification.config: the short name, what an alert carries, the severity, and whether a rule of the class
+# may be proposed when its name and severity do not speak against it
+CLASSES = [
+    ("not-suspicious", "Not Suspicious Traffic", 3, True),
+    ("unknown", "Unknown Traffic", 3, True),
+    ("bad-unknown", "Potentially Bad Traffic", 2, True),
+    ("tcp-connection", "A TCP connection was detected", 4, True),
+    ("unusual-client-port-connection", "A client was using an unusual port", 2, True),
+    ("non-standard-protocol", "Detection of a non-standard protocol or event", 2, True),
+    ("protocol-command-decode", "Generic Protocol Command Decode", 3, True),
+    ("misc-activity", "Misc activity", 3, True),
+    ("icmp-event", "Generic ICMP event", 3, True),
+    ("policy-violation", "Potential Corporate Privacy Violation", 1, True),
+    ("external-ip-check", "Device Retrieving External IP Address Detected", 2, True),
+    ("attempted-recon", "Attempted Information Leak", 2, False),
+    ("successful-recon-limited", "Information Leak", 2, False),
+    ("successful-recon-largescale", "Large Scale Information Leak", 2, False),
+    ("network-scan", "Detection of a Network Scan", 3, False),
+    ("rpc-portmap-decode", "Decode of an RPC Query", 2, False),
+    ("attempted-dos", "Attempted Denial of Service", 2, False),
+    ("successful-dos", "Denial of Service", 2, False),
+    ("denial-of-service", "Detection of a Denial of Service Attack", 2, False),
+    ("attempted-user", "Attempted User Privilege Gain", 1, False),
+    ("unsuccessful-user", "Unsuccessful User Privilege Gain", 1, False),
+    ("successful-user", "Successful User Privilege Gain", 1, False),
+    ("attempted-admin", "Attempted Administrator Privilege Gain", 1, False),
+    ("successful-admin", "Successful Administrator Privilege Gain", 1, False),
+    ("suspicious-login", "An attempted login using a suspicious username was detected", 2, False),
+    ("default-login-attempt", "Attempt to login by a default username and password", 2, False),
+    ("web-application-activity", "access to a potentially vulnerable web application", 2, False),
+    ("web-application-attack", "Web Application Attack", 1, False),
+    ("misc-attack", "Misc Attack", 2, False),
+    ("targeted-activity", "Targeted Malicious Activity was Detected", 1, False),
+    ("exploit-kit", "Exploit Kit Activity Detected", 1, False),
+    ("shellcode-detect", "Executable code was detected", 1, False),
+    ("system-call-detect", "A system call was detected", 2, False),
+    ("string-detect", "A suspicious string was detected", 3, False),
+    ("suspicious-filename-detect", "A suspicious filename was detected", 2, False),
+    ("trojan-activity", "A Network Trojan was detected", 1, False),
+    ("domain-c2", "Domain Observed Used for C2 Detected", 1, False),
+    ("command-and-control", "Malware Command and Control Activity Detected", 1, False),
+    ("credential-theft", "Successful Credential Theft Detected", 1, False),
+    ("social-engineering", "Possible Social Engineering Attempted", 2, False),
+    ("coin-mining", "Crypto Currency Mining Activity Detected", 2, False),
+    ("pup-activity", "Possibly Unwanted Program Detected", 2, False),
+    ("inappropriate-content", "Inappropriate Content was Detected", 1, False),
+]
+
+
+@pytest.mark.parametrize("short, category, severity, may", CLASSES)
+def test_the_class_decides_before_the_name_and_the_severity(short, category, severity, may):
+    for name in ("ET INFO x", "SURICATA x"):
+        assert suricata_rules.severe({"signature": name, "category": category, "severity": severity}) is not may
+        # a harmless severity makes no attack class one that may be proposed
+        assert suricata_rules.severe({"signature": name, "category": category, "severity": 3}) is not may
+    # and a harmless class makes no attack's name one
+    assert suricata_rules.severe({"signature": "ET EXPLOIT x", "category": category, "severity": 3}) is True
+
+
+def test_every_class_that_may_be_proposed_is_one_of_suricatas():
+    assert suricata_rules.NOISE_CATEGORIES == {c.casefold() for _, c, _, may in CLASSES if may}
+    assert len({short for short, *_ in CLASSES}) == 43
 
 
 def test_the_classes_are_the_ones_the_brain_s_signals_use():

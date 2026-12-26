@@ -398,7 +398,7 @@ any network. The key is not in the config: `sudo swirlgate ipsec-psk NAME` store
 |---|---|---|---|
 | `name` | string | required | The tunnel's name (lower case letters, digits, `-`, at most 10). |
 | `zone` | string | required | The firewall zone the tunnel is in. |
-| `remote` | string | required | The peer: an address or a DNS name. |
+| `remote` | string | required | The peer: an address or a DNS name. An address in a form the resolver reads as another one (`0xc0.0.2.10`) is refused. |
 | `local_subnets` | list of strings | `[]` | This side's networks the tunnel carries. |
 | `remote_subnets` | list of strings | `[]` | The other side's networks. |
 | `initiate` | boolean | `true` | `true`: this box dials. `false`: it waits for the peer. |
@@ -455,7 +455,7 @@ Export NetFlow v9 or IPFIX records of the traffic to a flow collector.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `collector` | string | required | `host:port` of the collector. |
+| `collector` | string | required | `host:port` of the collector, the host an IPv4 address or a DNS name. An address in a form the resolver reads as another one (`0xc0.0.2.10`) is refused. |
 | `networks` | list of strings | `[]` | The static networks to watch; at least one. |
 | `version` | integer | `9` | `9` (NetFlow v9) or `10` (IPFIX). |
 | `max_flows` | integer | `16384` | Flows tracked at once, per network. |

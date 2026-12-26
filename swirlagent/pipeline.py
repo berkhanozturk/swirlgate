@@ -1853,11 +1853,13 @@ class Pipeline:
             self._before_round.pop(inc.id, None)
             out = loop.Outcome(True, answer=owed["answer"])
             self._round_mode = mode
+            asked_after = set()
         else:
             same = self._same_client(channel, inc, now)
             before = self._before_round.pop(inc.id) if inc.id in self._before_round else {id(a) for a in inc.acted}
             mode = self._protected_rule_at_once(channel, inc, mode, now, owner)
             self._round_mode = mode
+            asked_after = {id(a) for a in inc.acted}            # what ran already when the model was asked
             out, seen_score, grew = self._triage_watched(channel, inc, model, mode, owner, same)
         # What a rule did while the model was answering (its reads are older than that).
         meanwhile = [a for a in inc.acted if id(a) not in before and a["by"] in ("rule", "calibration")]
@@ -2017,7 +2019,7 @@ class Pipeline:
         if same:
             lines = lines + [triage.same_client_line(same)]
         if meanwhile:
-            lines = [self._meanwhile_line(a) for a in meanwhile] + lines
+            lines = [self._meanwhile_line(a, id(a) in asked_after) for a in meanwhile] + lines
         # A real, urgent verdict of which nothing was done (no action of its own, no rule's) says so first, whatever
         # the reason: its own "isolate it" must never read as a deed.
         acted_now = any(id(a) not in before for a in inc.acted)
@@ -2138,7 +2140,7 @@ class Pipeline:
                 # of any kind runs for it until the link is back.
                 raise ChannelDown("the link to the firewall dropped before the second look")
             log.event("second_look_at_once", incident=inc.id)
-            self._held_verdict[inc.id] = (send, [self._meanwhile_line(a) for a in meanwhile] + carry)
+            self._held_verdict[inc.id] = (send, [self._meanwhile_line(a, id(a) in asked_after) for a in meanwhile] + carry)
             record = inc.verdict_owed
             self._second_looking.add(inc.id)
             try:
@@ -2495,13 +2497,15 @@ class Pipeline:
         return mode
 
     @staticmethod
-    def _meanwhile_line(a: dict) -> str:
-        """The message says first what was already done while the model was answering, and that the model's words
-        were written from reads before it."""
+    def _meanwhile_line(a: dict, before_call: bool) -> str:
+        """What the rule did in this look, ahead of what the verdict adds. The model's words can contradict it: they were
+        written from reads before the rule acted, unless it acted `before_call`. Where they stand is not said: a
+        report has them first and a message last."""
         verb = defense.VERB.get(a["kind"], a["kind"])
         return (f"Done: {verb} {a['target']} for {a['minutes']} min" + (f" (action {a['id']})" if a.get("id") else "")
-                + ", by the rule while the model was answering; the model read the firewall before that, so where its "
-                  "words below say otherwise, this line is what happened.")
+                + (", by the rule before the model was asked; where the model's words" if before_call else
+                   ", by the rule while the model was answering; the model read the firewall before that, so where its words")
+                + " say otherwise, this line is what happened.")
 
     @staticmethod
     def _implied(inc, owner) -> str | None:

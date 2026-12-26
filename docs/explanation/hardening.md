@@ -266,6 +266,12 @@ It has `AF_INET`, `AF_INET6` and `AF_UNIX` sockets and no netlink, so it cannot 
 neighbours either. It has no user namespace and no network namespace of its own: it needs the box's network to reach
 the model, and what it may reach there is the next part.
 
+This is about what the process can open. What the console **shows** it is another matter: the answers of the tools its
+mode's permissions allow. With the permission `config` that is the text of the running configuration and of earlier ones,
+with your networks, device names, MAC addresses and user names in it. The passwords, private keys and tokens are in files of their own and in no
+answer, and every address in the text is cut to its scheme, host and port, because the rest of one can carry a token
+([the groups](../guides/brain-permissions.md#the-groups)).
+
 What this leaves: a Unix socket with an abstract name is not a file, so the file view does not hide it. Nothing
 swirlgate ships listens on one; `swirlgate doctor` (`listen`) lists a service that does.
 
@@ -317,7 +323,7 @@ without it, so the key is in no answer of the console at all, and the console's 
 
 | Limit | Value | Why |
 |---|---|---|
-| Memory | soft 192 MiB, hard 256 MiB, no swap | its code loaded is about 40 MiB; the largest things it holds are a model's answer (8 MiB at most) and its incident book. A working peak under 150 MiB is assumed, not yet measured |
+| Memory | soft 192 MiB, hard 256 MiB, no swap | its code loaded is about 40 MiB; the largest things it holds are a model's answer (8 MiB at most) and its incident book. Measured on a test machine through attacks, defense and reports with a scripted model: at most 37 MiB, so the limits are there for an agent gone wrong or an unusually large answer |
 | When memory runs out | the agent first | its processes carry the highest score for the kernel's choice of what to end; the packet path, the IPS, DNS and the console come after it |
 | CPU | half a core, at a fifth of a service's weight, niced | a looping agent cannot starve the IPS, which stands in the packet path |
 | Tasks, open files | 64, 256 | it runs a handful of threads and opens a few connections |
@@ -601,7 +607,7 @@ sudo swirlgate signin-wait clear 192.0.2.7 # one address (an IPv6 address stands
 
 The change is in effect at once. `sudo swirlgate reset-password <user>` is the way back when the password itself is lost.
 
-**How it is kept.** The tries of the running minute are in memory, for at most 4096 addresses (the one longest without a try goes first). The waits are one row per address and form in the console's database (`signin_wait`), at most 512 rows: rows quiet for two hours go, and when addresses are rotated to fill the table the rows nearest to their end go first, never the row of the address that has just filled its burst. While the box has not rebooted the wait is counted on the monotonic clock, so a wall clock stepped in either direction changes nothing; after a reboot the wall clock is all there is, and the wait it gives is held between zero and the wait's own length. The journal line CrowdSec reads (`login failed|throttled src=... user=...`) is unchanged: every refused try still writes `login throttled`.
+**How it is kept.** The tries of the running minute are in memory, for at most 4096 addresses (the one longest without a try goes first). The waits are one row per address and form in the console's database (`signin_wait`), at most 512 rows: rows quiet for two hours go, and when addresses are rotated to fill the table the rows nearest to their end go first, never the row of the address that has just filled its burst. While the box has not rebooted the wait is counted on the monotonic clock, so a wall clock stepped in either direction changes nothing; after a reboot the wall clock is all there is, and the wait it gives is held between zero and the wait's own length. The journal line CrowdSec reads (`login failed|throttled src=... user=...`) is unchanged: every refused try still writes `login throttled`. A wrong password writes `login failed` there each time as well; in the audit trail at most 60 a minute have a row of their own (`login.fail`), all sources together, the last 30 of them kept for sources without a row in that minute, and the rest are counted in one `login.fail.more` row, so that many sources cannot fill the table.
 
 ## In place: what a client learns before it signs in
 

@@ -1179,12 +1179,18 @@ def address_in_disguise(host: str) -> str | None:
         return None
 
 
+def _read_as_another(host) -> str | None:
+    address = address_in_disguise(host) if isinstance(host, str) else None
+    return None if address is None else (f"the resolver reads the host '{host}' as the address {address}: write the "
+                                         "address you mean in its plain form, four decimal numbers without leading zeros")
+
+
 def fetch_url_errors(cfg: "Config", running: "Config | None" = None) -> list["ConfigError"]:
     """A URL the box fetches as root (a webhook channel, a block feed, a DNS feed) must not name the box itself:
     the services that listen on the loopback only are not for whoever can set a URL in the console. Nor may the host of
-    such a URL, or of the log export's, be an address written as something else (address_in_disguise): it reads as one
-    machine and is another. Checked for a new config only, with the other new-config checks and never in `validate`,
-    which also runs at boot: a running config that already has such a URL keeps booting, and that URL is let through."""
+    such a URL, or of the log export's, be a text host_errors refuses: the rule is one for both. Checked for
+    a new config only, with the other new-config checks and never in `validate`, which also runs at boot: a running config
+    that already has such a URL keeps booting, and that URL is let through."""
     def fetched(c):
         return ([(f"notify[{i}].url", n.url) for i, n in enumerate(c.notify)]
                 + [(f"block_feed[{i}].url", f.url) for i, f in enumerate(c.block_feeds)]
@@ -1198,10 +1204,9 @@ def fetch_url_errors(cfg: "Config", running: "Config | None" = None) -> list["Co
     named = {e.path for e in out}
     for path, u in fetched(cfg) + posted(cfg):
         m = re.match(r"https?://([A-Za-z0-9.-]+)", u) if isinstance(u, str) and u not in had else None
-        address = address_in_disguise(m[1]) if m is not None and path not in named else None
-        if address is not None:
-            out.append(ConfigError(path, f"the resolver reads the host '{m[1]}' as the address {address}: write the "
-                                         "address you mean in its plain form, four decimal numbers without leading zeros"))
+        why = _read_as_another(m[1]) or not_quite_an_address(m[1]) if m is not None and path not in named else None
+        if why is not None:
+            out.append(ConfigError(path, why))
     return out
 
 
@@ -1218,9 +1223,10 @@ def not_quite_an_address(host) -> str | None:
 
 
 def host_errors(cfg: "Config", running: "Config | None" = None) -> list["ConfigError"]:
-    """The settings that take a host name or an address, with a value that is neither (`not_quite_an_address`). Checked
-    for a new config only, with the other new-config checks and never in `validate`, which also runs at boot: a running
-    config that already has such a value keeps booting, and that value is let through."""
+    """The settings that take a host name or an address, with a value that is no plain address and that the resolver
+    would read as one (`address_in_disguise`), or that only looks like one (`not_quite_an_address`). Checked for a
+    new config only, with the other new-config checks and never in `validate`, which also runs at boot: a running config
+    that already has such a value keeps booting, and that value is let through."""
     def hosts(c):
         if c is None:
             return []
@@ -1228,6 +1234,11 @@ def host_errors(cfg: "Config", running: "Config | None" = None) -> list["ConfigE
             if c.ntp is not None and isinstance(c.ntp.servers, list) else []
         out += [(f"wireguard_peer[{i}].endpoint", p.endpoint.rpartition(":")[0])
                 for i, p in enumerate(c.wireguard_peers) if isinstance(p.endpoint, str)]
+        # `validate` refuses some of these two already, also in a running config: what it says is not said twice
+        out += [(f"ipsec[{i}].remote", t.remote) for i, t in enumerate(c.ipsec)
+                if isinstance(t.remote, str) and _peer_ok(t.remote)]
+        if c.netflow is not None and _collector_problem(c.netflow.collector) is None:
+            out.append(("netflow.collector", c.netflow.collector.rpartition(":")[0]))
         if c.backup is not None:
             out.append(("backup.nfs_server", c.backup.nfs_server))
         for section, key in (("ups", "server"), ("openvpn", "host")):
@@ -1237,7 +1248,7 @@ def host_errors(cfg: "Config", running: "Config | None" = None) -> list["ConfigE
         return out
     had = {h for _, h in hosts(running)}
     return [ConfigError(path, why) for path, h in hosts(cfg)
-            if (why := not_quite_an_address(h)) is not None and h not in had]
+            if (why := not_quite_an_address(h) or _read_as_another(h)) is not None and h not in had]
 
 
 def argument_name_errors(cfg: "Config", running: "Config | None" = None) -> list["ConfigError"]:

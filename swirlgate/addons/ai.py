@@ -51,7 +51,7 @@ def config_errors(cfg, root: Path | str = Path("/"), running=None) -> list:
     names += new_mac_errors(cfg, running)       # the MAC rules, likewise
     names += fetch_url_errors(cfg, running)           # a fetched URL that names the box itself, likewise
     names += doh.port_errors(cfg, running)            # a VPN server on the DoH proxy's port, likewise
-    names += host_errors(cfg, running)                # digits and dots that are no address, likewise
+    names += host_errors(cfg, running)                # a host that only looks like a name, likewise
     names += unreachable_errors(cfg, running)         # and one nothing can connect to
     return needs.errors(cfg, root, running) + retired_key_errors(cfg) + model_refusal_errors(cfg) + names
 

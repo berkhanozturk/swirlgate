@@ -160,6 +160,25 @@ def once_held(lines: list) -> list:
     return out
 
 
+DONE_RE = re.compile(r"Done: \S+ (\S+) for \d+ min(?: \(action (\d+)\))?")
+
+
+def once_done(lines: list) -> list:
+    """One "Done:" line for each action, the first. A rule isolates a device while the model answers, and the verdict
+    asks for the same isolation: the look has a line for the first and one for the second, and both are one action."""
+    seen: set = set()
+    out = []
+    for ln in lines:
+        m = DONE_RE.match(ln)
+        if m:
+            key = m.group(2) or m.group(1)
+            if key in seen:
+                continue
+            seen.add(key)
+        out.append(ln)
+    return out
+
+
 def tell_rest(channel, incident, refusal: str | None, undone: list, tail=()) -> list:
     """A NOT-isolated message the firewall refused because one device it names is held now (an
     isolation of its MAC runs): the free, unacted devices it also names are told in a message of their own, the held
@@ -200,6 +219,7 @@ def with_verdict(channel, incident, answer: dict, current: str, action_lines: li
     incident that already had an urgent message gets none again (the report still goes). `spared`: what the firewall
     itself refused because the target is protected or a declared tester: the message says it first, in the words of
     every other action that was not done, without asking anyone to do it."""
+    action_lines = once_done(action_lines or [])
     quiet = bool(old_evidence) and getattr(incident, "urgent_told", False)
     if quiet:
         log.event("urgent_not_repeated", incident=incident.id)

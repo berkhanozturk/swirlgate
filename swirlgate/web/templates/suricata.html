@@ -118,7 +118,7 @@
 {{ rule_table(rules, false) }}
 {% if proposals %}{% set p = proposals %}
 <h3 id="proposals">{% trans %}Rules the brain would silence{% endtrans %}</h3>
-<p class="help">{% trans %}The brain's model reads the table above and proposes rules that look like noise. You pick, review and apply; the brain changes nothing. A rule for real attacks or malware is never proposed, whatever the model answers. <a href="/docs/guides/suricata/#ask-the-brain-for-rules-to-silence">How it works</a>.{% endtrans %}</p>
+<p class="help">{% trans %}The brain's model reads the table above and proposes rules that look like noise. You pick, review and apply; the brain changes nothing. Whatever the model answers, a rule is on the list only when its class, its name and its severity all say information, policy or protocol noise; a rule for an attack, an attempt on a device or malware never is. <a href="/docs/guides/suricata/#ask-the-brain-for-rules-to-silence">How it works</a>.{% endtrans %}</p>
 {% macro rule_cells(r) %}<td><a href="/suricata?sid={{ r.sid }}#recent">{{ r.sid }}</a></td><td>{{ r.name or "—" }}</td>
   <td>{{ r.count }} <span class="muted">({{ r.share }}%)</span></td>
   <td>{% if r.devices is none %}{% trans %}not known{% endtrans %}{% elif r.devices == 0 and not r.at_least %}{% trans %}none of yours{% endtrans %}{% else %}{% if r.at_least %}{% trans n=r.devices %}at least {{ n }}{% endtrans %}{% else %}{{ r.devices }}{% endif %}{% if r.who %}: {% for d in r.who %}{{ d.address }}{% if d.name %} ({{ d.name }}){% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% if r.more %} {% trans n=r.more %}and {{ n }} more{% endtrans %}{% endif %}{% endif %}{% endif %}</td>

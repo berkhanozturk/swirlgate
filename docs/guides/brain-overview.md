@@ -21,8 +21,9 @@ This page is the short version. The [full guide](brain.md) is a set of pages wit
 - **It writes to the Brain page:** a checkup every 6 hours, a daily digest, and a report for every incident.
 - **It is an untrusted client.** The firewall decides which tools it has, what arguments they take and which
   devices it may never touch. Nothing depends on what the model is told or says.
-- **It is shut in.** It cannot read the firewall's configuration, secrets or logs, and it can connect to the console and
-  your model and to nothing else ([Hardening](../explanation/hardening.md#in-place-the-agent-on-the-box)).
+- **It is shut in.** Its process can open none of the firewall's files: not the configuration, not a secret, not a log. It
+  learns what the console answers it: alerts, checks and, with the permission `config`, the text of the running
+  configuration, which holds no password and no key. It can connect to the console and your model and to nothing else ([Hardening](../explanation/hardening.md#in-place-the-agent-on-the-box)).
 - **It sees and cuts only what passes through the firewall.** Two devices behind the same switch or access
   point talk to each other without the box.
 
@@ -57,9 +58,11 @@ monitoring by itself unless it is renewed. A brain that was just switched on sta
 
 ## What happens in an attack
 
-- **An attack on a device you protect:** a fixed rule acts **in about 40 seconds** (measured from the attacker's
-  first packet in seven runs: 36 to 89 seconds, median 39). It isolates the attacking
-  inside device for 30 minutes, with or without a model, unless the model calls it a false alarm.
+- **An attack on a device you protect:** a fixed rule acts **within a minute or two**. It isolates the attacking
+  inside device for 30 minutes, with or without a model, unless the model calls it a false alarm. The time is the sum of
+  waits: a scan is counted by a timer that runs once a minute, the brain reads the firewall every 30 seconds by default
+  (`poll_management`, `poll_monitoring`), and in `defense` the rule gives a model that is judging the attack 45 seconds.
+  A longer poll interval adds to it ([how soon a scan reaches the brain](brain-monitoring.md#how-soon-a-scan-reaches-the-brain)).
 - **An attack only the model can judge** (no protected device involved, no spreading pattern): the brain waits
   for the model's verdict. The model works on one thing at a time, so this **can take 1.5 to 3.5 minutes**
   (measured in testing).
@@ -119,7 +122,7 @@ no other device can reach that machine, and what the brain is shown never crosse
   brain's own incident notes. It can describe an isolation the brain declined on purpose as a failure, or
   misstate the state of updates. **The message sent at the time of the incident is the one to trust.**
 - **Attacks only the model can judge wait for the model:** 1.5 to 3.5 minutes in testing. Attacks on
-  protected devices do not wait: the rule acts in about 40 seconds.
+  protected devices do not wait: the rule acts within a minute or two.
 - **Isolation cuts only what passes the box.** Split devices into separate networks or VLANs, or use the box's
   own ports, if you want the box between them.
 - **Notifications go out once a minute**, so an urgent message can wait up to about a minute.

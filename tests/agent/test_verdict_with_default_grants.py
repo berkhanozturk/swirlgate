@@ -350,3 +350,45 @@ def test_a_verdict_is_on_disk_before_the_next_incident_is_triaged(tmp_path):
     assert len(seen) == 2 and seen[1] is not None
     first = [i for i in seen[1]["incidents"] if i["verdict"] and not i["verdict"].get("no_model")]
     assert len(first) == 1                                         # the first verdict, saved before the second call
+
+
+# --- the verdict's report after the rule isolated the device ------------------------------------------------------
+
+def scan_then_verdict(monkeypatch, answer):
+    """A device scans the protected host in monitoring: the rule raises defense and isolates it before the model is
+    asked, and then the verdict comes. The firewall, and the reports that hold the verdict's words."""
+    book = incidents.Book()
+    [inc] = book.add([Signal("zeek.scan", SRC, 5, {"hosts": 1, "ports": 40, "protected_hosts": [DST],
+                                                   "targets": [DST]})], NOW)
+    p = Pipeline(owner_ms(Scripted(answer)), book=book, save=False)
+    ch = Firewall("monitoring")
+    p._one(ch, inc, "monitoring", NOW)
+    return ch, [r["body"] for r in ch.told("report") if answer["summary"] in r["body"]]
+
+
+def test_a_verdict_that_asks_for_what_the_rule_did_lists_the_isolation_once(monkeypatch):
+    ch, bodies = scan_then_verdict(monkeypatch, URGENT)
+    assert [x["mac"] for x in ch.told("isolate_device")] == [MAC] and bodies
+    for body in bodies:
+        assert [ln.split(",")[0] for ln in body.splitlines() if ln.startswith("Done:")] == \
+            [f"Done: isolated {MAC} for 30 min (action 91)"]
+
+
+@pytest.mark.parametrize("actions", [ISOLATE, []])
+def test_no_message_or_report_says_the_models_words_are_where_they_are_not(monkeypatch, actions):
+    ch, bodies = scan_then_verdict(monkeypatch, {**URGENT, "actions": actions})
+    line = next(ln for ln in bodies[-1].splitlines() if ln.startswith("Done:"))
+    assert line.endswith(", by the rule before the model was asked; where the model's words say otherwise, this line is "
+                         "what happened.")
+    texts = [n["text"] for n in ch.told("notify")] + bodies
+    assert not [t for t in texts if "words below" in t or "words above" in t]
+
+
+def test_two_actions_are_two_lines_and_one_action_is_one():
+    from swirlagent.verdicts import once_done
+    first = f"Done: isolated {MAC} for 30 min (action 91), by the rule while the model was answering"
+    again = f"Done: isolate_device {MAC} for 30 min (action 91), by the rule"
+    later = f"Done: isolated {MAC} for 60 min (action 92), by the model"
+    other = f"Done: isolated {OTHER_MAC} for 30 min"
+    assert once_done([first, "Mode changed: monitoring -> defense.", again, later, other, other]) == \
+        [first, "Mode changed: monitoring -> defense.", later, other]
