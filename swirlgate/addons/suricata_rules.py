@@ -35,6 +35,12 @@ ATTACK_WORDS = ("trojan", "exploit", "attack", "privilege", "denial of service",
 # Classes the agent's list does not need, because severity 1 already covers them there
 MORE_ATTACK_WORDS = ("malicious", "credential", "phishing", "ransom", "backdoor", "botnet", "coin miner", "mining activity",
                      "social engineering")
+# The class decides first (`severe`): these are all a rule may have and still be proposed as noise. Of the classes in
+# Suricata's classification.config every other one is for an attempt on a device or a success against it, for malware, or
+# for something found on a device; a class this list does not know is one of those until somebody has looked at it.
+NOISE_CATEGORIES = INFO_CATEGORIES | {
+    "potentially bad traffic",                   # ET's catch-all, most of its INFO and POLICY rules: name and severity decide
+    "a client was using an unusual port", "a tcp connection was detected"}
 _SHORT = re.compile(r"\b(?:c2|cnc|c&c)\b")
 
 
@@ -62,9 +68,11 @@ def informational(category, signature) -> bool:
 def severe(row: dict) -> bool:
     """Is this rule (`signature`, `category`, `severity`) one only a person may turn off?"""
     signature = _flat(row.get("signature"))
+    if _flat(row.get("category")).casefold() not in NOISE_CATEGORIES:
+        return True
     if _attack(_flat(row.get("category"))) or _attack(signature):
         return True
     # Hunting rules look for the traces of attack tools, and their names are the tools': no word list knows them all.
     if rule_kind(signature + " ") in (THREAT, SCAN, HUNTING):
         return True
-    return row.get("severity") not in (2, 3) and not informational(row.get("category"), signature)
+    return row.get("severity") not in (2, 3, 4) and not informational(row.get("category"), signature)

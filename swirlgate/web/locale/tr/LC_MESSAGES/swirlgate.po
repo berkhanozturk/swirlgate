@@ -5714,8 +5714,8 @@ msgstr "metrics.networks: toplayıcıya yanıt verecek en az bir iç ağ seçin"
 msgid "Rules the brain would silence"
 msgstr "Beynin susturacağı kurallar"
 
-msgid "The brain's model reads the table above and proposes rules that look like noise. You pick, review and apply; the brain changes nothing. A rule for real attacks or malware is never proposed, whatever the model answers. <a href=\"/docs/guides/suricata/#ask-the-brain-for-rules-to-silence\">How it works</a>."
-msgstr "Beynin modeli yukarıdaki tabloyu okur ve gürültüye benzeyen kuralları önerir. Seçen, gözden geçiren ve uygulayan sizsiniz; beyin hiçbir şeyi değiştirmez. Gerçek saldırılar ya da zararlı yazılımlar için yazılmış bir kural, model ne yanıt verirse versin önerilmez. <a href=\"/docs/guides/suricata/#ask-the-brain-for-rules-to-silence\">Nasıl çalışır</a>."
+msgid "The brain's model reads the table above and proposes rules that look like noise. You pick, review and apply; the brain changes nothing. Whatever the model answers, a rule is on the list only when its class, its name and its severity all say information, policy or protocol noise; a rule for an attack, an attempt on a device or malware never is. <a href=\"/docs/guides/suricata/#ask-the-brain-for-rules-to-silence\">How it works</a>."
+msgstr "Beynin modeli yukarıdaki tabloyu okur ve gürültüye benzeyen kuralları önerir. Seçen, gözden geçiren ve uygulayan sizsiniz; beyin hiçbir şeyi değiştirmez. Model ne yanıt verirse versin, bir kural ancak sınıfı, adı ve önemi birlikte bilgi, politika ya da protokol gürültüsü diyorsa listeye girer; bir saldırı, bir cihaza yönelik deneme ya da zararlı yazılım için yazılmış bir kural hiçbir zaman girmez. <a href=\"/docs/guides/suricata/#ask-the-brain-for-rules-to-silence\">Nasıl çalışır</a>."
 
 msgid "not known"
 msgstr "bilinmiyor"
