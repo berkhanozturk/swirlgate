@@ -218,7 +218,7 @@ the same when the provider's prefix changes or there is none."""
 
 [ntp]
 _ = "Time. Without the section the box uses Debian's default pool and serves nobody."
-servers = "Upstream time servers (addresses or names), preferred over the pool."
+servers = "Upstream time servers (addresses or names), preferred over the pool. An address with a leading zero in a part (`192.0.2.010`) is refused: it would be read as octal."
 serve = "The networks whose devices may ask the box for the time."
 
 [sqm]
@@ -252,7 +252,7 @@ interface = "The `[[wireguard]]` interface the peer belongs to."
 name = "A label for the peer."
 public_key = "The peer's public key."
 allowed_ips = "The addresses the peer may use inside the tunnel (and that are routed to it)."
-endpoint = "`host:port` the box dials; unset waits for the peer to connect."
+endpoint = "`host:port` the box dials; unset waits for the peer to connect. An address with a leading zero in a part (`192.0.2.010`) is refused: it would be read as octal."
 keepalive = "Seconds between keepalives, for a peer behind NAT."
 preshared_key = "`true` adds a preshared key (made on apply; `sudo swirlgate wg-psk` prints it for the peer)."
 
@@ -317,7 +317,7 @@ keep = "How many archives to keep."
 time = "When the backup runs, `HH:MM` on the box's own clock (`[system] timezone`). It starts within 20 minutes after it."
 target = "What swirlgate mounts itself: `usb` (a disk, needs `usb_uuid`) or `nfs` (a share, needs `nfs_server`, `nfs_export` and the NFS client add-on)."
 usb_uuid = "The UUID of the disk's filesystem (ext4, exfat or vfat), as `lsblk -f` prints it."
-nfs_server = "The NFS server's name or address. It has to speak NFS version 4.1."
+nfs_server = "The NFS server's name or address. It has to speak NFS version 4.1. An address with a leading zero in a part (`192.0.2.010`) is refused: it would be read as octal."
 nfs_export = "The path the server exports, such as `/export/backup`."
 folder = "The directory on the disk or share for this box's archives; it is made when it is missing. Left out: the host name."
 
@@ -441,7 +441,7 @@ proto = { text = "`udp`, or `tcp` for networks that only let 443 through.", type
 dns = { text = "Clients use the box for DNS.", type = "boolean", default = "`true`" }
 routes = { text = "Networks the clients get a route to; `[]` is the box only.", type = "list of strings", default = "`[]`" }
 full_tunnel = { text = "All client traffic goes through the box.", type = "boolean", default = "`false`" }
-host = { text = "What the client profiles dial: a name or an address. Unset is the uplink's address.", type = "string" }
+host = { text = "What the client profiles dial: a name or an address. Unset is the uplink's address. An address with a leading zero in a part (`192.0.2.010`) is refused: it would be read as octal.", type = "string" }
 clients = { text = "The client names; each gets a certificate. A name taken out is shut out at once and revoked when the change is confirmed.", type = "list of strings", default = "`[]`" }
 
 [ups]
@@ -449,7 +449,7 @@ _ = "Watch a UPS and shut the box down in time (add-on, NUT). Either `driver` (a
 enabled = { text = "Watch the UPS.", type = "boolean", default = "`false`" }
 driver = { text = "A UPS on this box's USB port: NUT's driver for it. `usbhid-ups` fits most; also `nutdrv_qx`, `blazer_usb`, `bcmxcp_usb`, `riello_usb`, `richcomm_usb`, `tripplite_usb`, `nutdrv_atcl_usb`, and `dummy-ups`, a simulated UPS for a rehearsal.", type = "string", default = "`\"usbhid-ups\"` when only `port` is given" }
 port = { text = "`auto` for a USB driver; with `dummy-ups` the full path of the `.dev` or `.seq` file it reads.", type = "string", default = "`\"auto\"`" }
-server = { text = "The address or name of the machine whose NUT server has the UPS (port 3493).", type = "string" }
+server = { text = "The address or name of the machine whose NUT server has the UPS (port 3493). An address with a leading zero in a part (`192.0.2.010`) is refused: it would be read as octal.", type = "string" }
 name = { text = "What that server calls the UPS.", type = "string", default = "`\"ups\"`" }
 user = { text = "The box's account at that server, with the role `secondary`; needed with `server`. Its password is stored with `swirlgate-priv ups-secret`, never here.", type = "string" }
 shutdown_after = { text = "Shut down after this many minutes on battery (1-1440). Unset: only when the UPS says that its battery is low.", type = "integer" }

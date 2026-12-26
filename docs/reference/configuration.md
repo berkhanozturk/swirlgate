@@ -335,7 +335,7 @@ Time. Without the section the box uses Debian's default pool and serves nobody.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `servers` | list of strings | `[]` | Upstream time servers (addresses or names), preferred over the pool. |
+| `servers` | list of strings | `[]` | Upstream time servers (addresses or names), preferred over the pool. An address with a leading zero in a part (`192.0.2.010`) is refused: it would be read as octal. |
 | `serve` | list of strings | `[]` | The networks whose devices may ask the box for the time. |
 
 ## `[sqm]`
@@ -385,7 +385,7 @@ A peer of a WireGuard interface: a phone, a laptop, another site.
 | `name` | string | required | A label for the peer. |
 | `public_key` | string | required | The peer's public key. |
 | `allowed_ips` | list of strings | required | The addresses the peer may use inside the tunnel (and that are routed to it). |
-| `endpoint` | string | — | `host:port` the box dials; unset waits for the peer to connect. |
+| `endpoint` | string | — | `host:port` the box dials; unset waits for the peer to connect. An address with a leading zero in a part (`192.0.2.010`) is refused: it would be read as octal. |
 | `keepalive` | integer | — | Seconds between keepalives, for a peer behind NAT. |
 | `preshared_key` | boolean | `false` | `true` adds a preshared key (made on apply; `sudo swirlgate wg-psk` prints it for the peer). |
 
@@ -482,7 +482,7 @@ Exactly one of `dir` and `target`. The archives hold secrets and are not encrypt
 | `time` | string | `"03:10"` | When the backup runs, `HH:MM` on the box's own clock (`[system] timezone`). It starts within 20 minutes after it. |
 | `target` | string | — | What swirlgate mounts itself: `usb` (a disk, needs `usb_uuid`) or `nfs` (a share, needs `nfs_server`, `nfs_export` and the NFS client add-on). |
 | `usb_uuid` | string | — | The UUID of the disk's filesystem (ext4, exfat or vfat), as `lsblk -f` prints it. |
-| `nfs_server` | string | — | The NFS server's name or address. It has to speak NFS version 4.1. |
+| `nfs_server` | string | — | The NFS server's name or address. It has to speak NFS version 4.1. An address with a leading zero in a part (`192.0.2.010`) is refused: it would be read as octal. |
 | `nfs_export` | string | — | The path the server exports, such as `/export/backup`. |
 | `folder` | string | — | The directory on the disk or share for this box's archives; it is made when it is missing. Left out: the host name. |
 
@@ -636,7 +636,7 @@ The OpenVPN server for remote devices (add-on). Its tunnel interface is always `
 | `dns` | boolean | `true` | Clients use the box for DNS. |
 | `routes` | list of strings | `[]` | Networks the clients get a route to; `[]` is the box only. |
 | `full_tunnel` | boolean | `false` | All client traffic goes through the box. |
-| `host` | string | — | What the client profiles dial: a name or an address. Unset is the uplink's address. |
+| `host` | string | — | What the client profiles dial: a name or an address. Unset is the uplink's address. An address with a leading zero in a part (`192.0.2.010`) is refused: it would be read as octal. |
 | `clients` | list of strings | `[]` | The client names; each gets a certificate. A name taken out is shut out at once and revoked when the change is confirmed. |
 
 ## `[crowdsec]`
@@ -687,7 +687,7 @@ Watch a UPS and shut the box down in time (add-on, NUT). Either `driver` (a UPS 
 | `enabled` | boolean | `false` | Watch the UPS. |
 | `driver` | string | `"usbhid-ups"` when only `port` is given | A UPS on this box's USB port: NUT's driver for it. `usbhid-ups` fits most; also `nutdrv_qx`, `blazer_usb`, `bcmxcp_usb`, `riello_usb`, `richcomm_usb`, `tripplite_usb`, `nutdrv_atcl_usb`, and `dummy-ups`, a simulated UPS for a rehearsal. |
 | `port` | string | `"auto"` | `auto` for a USB driver; with `dummy-ups` the full path of the `.dev` or `.seq` file it reads. |
-| `server` | string | — | The address or name of the machine whose NUT server has the UPS (port 3493). |
+| `server` | string | — | The address or name of the machine whose NUT server has the UPS (port 3493). An address with a leading zero in a part (`192.0.2.010`) is refused: it would be read as octal. |
 | `name` | string | `"ups"` | What that server calls the UPS. |
 | `user` | string | — | The box's account at that server, with the role `secondary`; needed with `server`. Its password is stored with `swirlgate-priv ups-secret`, never here. |
 | `shutdown_after` | integer | — | Shut down after this many minutes on battery (1-1440). Unset: only when the UPS says that its battery is low. |
