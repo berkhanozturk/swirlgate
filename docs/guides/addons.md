@@ -126,7 +126,7 @@ marker file, `/var/lib/swirlgate/addons/ai`, written by the root helper. With it
 
 With it off, MCP and the brain are absent, not just hidden:
 
-- `/mcp-tokens` and `/brain` lead back to **Add-ons → Install**; `POST /mcp` and `POST /brain/pair` answer
+- `/mcp-tokens` and `/brain` lead back to **Add-ons → Install**; `POST /mcp` answers
   404 before any token is looked at.
 - The brain's watch and wake units exit at once, and `swirlgate brain …` says
   *the AI add-on is not installed*.

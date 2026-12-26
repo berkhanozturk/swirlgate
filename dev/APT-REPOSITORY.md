@@ -3,7 +3,7 @@
 How the project's packages get from a build to `apt.swirlgate.org`, who holds what, and what to do when it
 goes wrong. The tool: `tools/apt-repo.sh`
 (`tools/apt-repo.sh` with no verb prints its usage). User-facing text: `docs/guides/updates.md`,
-`docs/install.md`, `docs/guides/brain-install.md`.
+`docs/install.md`.
 
 ## Two machines
 
@@ -55,7 +55,7 @@ every write verb pulls first, and `upload` refuses when the bucket changed under
 - `packaging/apt/swirlgate.gpg` is the trust anchor: binary, exactly one key. The script signs only when
   `SWIRLGATE_APT_KEY` is that key (primary or a subkey of it) and keeps a signature only when `gpgv` checks it
   against that file alone. A subkey the file does not carry is refused.
-- The fingerprint is published in `docs/install.md`, `docs/guides/brain-install.md`, `SECURITY.md`, every
+- The fingerprint is published in `docs/install.md`, `docs/guides/updates.md`, `SECURITY.md`, every
   release's notes, and one of the maintainer's public profiles.
 
 ## Maintainer steps
@@ -230,7 +230,7 @@ not touch `/dists/` or `/pool/`.
 9. The release page `v0.0.60` public, with both `.deb`s, the ISO and its `.sha256` (and, for a release that is
    signed, `SHA256SUMS` and `SHA256SUMS.asc`: `RELEASE-SIGNING.md`).
 10. A box on `stable`: switching the brain on installs the `swirlagent` that `stable` offers.
-11. `swirlgate.org/docs`: the brain and updates guides show `apt.swirlgate.org` and the fingerprint.
+11. `swirlgate.org/docs`: the install and updates guides show `apt.swirlgate.org` and the fingerprint.
 
 ## Rollback
 
