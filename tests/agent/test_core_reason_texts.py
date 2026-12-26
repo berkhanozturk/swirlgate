@@ -10,7 +10,7 @@ A not-done reason is a string, and predicates read it by prefix or by equality: 
    evidence" lines (`other_why`, `evidence_of`), the put-back sentences, the protected-source line, the held line;
 4. the lines `act_on_verdict` returns and the order of the calls it makes on the firewall.
 
-Where today's behaviour looks wrong it is pinned anyway and the comment says "pinned as is; looks wrong because ...".
+Where today's behaviour looks wrong it is pinned anyway.
 Addresses and MACs are invented (documentation ranges, locally administered MACs).
 """
 import time
