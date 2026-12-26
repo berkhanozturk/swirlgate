@@ -261,7 +261,7 @@ _ = """A route-based IPsec site-to-site tunnel (strongSwan) on the interface `xf
 any network. The key is not in the config: `sudo swirlgate ipsec-psk NAME` stores it."""
 name = "The tunnel's name (lower case letters, digits, `-`, at most 10)."
 zone = "The firewall zone the tunnel is in."
-remote = "The peer: an address or a DNS name."
+remote = "The peer: an address or a DNS name. An address in a form the resolver reads as another one (`0xc0.0.2.10`) is refused."
 local_subnets = "This side's networks the tunnel carries."
 remote_subnets = "The other side's networks."
 initiate = "`true`: this box dials. `false`: it waits for the peer."
@@ -298,7 +298,7 @@ network = "The uplink mappings are made on. Optional with one uplink; required w
 
 [netflow]
 _ = "Export NetFlow v9 or IPFIX records of the traffic to a flow collector."
-collector = "`host:port` of the collector."
+collector = "`host:port` of the collector, the host an IPv4 address or a DNS name. An address in a form the resolver reads as another one (`0xc0.0.2.10`) is refused."
 networks = "The static networks to watch; at least one."
 version = "`9` (NetFlow v9) or `10` (IPFIX)."
 max_flows = "Flows tracked at once, per network."
