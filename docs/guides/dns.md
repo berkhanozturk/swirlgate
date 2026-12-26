@@ -185,3 +185,7 @@ or the plain `[dns] upstream` servers answer instead (with `"plain"`). `sudo swi
 is running but nothing gets answered. Check whether the network upstream of the box lets port 443 through to the
 server's address, try another server, or set `doh_fallback = "plain"` with `[dns] upstream`. When only some servers
 answer, doctor stays green and names how many do.
+
+The proxy listens on the box itself (`127.0.0.1`, port 5053). A WireGuard or OpenVPN server on port 5053 would keep it
+from starting, so a change that puts the two together is refused with both named. A box whose running configuration
+already has the two keeps starting and takes unrelated changes: give the VPN server another port there.

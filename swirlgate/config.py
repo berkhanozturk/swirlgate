@@ -1176,6 +1176,41 @@ def fetch_url_errors(cfg: "Config", running: "Config | None" = None) -> list["Co
             for path, u in urls(cfg) if u not in had and names_this_box(u)]
 
 
+def not_quite_an_address(host) -> str | None:
+    """What is wrong with a host of digits and dots only that is no IPv4 address, None for anything else. Such a text has
+    the shape of a host name, and the C library reads it its own way: 192.0.2.010 is 192.0.2.8 there, 192.0.2 is
+    192.0.0.2."""
+    if not isinstance(host, str) or not re.fullmatch(r"[0-9.]+", host) or _ip(host) is not None:
+        return None
+    why = ("a part has a leading zero, and the resolver reads that part as octal"
+           if any(len(part) > 1 and part[0] == "0" for part in host.split("."))
+           else "an address is four numbers from 0 to 255")
+    return f"'{host}' looks like an IPv4 address but is not one: {why}"
+
+
+def host_errors(cfg: "Config", running: "Config | None" = None) -> list["ConfigError"]:
+    """The settings that take a host name or an address, with a value that is neither (`not_quite_an_address`). Checked
+    for a new config only, with the other new-config checks and never in `validate`, which also runs at boot: a running
+    config that already has such a value keeps booting, and that value is let through."""
+    def hosts(c):
+        if c is None:
+            return []
+        out = [(f"ntp.servers[{i}]", s) for i, s in enumerate(c.ntp.servers)] \
+            if c.ntp is not None and isinstance(c.ntp.servers, list) else []
+        out += [(f"wireguard_peer[{i}].endpoint", p.endpoint.rpartition(":")[0])
+                for i, p in enumerate(c.wireguard_peers) if isinstance(p.endpoint, str)]
+        if c.backup is not None:
+            out.append(("backup.nfs_server", c.backup.nfs_server))
+        for section, key in (("ups", "server"), ("openvpn", "host")):
+            s = c.extra.get(section)
+            if isinstance(s, dict):
+                out.append((f"{section}.{key}", s.get(key)))
+        return out
+    had = {h for _, h in hosts(running)}
+    return [ConfigError(path, why) for path, h in hosts(cfg)
+            if (why := not_quite_an_address(h)) is not None and h not in had]
+
+
 def argument_name_errors(cfg: "Config", running: "Config | None" = None) -> list["ConfigError"]:
     """A name the console hands the root helper as an argument must not start with `-`: the helper's socket
     refuses such an argument, so the channel's Test and secret buttons could never work. Only `[[notify]]`
