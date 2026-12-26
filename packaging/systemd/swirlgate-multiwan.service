@@ -5,10 +5,13 @@
 # Its state is not part of an apply: the unit rebuilds it from the settings file at every start. ExecStopPost removes
 # what it made only when the settings file is gone (the section was removed); a restart for an apply keeps the
 # kernel's rules and marks until the new run has rewritten them.
+#
+# Ordered after the render, never the one that starts it (no Wants= or Requires=): on a box that has not booted since the
+# install the render has not run, and it writes what /etc has. Started by an apply it would sweep the files of the change on
+# trial, this unit's settings among them.
 [Unit]
 Description=swirlgate: probe the uplinks and keep multi-uplink routing right
 After=swirlgate-render.service swirlgate-firewall.service systemd-networkd.service swirlgate-pppoe.service
-Wants=swirlgate-render.service
 ConditionPathExists=/run/swirlgate/multiwan-settings.json
 
 [Service]
