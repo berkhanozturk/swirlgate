@@ -7,7 +7,7 @@ up as one busy core long before the box as a whole is busy.
 **Suricata** costs the most, and in two
 different ways: in `ids` mode it inspects a copy of the traffic, so it never slows what passes but drops copies it
 cannot keep up with (it then sees less); in `ips` mode every packet waits for it, so it sets the rate the box
-forwards. **Zeek** reads a copy too. CrowdSec, ad blocking and the VPNs add their own load, which has not been
+forwards ([an example with two uplinks](#suricata-inline-with-two-loaded-uplinks)). **Zeek** reads a copy too. CrowdSec, ad blocking and the VPNs add their own load, which has not been
 measured yet.
 
 The [brain](../guides/brain.md)'s agent is small and runs on the box; the model it uses does not. The load of its polls of the
@@ -16,7 +16,7 @@ console's MCP endpoint has not been measured either.
 Throughput on the two boxes below was measured up to 2.5 Gbit/s and not above; for a faster line those tables say nothing. A firewall VM, which has no line, is [measured separately](#a-firewall-vm-on-proxmox).
 
 The tables below are measurements, not recommendations. Each row is one scenario of the project's sizing
-runner (`tools/sizing/`); every number comes from the run file named under the table.
+runner (`tools/sizing/`); every number comes from the run file named under the table, except where a section says that it has none.
 
 ## How it was measured
 
@@ -86,6 +86,23 @@ Run files: [`dev/sizing/runs/i3-10100-0.0.43-2026-11-25T1757Z.json`](https://git
   rates read low for the same reason. A clean 1 Gbit/s download needs a sink at 1 Gbit/s.
 - The upload of `nat` and `zeek_1` needed TSO/GSO turned off on the I219-V port (`T1821Z`), because the NIC hung
   with them on.
+
+### Suricata inline with two loaded uplinks
+
+This is one measurement, on a real install with this processor and not on the test rig, so it has no run file. Take it as
+an example, not as a rule for other hardware. Two uplinks, each with its own shaper, were loaded together:
+
+| [`[suricata] mode`](../reference/configuration.md#suricata) | Download, both lines | Added latency under load | Suricata's CPU use (100 % is one thread of 8) |
+|---|---|---|---|
+| `"ips"` | about 1,400 Mbit/s | about 39 ms | 300 to 390 % |
+| `"ids"` | about 1,670 Mbit/s | about 6 ms | 20 to 60 % |
+
+- **In `ips` mode the box was the limit, not the lines.** Neither line reached its shaper's rate, so the queue built up
+  in front of the CPU, where the shaper (SQM) does not see it and cannot keep it short.
+- **One line alone** at about 890 Mbit/s showed no added latency in `ips` mode.
+- **What to do on such a box:** use `mode = "ids"`, or keep `ips` and set the shapers' `download` rates
+  ([`[sqm]` and `[[sqm.also]]`](../guides/uplink.md#keeping-latency-low-sqm)) so that their sum is no more than the box can
+  inspect. On this box that was about 1,100 Mbit/s for both lines together.
 
 ## A firewall VM on Proxmox
 
@@ -227,5 +244,5 @@ Run files: [`dev/sizing/runs/vm-2vcpu-0.0.60~rc53-2026-12-06T2216Z.json`](https:
   on); a box with little RAM has not been tried. Suricata's IPS mode is refused on a box with less than 4 GB (see
   [Suricata](../guides/suricata.md#from-ids-to-ips-on-the-console)).
 - **Many small flows** (the mix of a real network): every run used 4 large TCP streams.
-- **A clean 1 Gbit/s download** on the i3-10100, and **any version after 0.0.43** on the two boxes (the VM was measured on a 0.0.60 pre-release build).
+- **A clean 1 Gbit/s download** on the i3-10100, and **any version after 0.0.43** on the two boxes with the scenarios above (the VM was measured on a 0.0.60 pre-release build).
 - **A firewall VM with a physical uplink or a passed-through NIC, and PPPoE in a VM:** see [the limits of the VM measurement](#the-limits-of-this-measurement).

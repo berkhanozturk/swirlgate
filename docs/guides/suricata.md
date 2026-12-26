@@ -543,7 +543,9 @@ packet, for as long as the connection lives — not just the first packet of a f
 firewall's own rules work. On a lightly loaded line that is normally invisible; on a box that also routes a
 busy backup it is not. The unit runs `Nice=5`, `CPUWeight=50` for that reason, and the queues cap at
 four workers however many cores the box has. If you only want to know what is happening, use `ids`:
-a copy of the traffic costs far less than a verdict on it.
+a copy of the traffic costs far less than a verdict on it. When the lines together carry more than the box can inspect,
+packets wait for the CPU, where SQM does not see them: [a measurement with two loaded
+uplinks](../explanation/hardware.md#suricata-inline-with-two-loaded-uplinks) shows how much, and which rates to set.
 
 ## It does not run as root
 
