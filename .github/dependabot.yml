@@ -1,5 +1,6 @@
-# What proposes the next version of what the workflows use: their actions, which are pinned to a commit, and the test tools
-# and the fuzzer, which are pinned by version and hash.
+# What proposes the next version of what the workflows use: their actions, which are pinned to a commit, and the linter and
+# the fuzzer, which are pinned by version and hash. Nothing here covers the digest of the workflows' container image:
+# Dependabot reads `uses:` lines, Dockerfiles and Kubernetes manifests, not `container:`. CONTRIBUTING.md says what to do.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -8,36 +9,16 @@ updates:
       interval: weekly
     commit-message:
       prefix: ci
-  # "/" and not "/.github": from the top Dependabot reads pyproject.toml and the requirements files one folder down, so
-  # a version that is pinned in both changes in both. CONTRIBUTING.md says what to do with such a pull request.
+  # "/.github" and not "/": from the top Dependabot does not see the requirements files, because its search for *.txt
+  # leaves out directories whose name starts with a dot. Each of the two files pins one tool, and no other file names its
+  # version, so a pull request is whole as Dependabot makes it.
   - package-ecosystem: pip
-    directory: /
+    directory: /.github
     schedule:
       interval: weekly
     open-pull-requests-limit: 2
-    versioning-strategy: increase-if-necessary      # "setuptools>=77" stays as it is
     commit-message:
       prefix: ci
     groups:
       python-tools:
         patterns: ["*"]
-    # No version updates for what is pinned to Debian stable's version (`dependencies` and the `web` extra in
-    # pyproject.toml): Debian fixes those packages without changing the version number (SECURITY.md). pydantic-core is
-    # not pinned there, but each pydantic accepts one version of it only.
-    ignore:
-      - dependency-name: tomli-w
-        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
-      - dependency-name: fastapi
-        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
-      - dependency-name: starlette
-        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
-      - dependency-name: pydantic
-        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
-      - dependency-name: pydantic-core
-        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
-      - dependency-name: uvicorn
-        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
-      - dependency-name: jinja2
-        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
-      - dependency-name: python-multipart
-        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]

@@ -849,9 +849,9 @@ is not rewritten later.
 with [Atheris](https://github.com/google/atheris), which looks for input that reaches new code: the console's request
 guard and its `Host` check, the configuration file and its checks of addresses, URLs and host names, the DNS query log,
 the DHCP leases with the names the devices chose, Suricata's events, the notes of a PPPoE session and the answer of the
-DNS-over-HTTPS proxy. It runs for a few minutes on every pull request and for about an hour every week. A finding is an
-error the reader does not document, an answer that breaks what the reader promises (a form the guard should have refused
-that reaches the parser), or a hang. It covers these readers, not the programs swirlgate runs (dnsmasq, Suricata, pppd).
+DNS-over-HTTPS proxy. It runs for a few minutes on every pull request and for about an hour every week, on Debian 13 with
+Debian's builds of the web libraries, which are the ones a box runs. A finding is an error the reader does not document, an
+answer that breaks what the reader promises (a form the guard should have refused that reaches the parser), or a hang. It covers these readers, not the programs swirlgate runs (dnsmasq, Suricata, pppd).
 
 A problem you find goes through the private report described in the repository's `SECURITY.md`, not to a
 public issue.

@@ -2,13 +2,11 @@
 import importlib
 import random
 import re
-import tomllib
 
 import pytest
 
 from fuzz import engine
 
-ROOT = engine.HERE.parent
 ROUNDS = 300
 TARGETS = engine.targets()
 
@@ -65,14 +63,6 @@ def test_a_target_starts_itself_under_the_fuzzer_and_has_a_dictionary(name):
 
 def test_every_corpus_belongs_to_a_target():
     assert sorted(p.name for p in (engine.HERE / "corpus").iterdir()) == TARGETS
-
-
-def test_the_workflow_installs_the_versions_pyproject_pins():
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
-    wanted = dict(p.split("==") for p in [*project["dependencies"], *project["optional-dependencies"]["web"]])
-    installed = dict(re.findall(r"^([a-z-]+)==(\S+)", (ROOT / ".github/requirements-fuzz.txt").read_text(), re.M))
-    assert {"tomli-w", "starlette", "python-multipart"} <= wanted.keys() & installed.keys()
-    assert {n: v for n, v in installed.items() if n in wanted} == {n: wanted[n] for n in installed if n in wanted}
 
 
 def test_the_readme_lists_every_target():

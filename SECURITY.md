@@ -57,10 +57,11 @@ taken out of that file. For a tag: `gpg --import swirlgate-release.gpg`, then `g
 Swirlgate installs no Python library of its own on a box. The package depends on Debian's packages
 (`python3-fastapi`, `python3-starlette`, `python3-python-multipart` and the rest), and Debian's security
 team fixes those in place: the fix arrives with the box's nightly security updates, and the upstream
-version number stays the same. `pyproject.toml` pins the development environment to the versions Debian
-stable ships, so that tests run against what a box runs.
+version number stays the same. The tests and the fuzzing of every pull request run on Debian with those same
+packages. No file in this repository pins them: `pyproject.toml` has lower bounds only, for a development
+environment on another system.
 
-A scanner that reads `pyproject.toml` therefore reports advisories for version numbers that Debian has
+A scanner that goes by upstream version numbers alone therefore reports advisories that Debian has
 already patched. To see what a box really has, compare the advisory with
 [Debian's security tracker](https://security-tracker.debian.org/tracker/) for the release the box runs,
 and with `apt policy <package>` on the box.

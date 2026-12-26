@@ -5,23 +5,23 @@ description = "A Debian-based firewall with one declarative config and a web con
 requires-python = ">=3.13"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
-# Pinned to what Debian 13 ships: the .deb depends on the system packages, so the dev venv must
-# not drift ahead of them. Never bump a pin past Debian's version.
+# No pins. A box takes these libraries from Debian (`Depends:` in packaging/build-deb.sh), and so does the pull-request
+# check; what is written here is for a development environment on any other system. The lower bounds are Debian 13's
+# versions: code must not need anything newer. A pin to Debian's number would name the PyPI release without Debian's fixes.
 # The core (config, renderers, apply) needs only tomli-w; the console needs the [web] extra.
-dependencies = ["tomli-w==1.0.0"]
+dependencies = ["tomli-w>=1.0.0"]
 
 [project.optional-dependencies]
 web = [
-    "fastapi==0.115.11",
-    "starlette==0.46.1",
-    "pydantic==2.10.6",
-    "uvicorn==0.32.0",
-    "jinja2==3.1.6",
-    "python-multipart==0.0.20",
+    "fastapi>=0.115.11",
+    "starlette>=0.46.1",
+    "pydantic>=2.10.6",
+    "uvicorn>=0.32.0",
+    "jinja2>=3.1.6",
+    "python-multipart>=0.0.20",
 ]
-# Hosts on Python 3.14 cannot build the Debian-pinned pydantic: tests there use current releases.
-web-latest = ["fastapi", "uvicorn", "jinja2", "python-multipart"]
-dev = ["pytest==8.3.5", "pytest-xdist==3.8.0", "httpx==0.28.1", "ruff==0.17.8"]
+# The linter is not here: its version decides what it reports, so it is pinned, in .github/requirements-ci.txt.
+dev = ["pytest>=8.3.5", "pytest-xdist>=3.6.1", "httpx>=0.28.1"]
 
 [project.scripts]
 swirlgate = "swirlgate.cli:main"

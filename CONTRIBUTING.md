@@ -87,29 +87,41 @@ in a pull request anyway and say so: a maintainer runs the checks.
 - Comments say why the code is the way it is, for a reader who was not there: no ticket or plan numbers, no
   dates of decisions, no names of anyone's machines. A test's name says what it checks.
 
-**When a version in `pyproject.toml` changes** (`dependencies`, or the `web` or `dev` extra), the file the pull-request
-check installs from changes with it: `.github/requirements-ci.txt` names every package by version and hash, and a test
-fails while the two differ. Make it again with Python 3.13 and [pip-tools](https://pypi.org/project/pip-tools/) from a
-virtual environment of its own, at the top of the tree; add `--upgrade` to move the packages that are not pinned in
-`pyproject.toml` too. `PIP_CONFIG_FILE=/dev/null` keeps a package index of your own machine out of it.
+### The environment for the tests
+
+`WEB=1 make test` makes a virtual environment in `.venv` and installs the current PyPI releases of the libraries, at least
+at the versions Debian 13 has (`pyproject.toml`). That works on any system with Python 3.13 or newer.
+
+**The pull-request check uses other builds: Debian's.** It runs in a Debian 13 container and installs the console's
+libraries and pytest with `apt`, because a box runs those packages and not PyPI's releases. A test that passes on your
+machine and fails there most often meets an older library: code has to work with Debian 13's version. On Debian 13 you can
+have the same environment: install the packages `.github/workflows/test.yml` lists, then make the virtual environment by
+hand before the first `make`:
 
 ```sh
-PIP_CONFIG_FILE=/dev/null pip-compile --generate-hashes --allow-unsafe --strip-extras \
-    --extra web --extra dev --build-deps-for editable \
-    --output-file .github/requirements-ci.txt pyproject.toml
+python3 -m venv --system-site-packages .venv
 ```
 
-**Dependabot proposes the next versions of the test tools and the fuzzer** once a week, in one pull request
-(`.github/dependabot.yml`; the packages pinned to Debian's version are left out). It changes a version and its hashes in
-`pyproject.toml` and in the two files under `.github/`, but it edits the lines and does not work out the dependencies
-again. A maintainer finishes the pull request on its branch:
+**A new `Depends:` of the package** (`packaging/build-deb.sh`) goes into the `apt-get install` line of the `test` workflow, and
+a `python3-…` package into the one of the `fuzz` workflow too. A test fails until it is there.
 
-- A test says that `pyproject.toml` and a requirements file differ: put the new version into the one that lacks it, then make
-  `.github/requirements-ci.txt` again with the command above.
-- `pip install --require-hashes` stops at a package without a hash, or at two versions that do not fit together: a new version
-  brought a dependency or a limit along. Make `.github/requirements-ci.txt` again with the command above;
-  `.github/requirements-fuzz.txt` is kept by hand, so add the package there with its version and hash.
-- A new `ruff` reports something new: mend it in the same pull request, or leave `ruff` where it is.
+**Two tools come from PyPI, by version and hash:** the linter (`.github/requirements-ci.txt`) and the fuzzer
+(`.github/requirements-fuzz.txt`), which Debian does not have. No other file names their versions. Never add a library there
+that a box takes from Debian: scanners read these files, and the PyPI release with Debian's version number lacks Debian's
+fixes. Dependabot proposes the next versions once a week, in one pull request that changes the version and the hashes; when a
+new `ruff` reports something new, mend it in the same pull request. To make an entry by hand, take the hashes from
+the JSON PyPI serves for the release:
+
+```sh
+curl -s https://pypi.org/pypi/ruff/<version>/json | jq -r '.urls[].digests.sha256 | "    --hash=sha256:\(.) \\"' | sort
+```
+
+**The container image** is named by digest in both workflows, and nothing proposes the next one. An old digest does no
+harm: the packages come from Debian's archive on every run. A maintainer changes it when Debian publishes a point release:
+
+```sh
+docker buildx imagetools inspect debian:13 --format '{{.Manifest.Digest}}'
+```
 
 [`AGENTS.md`](AGENTS.md) has the working rules in detail, for people and for tools.
 
