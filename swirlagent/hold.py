@@ -143,9 +143,11 @@ def note_hold(incident, a: dict, now: float) -> str:
     return line
 
 
-def still_running(incident, now: float) -> set[str]:
-    """What this incident started and is not over yet (by its own clock)."""
-    return {a["target"] for a in incident.acted if not a["released"] and now < a["at"] + a["minutes"] * 60}
+def still_running(incident, now: float, blocks: bool = True) -> set[str]:
+    """What this incident started and is not over yet (by its own clock); `blocks` False: without the blocks (a block of
+    an address does not cover an isolation of its device)."""
+    return {a["target"] for a in incident.acted if not a["released"] and now < a["at"] + a["minutes"] * 60
+            and (blocks or a["kind"] != "block_ip")}
 
 
 def isolating(incident, now: float) -> bool:

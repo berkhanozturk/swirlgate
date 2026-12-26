@@ -2067,13 +2067,17 @@ class Pipeline:
         if not quiet_retry and not acted_now and self._verdict_retried.get(inc.id) == "limit" and \
                 defense.undone_cause(self.defense.undone, limit=True) == "limit":
             quiet_retry, quiet_cause = True, "limit"    # the stale relook refused for the limit again
-        held = {defense.norm_target(t) for i in self.book.incidents.values() for t in defense.still_running(i, now)}
+        held = {defense.norm_target(t) for i in self.book.incidents.values()
+                for t in defense.still_running(i, now, blocks=False)}
+        blocked = {defense.norm_target(t) for i in self.book.incidents.values() for t in defense.still_running(i, now)}
         if any(defense.norm_mac(e.get("target")) for e in undone):
             # A MAC a running isolation in the firewall's ledger holds (anyone's) is not "NOT isolated" either; the
             # other devices the verdict named are still told.
             held |= {t for t in defense.running_targets(channel, defense.listed_to_act(channel), blocks=False)
                      if defense.norm_mac(t)}
-        undone = [e for e in undone if defense.norm_target(e.get("target")) not in held]
+        # A block of an address is no isolation of its device: an isolation that was not done is still told while it runs.
+        undone = [e for e in undone if defense.norm_target(e.get("target")) not in
+                  (held if e.get("kind") == "isolate_device" else held | blocked)]
         if undone and implied is not None and all(e.get("kind") == "isolate_device" and not e.get("rule")
                                                  and str(e.get("why") or "").startswith(defense.NOT_SEEN)
                                                  for e in undone):
