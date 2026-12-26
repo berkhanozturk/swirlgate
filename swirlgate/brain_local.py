@@ -74,6 +74,16 @@ def paired(root: Path | str) -> bool:
         return False
 
 
+def whole(root: Path | str, conn: sqlite3.Connection) -> bool:
+    """Is the token root keeps the one the console knows? Asked by root."""
+    from swirlgate import brain
+    row = brain.get(conn)
+    if row is None or not paired(root):
+        return False
+    token = safefs.read_path(token_path(root), limit=4096).decode("ascii", "replace").strip()
+    return brain.token_hash(token) == row["token_hash"]
+
+
 def _write_token(root: Path | str, token: str) -> None:
     """The token's file, 0600 in a 0700 directory, both root's. A link in place of the directory is refused
     (safefs.Unsafe, or FileExistsError when it leads nowhere); one in place of the file is replaced by the file. What

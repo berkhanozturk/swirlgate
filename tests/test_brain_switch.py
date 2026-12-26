@@ -166,6 +166,77 @@ def test_switching_on_again_makes_a_new_token_and_ends_the_old_one(box_root):
     assert ask(box_root, old)[0] is None and ask(box_root, token_of(box_root))[0] is not None
 
 
+class Service(Box):
+    """A box whose systemctl knows the agent's service. `starts`: the token each start was handed."""
+
+    def __init__(self, root, **kw):                      # noqa: F811
+        super().__init__(**kw)
+        self.root, self.active, self.enabled, self.starts = root, False, False, []
+
+    def __call__(self, argv):
+        if argv[0] == "systemctl" and argv[-1] == "swirlagent.service":
+            self.calls.append(argv)
+            if argv[1] in ("is-active", "is-enabled"):
+                word = ("active" if self.active else "inactive") if argv[1] == "is-active" \
+                    else "enabled" if self.enabled else "disabled"
+                return subprocess.CompletedProcess(argv, 0, word + "\n", "")
+            if argv[1] == "restart":
+                self.active = True
+                self.starts.append(token_of(self.root))
+            elif argv[1] == "enable":
+                self.enabled = True
+            elif argv[1] in ("stop", "disable"):
+                self.active, self.enabled = False, self.enabled and argv[1] == "stop"
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        return super().__call__(argv)
+
+
+def test_the_button_pressed_twice_starts_the_agent_once_and_keeps_its_token(box_root):
+    box = Service(box_root)
+    _, first = on(box_root, box)
+    calls = len(box.calls)
+    _, second = on(box_root, box)
+    assert first == second and box.starts == [token_of(box_root)]
+    assert not any("apt-get" in c for c in box.calls[calls:])
+    rows = [r[0] for r in conn_of(box_root).execute("SELECT action FROM audit")]
+    assert rows == ["brain.pair"]
+
+
+def test_the_second_of_two_requests_waits_for_the_first(box_root):
+    import threading
+    box = Service(box_root)
+    answers = []
+    both = [threading.Thread(target=lambda: answers.append(on(box_root, box)[1])) for _ in range(2)]
+    for t in both:
+        t.start()
+    for t in both:
+        t.join(30)
+    assert len(answers) == 2 and answers[0] == answers[1] and box.starts == [token_of(box_root)]
+
+
+@pytest.mark.parametrize("broken", ["token gone", "token of another pairing", "row gone", "stopped", "not enabled"])
+def test_a_brain_that_is_on_only_in_part_is_paired_anew_and_no_agent_runs_while_it_is(box_root, monkeypatch, broken):
+    box = Service(box_root)
+    on(box_root, box)
+    old = token_of(box_root)
+    if broken == "token gone":
+        brain_local.remove_token(box_root)
+    elif broken == "token of another pairing":
+        brain_local._write_token(box_root, brain.PREFIX + "of-another-pairing")
+    elif broken == "row gone":
+        with conn_of(box_root) as conn:
+            conn.execute("DELETE FROM brain")
+    elif broken == "stopped":
+        box.active = False
+    else:
+        box.enabled = False
+    ran, pair = [], brain.pair
+    monkeypatch.setattr(brain, "pair", lambda *a, **k: (ran.append(box.active), pair(*a, **k))[1])
+    on(box_root, box)
+    assert ran == [False] and len(box.starts) == 2 and box.starts[-1] == token_of(box_root) != old
+    assert box.active and box.enabled and ask(box_root, token_of(box_root))[0] is not None
+
+
 def test_switching_off_stops_first_leaves_no_token_that_works_and_keeps_the_data(box_root):
     box, _ = on(box_root)
     token = token_of(box_root)

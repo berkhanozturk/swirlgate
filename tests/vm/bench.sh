@@ -6047,14 +6047,25 @@ brain_addon_test() {   # on, upgrade and off through the root helper; the agent 
     echo "-- on, with an agent of another version than the firewall"
     echo "deb [trusted=yes] file:$SRC ./" > $LIST; brain_index $SRC
     local SINCE; SINCE=$(date +%s)
-    $PRIV addon-install brain > $BENCH/brain-on.json </dev/null
+    # the button pressed twice: two requests at once
+    $PRIV addon-install brain > $BENCH/brain-on-too.json </dev/null &
+    $PRIV addon-install brain > $BENCH/brain-on.json </dev/null; wait $!
     ok_saw "the helper says it is installed" "grep -q '\"installed\": true' $BENCH/brain-on.json" "cat $BENCH/brain-on.json"
+    ok_saw "to both of two requests at once" "grep -q '\"installed\": true' $BENCH/brain-on-too.json" "cat $BENCH/brain-on-too.json"
     eq "the package has the version the source offers" agent_version "installed $V2"
     eq "and the firewall its own" firewall_version "$V"
     eq "the unit is enabled" "systemctl is-enabled swirlagent.service" enabled
     eq "it runs as its own user" "stat -c %U /proc/\$(agent_pid)" swirlagent
     ok "a heartbeat arrives within a minute" "wait_for 60 '[ \"\$(brain_db \"SELECT came_up FROM brain\")\" = 1 ]'"
     eq "the agent's version reached the console" "brain_db 'SELECT agent_version FROM brain'" "$V2"
+    sleep 10          # the first calls of an agent with a dead token would be refused by now
+    eq "two requests made one pairing" "brain_db \"SELECT count(*) FROM audit WHERE at >= $SINCE AND action = 'brain.pair'\"" 1
+    agent_lines() { journalctl -u swirlagent.service --since @$SINCE --no-pager -o cat; }
+    eq "and started the agent once" "agent_lines | grep -c '^started '" 1
+    no "the agent's journal has no refused line" "agent_lines | grep '^refused '"
+    eq "the audit log has no refused call of the brain" "brain_db \"SELECT count(*) FROM audit WHERE at >= $SINCE AND action = 'brain.refused'\"" 0
+    PID=$(agent_pid); $PRIV addon-install brain </dev/null >/dev/null
+    eq "switched on again while it is on, the agent goes on as it was" agent_pid "$PID"
     TOKEN=$(cat $TOKENFILE)
     eq "the token is root's file alone" "stat -c '%a %U' $TOKENFILE" "600 root"
     no "the token is in no journal line" "journalctl --since @$SINCE --no-pager | grep -qF '$TOKEN'"
