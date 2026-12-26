@@ -1,6 +1,6 @@
-# Contributing to swirlgate
+# Contributing to Swirlgate
 
-Thank you for looking. swirlgate is a small project with one maintainer. This page says how to help in a
+Thank you for looking. Swirlgate is a small project with one maintainer. This page says how to help in a
 way that does not waste anybody's time.
 
 ## Ways to help
@@ -30,7 +30,7 @@ request straight away.
 
 ## What fits, and what does not
 
-swirlgate stays small on purpose. A change has a good chance when it keeps to the lines the project already
+Swirlgate stays small on purpose. A change has a good chance when it keeps to the lines the project already
 follows:
 
 - **Debian stable underneath.** Software comes from Debian's own archive, at Debian's versions. A change that
@@ -137,11 +137,11 @@ remove what does not keep to that.
 
 ## Licence of your contribution
 
-swirlgate is free software under the **GPL-3.0-or-later**, see [`LICENSE`](LICENSE). What you contribute is
+Swirlgate is free software under the **GPL-3.0-or-later**, see [`LICENSE`](LICENSE). What you contribute is
 licensed the same way.
 
 ## The name and the logos
 
-"swirlgate" and its logos are the project's marks; the project is not a legal body, so today they belong to its
+"Swirlgate" and its logos are the project's marks; the project is not a legal body, so today they belong to its
 maintainer, Orkun Soylu. The code is free; the name and the logos are not part of
 that licence. [`docs/brand/README.md`](docs/brand/README.md) says what you may do with them.
