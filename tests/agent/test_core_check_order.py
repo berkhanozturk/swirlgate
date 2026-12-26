@@ -12,8 +12,7 @@ rule never fired would pin nothing. The rules of the gate-passes branch, in orde
 the rows `held_before_not_seen` and `not_seen_before_covered` are that pair, both ways round.
 
 The second half pairs the two branches of `decide` (the gate passes, the gate fails) for the same input. Where the two
-answer differently, the difference is pinned and, if it looks wrong, said so in a comment "pinned as is; looks wrong
-because ...".
+answer differently, the difference is pinned (`PAIRED`), also where it looks wrong.
 
 Addresses and MACs are invented (documentation ranges, locally administered MACs).
 """

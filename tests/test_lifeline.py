@@ -180,7 +180,7 @@ def _fallback_config(tmp_path, running):
     nics(tmp_path, nic0=LAN_MAC)
     p.boot_failed.parent.mkdir(parents=True, exist_ok=True)
     p.boot_failed.write_text("the running config is invalid\n")
-    record, cfg = apply._pick_fallback(p, [])
+    record, cfg = next(apply._fallback_candidates(p, []))
     assert record.get("lifeline") and cfg is not None
     return cfg
 

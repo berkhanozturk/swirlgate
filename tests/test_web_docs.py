@@ -152,6 +152,11 @@ def test_the_pages_before_sign_in_link_to_the_public_docs_and_show_no_version(tm
     assert PUBLIC_DOCS == "https://swirlgate.org"
 
 
+def test_the_setup_page_says_that_the_installers_password_does_not_work_over_ssh(tmp_path):
+    page = " ".join(client(tmp_path, site(tmp_path), account=False).get("/setup").text.split())
+    assert "That password works on the box's screen and for sudo, not over SSH: SSH takes keys only." in page
+
+
 def test_inside_the_console_the_links_stay_local_and_the_version_shows(tmp_path):
     from swirlgate import __version__
     c = client(tmp_path, site(tmp_path))

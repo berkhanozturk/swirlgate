@@ -76,7 +76,7 @@ FreeRADIUS (WPA-Enterprise and a VLAN per user or device); an IGMP proxy for an 
   eight uplinks; a 4G/5G modem as an uplink (the modem's own management network, a data cap, a metered line that is
   used only when the others are down); stickiness for a time window instead of by hash; an uplink key per tunnel the
   box dials out; the wizard asking for a second uplink.
-  Not yet run on hardware: two PPPoE uplinks together, and a mobile modem as the restricted
+  Not yet run on hardware: two PPPoE uplinks in failover mode, and a mobile modem as the restricted
   uplink.
 - **FRR and HA.** OSPF/BGP through FRR (`vtysh --dryrun`, `frr-reload.py`, networkd
   `ManageForeignRoutes=no`) and VRRP with conntrackd. Neither is needed for a home or small office, so both

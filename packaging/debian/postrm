@@ -124,7 +124,12 @@ fi
 # read-only, so Debian's ip-down would not bring the file from before the session back, and on a purge the session ended
 # before the hooks were here. So that file is put back now, the newest where there are several.
 resolver_back() {
-    f=$(readlink -f /etc/resolv.conf) && [ -f "$f" ] || return 0
+    f=$(readlink -f /etc/resolv.conf) || return 0
+    # What a power cut left of a write of the file or of its copy: the temporary names of swirlgate/fsio.py (atomic_write),
+    # with the eight characters Python's mkstemp puts in. No other name: the directory is not ours.
+    c='[a-z0-9_]'; c=$c$c$c$c$c$c$c$c
+    rm -f "${f%/*}/.${f##*/}".$c.tmp "${f%/*}/.${f##*/}".pppd-backup.ppp-*.$c.tmp
+    [ -f "$f" ] || return 0
     if head -n 1 "$f" | grep -q '^# PPP: '; then
         kept=$(ls -tc "$f".pppd-backup.ppp-* 2>/dev/null | head -n 1) || kept=""
         [ -z "$kept" ] || mv -f "$kept" "$f" || return 1

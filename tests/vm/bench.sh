@@ -2943,7 +2943,8 @@ PY
     echo "-- the program that makes the messages cannot reach the root helper, though it is the console's user"
     local EVENT_BOX=() line; while IFS= read -r line; do EVENT_BOX+=(-p "$line"); done < <(sed -n '/^\[Service\]/,$p' \
         /usr/lib/systemd/system/swirlgate-ups-event.service | grep -E '^[A-Za-z]+=' | grep -vE '^(Type|ExecStart|TimeoutStartSec)=')
-    in_event_box() { systemd-run -q --wait --pipe "${EVENT_BOX[@]}" "$@" </dev/null; }     # more properties, then a command
+    # more properties, then a command; --collect, as most of these fail on purpose and a failed unit would stay
+    in_event_box() { systemd-run -q --wait --pipe --collect "${EVENT_BOX[@]}" "$@" </dev/null; }
     local KNOCK='import socket, sys; socket.socket(socket.AF_UNIX).connect(sys.argv[1])'
     local CONSOLE; CONSOLE=$(systemctl show -p MainPID --value swirlgate-web.service)
     ok "a program runs in its sandbox" "in_event_box python3 -I -c pass"

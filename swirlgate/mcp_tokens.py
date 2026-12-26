@@ -23,7 +23,7 @@ import time
 from dataclasses import dataclass
 
 from swirlgate import audit
-from swirlgate.config import GRANTABLE, GROUPS_ACT, GROUPS_DRAFT, GROUPS_READ, GROUPS_SAY  # noqa: F401  (re-exported)
+from swirlgate.config import GROUPS_ACT, GROUPS_DRAFT, GROUPS_READ, GROUPS_SAY  # noqa: F401  (re-exported)
 
 SCOPES = ("status", "config", "traffic")
 # What a client may use is a set of permission groups.
