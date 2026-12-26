@@ -538,6 +538,51 @@ def test_a_copy_kept_of_the_file_that_is_there_goes_with_the_package(divert):
     assert [p.name for p in (divert.root / "etc").glob("resolv.conf.*")] == ["resolv.conf.pppd-backup.ppp-wan2"]
 
 
+# The step dies at its n-th rename, as in a power cut: nothing tidies the temporary file away.
+POWER_CUT = """
+import os, sys
+from pathlib import Path
+from swirlgate import ppp_state
+at, seen, real = int(sys.argv[2]), [0], os.replace
+def replace(src, dst):
+    if Path(dst).name.startswith("resolv.conf"):
+        seen[0] += 1
+        if seen[0] == at:
+            os._exit(9)
+    return real(src, dst)
+os.replace = replace
+ppp_state.main(Path(sys.argv[1]), lambda argv: 3 if argv[1] == "is-active" else 0)
+"""
+
+
+@pytest.mark.parametrize("why", ["remove", "purge"])
+@pytest.mark.parametrize("at,left", [(1, ".resolv.conf.pppd-backup.ppp-wan."), (2, ".resolv.conf.")])
+def test_a_temporary_file_a_power_cut_left_goes_with_the_package(divert, at, left, why):
+    etc = divert.root / "etc"
+    put(divert.root, "etc/resolv.conf", PLAIN)
+    put(divert.root, "run/swirlgate/pppoe.options", "ifname ppp-wan\n")
+    put(divert.root, f"{NOTES}/ppp-wan", "nameserver 198.51.100.1\n")
+    cut = subprocess.run([sys.executable, "-c", POWER_CUT, str(divert.root), str(at)], cwd=REPO, timeout=30)
+    assert cut.returncode == 9
+    (temp,) = etc.glob(".resolv.conf*")
+    assert re.fullmatch(re.escape(left) + r"[a-z0-9_]{8}\.tmp", temp.name)
+    divert.run("postrm", "upgrade", "0.0.99")
+    assert temp.exists()
+    divert.run("postrm", why)
+    assert (etc / "resolv.conf").read_text() == PLAIN
+    assert [p.name for p in etc.iterdir() if "resolv.conf" in p.name] == ["resolv.conf"]
+
+
+def test_a_temporary_file_goes_when_there_is_no_resolv_conf_and_other_names_stay(divert):
+    others = [".resolv.conf.tmp", ".resolv.conf.swp", ".resolv.conf.mine.tmp", ".resolv.conf.ABCDEFGH.tmp",
+              ".hosts.abcd_123.tmp", "resolv.conf.abcd_123.tmp"]
+    for name in [".resolv.conf.abcd_123.tmp", *others]:
+        put(divert.root, f"etc/{name}", "x")
+    divert.run("postrm", "remove")
+    left = {p.name for p in (divert.root / "etc").iterdir()}
+    assert ".resolv.conf.abcd_123.tmp" not in left and left >= set(others)
+
+
 def test_a_file_the_owner_wrote_over_the_sessions_is_not_replaced(divert):
     put(divert.root, "etc/resolv.conf", "nameserver 192.0.2.77\n")
     put(divert.root, "etc/resolv.conf.pppd-backup.ppp-wan", PLAIN)
