@@ -98,3 +98,11 @@ def test_the_jobs_run_in_one_debian_image_named_by_digest():
 def test_a_missing_library_or_nft_fails_the_check_instead_of_skipping_tests():
     text = (WORKFLOWS / "test.yml").read_text()
     assert 'SWIRLGATE_REQUIRE_WEB: "1"' in text and 'SWIRLGATE_REQUIRE_NFT: "1"' in text
+
+
+def test_dependabot_looks_where_the_requirements_files_are():
+    """From "/" it finds the files and reads none of them: its search for *.txt passes over names that start with a dot."""
+    text = (ROOT / ".github/dependabot.yml").read_text()
+    pip = text[text.index("package-ecosystem: pip"):]
+    assert re.search(r"^    directory: (\S+)$", pip, re.M).group(1) == "/.github"
+    assert "ignore:" not in pip
