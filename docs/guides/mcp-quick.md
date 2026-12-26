@@ -3,7 +3,7 @@
 <div class="admonition abstract" markdown>
 <p class="admonition-title"><strong>In short</strong></p>
 
-swirlgate answers the Model Context Protocol at `https://<console address>:8443/mcp`, for any model
+Swirlgate answers the Model Context Protocol at `https://<console address>:8443/mcp`, for any model
 or agent with a token you make. Every tool a token can use only **reads**: a model can look at the box,
 never change it. **The `traffic` scope shows what the people and devices on your network do:** give it only to
 models you run yourself.

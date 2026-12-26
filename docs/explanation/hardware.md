@@ -36,7 +36,7 @@ runner (`tools/sizing/`); every number comes from the run file named under the t
 
 ## Intel Pentium Silver N6005
 
-4 cores, 15841 MiB of RAM, 2.5 Gbit/s ports. swirlgate 0.0.43, measured 2026-11-25. CrowdSec was running during
+4 cores, 15841 MiB of RAM, 2.5 Gbit/s ports. Swirlgate 0.0.43, measured 2026-11-25. CrowdSec was running during
 these runs (its memory is in the run files).
 
 | Scenario | Down Mbit/s | Up Mbit/s | Busiest core down / up | All cores down / up | Limited by down / up | Run |
@@ -63,7 +63,7 @@ the PPPoE server behind a 1 Gbit/s port; they are not in this table.
 ## Intel Core i3-10100
 
 4 cores / 8 threads (the run files record 8), 31770 MiB of RAM; WAN port 1 Gbit/s (Intel I219-V), LAN port
-2.5 Gbit/s (Realtek RTL8125). swirlgate 0.0.43, measured 2026-11-25. Every scenario has a 1 Gbit/s ceiling.
+2.5 Gbit/s (Realtek RTL8125). Swirlgate 0.0.43, measured 2026-11-25. Every scenario has a 1 Gbit/s ceiling.
 
 | Scenario | Down Mbit/s | Up Mbit/s | Busiest core down / up | All cores down / up | Limited by down / up | Run |
 |---|---|---|---|---|---|---|

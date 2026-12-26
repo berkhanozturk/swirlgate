@@ -1,7 +1,7 @@
 # Firewall
 
 The firewall is built from **zones**. Every network, VPN interface and IPsec tunnel is in exactly
-one zone, and the zone decides what its traffic may do. swirlgate writes one nftables ruleset from
+one zone, and the zone decides what its traffic may do. Swirlgate writes one nftables ruleset from
 the config; nothing else touches it.
 
 ![Firewall → Zones & forwarding](../images/console/firewall.png#gh-light-mode-only)
@@ -444,7 +444,7 @@ but quiet on the network looks like any other.
   [VLAN](networks.md#vlans), in their own [zones](#zones). Traffic between them goes through the box: it is
   filtered by your rules, seen by Suricata and Zeek, and cut by an isolation.
 - **Client isolation on your access point** (often called AP or client isolation) stops Wi-Fi clients from
-  talking to each other directly. swirlgate does not manage access points: turn it on in the access point's
+  talking to each other directly. Swirlgate does not manage access points: turn it on in the access point's
   own settings. With it on, Wi-Fi clients reach each other only through the box.
 
 ## Anti-spoofing

@@ -52,7 +52,7 @@ most files and change the network (addresses, routes, `nft`), with pppd's variab
 cannot call `systemctl`, write a file outside the notes directory, or see other programs and what they keep in `/run`. The
 script fails at that point; create `/var/log/ppp-ipupdown.log` to see its messages.
 
-For anything else, let systemd react to the session. swirlgate keeps a file per session that is up,
+For anything else, let systemd react to the session. Swirlgate keeps a file per session that is up,
 `/run/swirlgate/uplink-dns/ppp-<network>`, writes it again at every redial and removes it when the session ends. A path unit on
 that directory runs your own service, with no sandbox but the one you give it:
 

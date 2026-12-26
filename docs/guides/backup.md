@@ -54,7 +54,7 @@ watch run as it and can ask the root helper for the archive.
 
 System → Backup, or `[backup]` in `swirlgate.toml`. The archives go to one of three places:
 
-| Place | You | swirlgate |
+| Place | You | Swirlgate |
 |---|---|---|
 | [A directory](#a-directory-you-mounted) | mount something there, or use a local disk | writes into it |
 | [A USB disk](#a-usb-disk) | plug it in and choose it | mounts it for the backup, then lets it go |

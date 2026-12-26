@@ -13,7 +13,7 @@ the second uplink; more than two uplinks. Start with a form from the first list,
 
 </div>
 
-Two internet lines on one box. swirlgate can **share the connections** between them, or keep one as a **spare**
+Two internet lines on one box. Swirlgate can **share the connections** between them, or keep one as a **spare**
 that takes over when the first stops answering. It is off until you add a `[multiwan]` section, and a box with several
 uplinks and no section behaves as it always did (the first default route wins, nothing watches the others).
 

@@ -43,7 +43,7 @@ collector in `allow`, only a rule that covers the collector is refused.
 | Port | Exporter | What it describes |
 |---|---|---|
 | 9100 | Debian's node exporter | the machine |
-| 10099 | swirlgate's own | the firewall |
+| 10099 | Swirlgate's own | the firewall |
 
 ## Tell Prometheus
 

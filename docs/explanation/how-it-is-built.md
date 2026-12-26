@@ -3,7 +3,7 @@
 <div class="admonition abstract" markdown>
 <p class="admonition-title"><strong>In short</strong></p>
 
-swirlgate starts with one maintainer and is written with AI coding agents. Most of the code was typed by a
+Swirlgate starts with one maintainer and is written with AI coding agents. Most of the code was typed by a
 model, under one person's direction. Every check one maintainer can run on a project of this size has been
 run. The aim is a community project, and this page says how the work is done so far, what those checks are,
 and what only other people can add. Read it before you decide whether to put the box in front of your
@@ -73,7 +73,7 @@ place you would put the box, that is a reasonable conclusion. Trying it
   checks run in the repository's own workflow, on every change to `main` and every week, and OpenSSF publishes
   the result: pinned build steps, token permissions, branch rules, signed releases. The checks and the scoring
   are theirs, not the project's; the run is the project's.
-- **What the base is.** Debian stable, Debian's signed kernel, Debian's own security updates. swirlgate adds
+- **What the base is.** Debian stable, Debian's signed kernel, Debian's own security updates. Swirlgate adds
   packages; it does not rebuild the distribution.
 
 ## Why the public history is short

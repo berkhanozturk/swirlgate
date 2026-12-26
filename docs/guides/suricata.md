@@ -210,7 +210,7 @@ listed under `networks` or not), and `EXTERNAL_NET` is everything else (`!$HOME_
 none of your networks, such as another site behind a VPN or the subnet of a router in front of the box, is
 therefore *external* to Suricata, as it is to the firewall.
 
-swirlgate writes these variables, with every other address and port variable Suricata's own rules use
+Swirlgate writes these variables, with every other address and port variable Suricata's own rules use
 (`$HTTP_SERVERS`, `$DNS_SERVERS`, `$HTTP_PORTS`, …), into the `vars:` section of
 `/run/swirlgate/suricata.yaml`. Suricata reads that file when it starts and again when it reloads the rules
 (`systemctl reload swirlgate-suricata.service`, which the nightly update, a change of `drop`, `disable`, `enable`
@@ -563,7 +563,7 @@ has what that user may do). What you can notice:
 
 | path | what |
 |---|---|
-| `/run/swirlgate/suricata.yaml` | swirlgate's include: the capture (af-packet in ids, nfq in ips), the rule files, the eve-log, the address and port variables (`HOME_NET` among them) |
+| `/run/swirlgate/suricata.yaml` | Swirlgate's include: the capture (af-packet in ids, nfq in ips), the rule files, the eve-log, the address and port variables (`HOME_NET` among them) |
 | `/run/swirlgate/suricata.env` | `HOME_NET` (the inside networks' subnets, through `--set`; the include holds the same value) and `$CAPTURE` (`--af-packet`, or one `-q` per queue) and, in ips mode, `$EXCEPTIONS` (the `--set` options above) |
 | `/etc/swirlgate/suricata.local.rules` | your rules; swirlgate creates the empty file and never writes it |
 | `/etc/suricata/drop.conf`, `disable.conf`, `enable.conf` | the tuning lists, read by `suricata-update` when it builds `suricata.rules`; swirlgate writes them only when `[suricata]` names the list |
