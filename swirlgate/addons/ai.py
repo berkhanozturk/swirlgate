@@ -44,11 +44,12 @@ def config_errors(cfg, root: Path | str = Path("/"), running=None) -> list:
     asks for and lacks does not hold an unrelated change hostage (each rule says what it lets through)."""
     from swirlgate.addons import needs
     from swirlgate.config import (argument_name_errors, duplicate_errors, fetch_url_errors, model_refusal_errors,
-                                  new_mac_errors, retired_key_errors)
+                                  new_mac_errors, retired_key_errors, unreachable_errors)
     names = argument_name_errors(cfg, running)        # asked in the same three places
     names += duplicate_errors(cfg, running)           # likewise
     names += new_mac_errors(cfg, running)       # the MAC rules, likewise
     names += fetch_url_errors(cfg, running)           # a fetched URL that names the box itself, likewise
+    names += unreachable_errors(cfg, running)         # and one nothing can connect to
     return needs.errors(cfg, root, running) + retired_key_errors(cfg) + model_refusal_errors(cfg) + names
 
 

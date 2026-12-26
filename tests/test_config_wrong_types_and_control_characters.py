@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from swirlgate import apply, config
+from swirlgate import apply, config, configcheck
 from swirlgate.addons import ai
 from tests.conftest import EXAMPLE
 
@@ -123,3 +123,29 @@ def test_the_other_validators_patterns_do_not_accept_a_trailing_newline():
                         (notify_secret.NAME_RE, "x"), (notify_secret.SECRET_RE, "x"), (brain_model.KEY_RE, "x"),
                         (accepted.CHECK_RE, "x"), (pppoe_secret.PASSWORD_RE, "x"), (blockfeed.MAC_RE, "02:00:00:00:00:01")):
         assert pattern.match(ok) is not None and pattern.match(ok + "\n") is None, pattern.pattern
+
+
+def test_a_mistyped_address_of_a_network_with_dhcp_is_named_and_not_a_crash():
+    text = EXAMPLE.read_text().replace('address = "192.168.30.1/24"', 'address = "192.168.3o.1/24"')
+    _, errors = config.loads(text)
+    assert any(e.path == "network[1].address" for e in errors)
+
+
+@pytest.mark.parametrize("text", ["a = " + "9" * 5000, "a = " + "[" * 5000, "a = " + "{a = " * 5000, "[" + ".".join("a" * 5000) + "]"],
+                         ids=["a number of 5000 digits", "lists", "tables", "a dotted name"])
+def test_a_document_python_itself_gives_up_on_is_a_syntax_error(text):
+    with pytest.raises(tomllib.TOMLDecodeError):
+        config.loads(text)
+    _, problems, _ = configcheck.examine(text)
+    assert len(problems) == 1
+
+
+@pytest.mark.parametrize("old, new, path", [
+    ('dest_port = "80,443"', 'dest_port = "\u0668\u0660"', "rule["),
+    ('lease = "12h"', 'lease = "\u0661\u0662h"', "dhcp."),
+])
+def test_digits_nft_and_dnsmasq_do_not_read_are_refused(old, new, path):
+    text = EXAMPLE.read_text()
+    assert old in text
+    _, errors = config.loads(text.replace(old, new))
+    assert errors and all(e.path.startswith(path) for e in errors)

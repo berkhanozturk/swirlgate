@@ -69,3 +69,28 @@ def test_a_url_of_another_machine_is_accepted():
     cfg, errors = _cfg(_webhook("http://192.0.2.9:8080/hook")
                        + '\n[[block_feed]]\nname = "bf"\nurl = "https://feeds.example.net/list.txt"\nkind = "ip"\n')
     assert not [e for e in errors if "url" in e] and config.fetch_url_errors(cfg) == []
+
+
+@pytest.mark.parametrize("url", [
+    "https://[::01:db8::5]/list", "https://[]/list", "https://192.0.2.9:0/", "https://feeds.example.net:80443/list",
+    "https://feeds.example.net:\u0664\u0664\u0663/list",
+])
+def test_a_new_url_nothing_can_connect_to_is_refused_and_a_running_one_still_boots(url):
+    cfg, _ = _cfg(_webhook(url))
+    [err] = config.unreachable_errors(cfg)
+    assert str(err).startswith("notify[")
+    assert config.unreachable_errors(cfg, running=cfg) == []
+    assert any("nothing can be reached there" in str(e) for e in ai.config_errors(cfg, Path("/nonexistent"), None))
+
+
+def test_a_collector_port_in_other_digits_is_refused():
+    cfg, errors = _cfg('\n[netflow]\ncollector = "192.0.2.9:\u0664\u0664"\nnetworks = ["srv"]\n'
+                       '\n[journal_export]\nurl = "http://192.0.2.9:\u0664\u0664"\n')
+    assert not [e for e in errors if "netflow" in e or "journal" in e]        # validate (boot) lets it through
+    assert [str(e).split(":")[0] for e in config.unreachable_errors(cfg)] == ["journal_export.url", "netflow.collector"]
+
+
+@pytest.mark.parametrize("url", ["https://feeds.example.net/a:99999", "https://[2001:db8::1]:8443/x", "http://192.0.2.9:65535",
+                                 "builtin:ai-services", None])
+def test_a_url_that_can_be_connected_to(url):
+    assert not config.unreachable(url)
