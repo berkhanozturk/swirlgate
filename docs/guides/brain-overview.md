@@ -93,7 +93,9 @@ privacy. The firewall decides by the model URL's host:
 | anywhere else, **every host name included** | What the brain sends goes to that provider. The console first shows you what would be sent. |
 
 The firewall's own addresses, `localhost` included, are refused. We recommend a model on your own network: defending the network should not depend on the internet being up.
-See [Choosing a model](brain-model.md#choosing-a-model).
+The strongest place for it is a machine that only serves the model, on a cable of its own to the firewall and in a zone of its own:
+no other device can reach that machine, and what the brain is shown never crosses your LAN
+([Choosing a model](brain-model.md#choosing-a-model)).
 
 ## Setting it up
 
