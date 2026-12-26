@@ -12,6 +12,13 @@ Reasoning ("thinking") models are supported: the agent asks for room for the thi
 and when a reply is still cut off at that limit it asks once more with twice the room.
 A triage on a model you run yourself can take a minute or two; its budget allows for that.
 
+**Where to run it.** The agent sits on the firewall, so the model's machine is the only other machine the brain depends on.
+We recommend a machine that only serves the model, connected to the firewall by a cable of its own: a
+[network and a zone](networks.md) for that one link, with no forwarding to or from your other zones. Then no device on your
+LAN can reach the model server or put itself between it and the firewall, what the brain is shown stays on that cable, and an
+agent that was taken over can talk to that one machine and to nothing behind it. A model server on your LAN works too; a
+hosted model is the weakest of the three ([what leaves your network](brain-overview.md)).
+
 **What has been tested.** Every attack scenario the project has run so far used one model: the one of
 [the reference setup](#the-reference-setup). The longest of those runs took 36 hours on real hardware, with 47
 scripted attack episodes of 12 kinds: no attack went unanswered, and no device that was not attacking was acted on.
