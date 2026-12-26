@@ -236,7 +236,7 @@ The sections below give every detail. This is the whole picture in a few lines.
    at most 15 minutes after the verdict or the rule's look, counted from the moment the model gave it: nothing that
    happens while the console is away moves that time. When it was away longer, or the incident ended
    meanwhile, and the verdict asked for something to be done, nothing is done and the owner gets the *NOT
-   isolated …* message with the reason (*the link to the firewall dropped …*), once; a verdict that asked for
+   isolated …* message with the reason (*the connection to the firewall dropped …*), once; a verdict that asked for
    nothing is sent as it is. The model is not asked again about that evidence, and a look that cannot read the
    firewall (no tool list, no lease, no neighbour table) never replaces what is owed. A read that fails because the console
    does not answer is never taken for an answer: an empty tool list from a firewall that answered means *not granted*, but no tool

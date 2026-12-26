@@ -105,8 +105,8 @@ results as data, and give it the smallest scope that does the job.
 - There has been **no independent security audit**. The tests on the [hardening page](hardening.md#testing)
   were the maintainer's own.
 - That test attacked the console and the box from the LAN side. **The brain and its agent were not
-  attacked in it.** The limits above are covered by the project's own tests, and by attack scenarios run
-  against a firewall and a brain on real hardware, which is evidence that they work as written and not
+  attacked in it.** The limits above are covered by the project's own tests, and by scripted attacks
+  from another device on a firewall with its brain switched on, on real hardware, which is evidence that they work as written and not
   evidence that nobody can get around them.
 - How well a given model resists injection is not measured here and differs from model to model.
 

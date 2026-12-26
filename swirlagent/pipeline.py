@@ -1992,8 +1992,8 @@ class Pipeline:
         if grew_line:
             lines = lines + [grew_line]
         if owed is not None:
-            lines = lines + [f"The link to the firewall dropped while this verdict was being carried out: it was carried "
-                             f"out {max(1, round((now - owed['at']) / 60))} min later, when the link was back."]
+            lines = lines + [f"The connection to the firewall dropped while this verdict was being carried out: it was carried "
+                             f"out {max(1, round((now - owed['at']) / 60))} min later, when the connection was back."]
         mine = [e for e in self.defense.undone if not e.get("rule") and not defense.covered_or_spared(e)]
         if mode == "defense" and not (raised and mine):
             self.seen_in_defense.add(inc.id)                       # looked at in defense (unless something is left)
@@ -2138,7 +2138,7 @@ class Pipeline:
                 # What could not be tied was lost with the link, not undone for a reason of the verdict's own: the verdict
                 # is still owed in full (its actions, its message), from its own record and its own clock, and no look
                 # of any kind runs for it until the link is back.
-                raise ChannelDown("the link to the firewall dropped before the second look")
+                raise ChannelDown("the connection to the firewall dropped before the second look")
             log.event("second_look_at_once", incident=inc.id)
             self._held_verdict[inc.id] = (send, [self._meanwhile_line(a) for a in meanwhile] + carry)
             record = inc.verdict_owed
@@ -2295,8 +2295,8 @@ class Pipeline:
         done."""
         done = "; ".join(f"{defense.VERB.get(a['kind'], a['kind'])} {a['target']} for {a['minutes']} min"
                          + (f" (action {a['id']})" if a.get("id") else "") for a in did)
-        text = (f"Rule {defense.rule_name(inc)} acted for {inc.host}: {done}. The link to the firewall dropped while it "
-                f"was acting, so this message came when the link was back. {verdicts._signals_text(inc)}. "
+        text = (f"Rule {defense.rule_name(inc)} acted for {inc.host}: {done}. The connection to the firewall dropped while it "
+                f"was acting, so this message came when the connection was back. {verdicts._signals_text(inc)}. "
                 f"Score {inc.score}. {defense.RELEASE_HINT}")
         log.event("owed_rule_told", incident=inc.id)
         if verdicts._notify(channel, "urgent", verdicts._title(inc, f"rule {defense.rule_name(inc)} acted, {inc.host}"),
@@ -2311,10 +2311,10 @@ class Pipeline:
         age = max(1, round(abs(now - owed["at"]) / 60))
         if answer is None:
             return self._tell_rule_lapsed(channel, inc, owed, mode, now, age, moved)
-        why = (f"the link to the firewall dropped, and the verdict is {age} min old now" if inc.is_open(now) else
-               f"the link to the firewall dropped, and the incident ended since ({age} min after the verdict)")
+        why = (f"the connection to the firewall dropped, and the verdict is {age} min old now" if inc.is_open(now) else
+               f"the connection to the firewall dropped, and the incident ended since ({age} min after the verdict)")
         if moved is not None:
-            why = (f"the link to the firewall dropped, and {moved} holds the address {inc.host} now, not the device "
+            why = (f"the connection to the firewall dropped, and {moved} holds the address {inc.host} now, not the device "
                    f"{owed.get('device')} the verdict was about")
         running = defense.still_running(inc, now)
         did = [a for a in inc.acted[owed["n"]:] if a["by"] == "model"]
@@ -2328,7 +2328,7 @@ class Pipeline:
             entry = {"kind": p.kind, "target": target, "minutes": p.minutes, "why": why}
             self.defense.not_doing(inc, entry)
             undone.append(entry)
-        lines.append(f"This verdict was given {age} min ago; the link to the firewall dropped before its actions and "
+        lines.append(f"This verdict was given {age} min ago; the connection to the firewall dropped before its actions and "
                      "message were done, and it was not acted on after it returned.")
         log.event("owed_verdict_lapsed", incident=inc.id, age_s=round(now - owed["at"]), open=inc.is_open(now))
         verdicts.with_verdict(channel, inc, {**answer, "mode": "stay"}, mode, lines, undone=undone)
@@ -2339,12 +2339,12 @@ class Pipeline:
         """The rule's look was cut short and is too old to be redone: the owner is told that the host was not isolated,
         and why."""
         target = defense.norm_target(inc.host) or inc.host
-        why = (f"the link to the firewall dropped while the rule was acting, and its evidence is {age} min old now"
+        why = (f"the connection to the firewall dropped while the rule was acting, and its evidence is {age} min old now"
                if inc.is_open(now) else
-               f"the link to the firewall dropped while the rule was acting, and the incident ended since "
+               f"the connection to the firewall dropped while the rule was acting, and the incident ended since "
                f"({age} min ago)")
         if moved is not None:
-            why = (f"the link to the firewall dropped while the rule was acting, and {moved} holds the address "
+            why = (f"the connection to the firewall dropped while the rule was acting, and {moved} holds the address "
                    f"{inc.host} now, not the device {owed.get('device')} the rule's evidence was about")
         entry = {"kind": "isolate_device", "target": target, "minutes": defense.rule_minutes(self.defense.ceiling),
                  "why": why}

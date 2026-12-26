@@ -1,6 +1,6 @@
 """Logging: to the journal through stderr, one line per event.
 
-Never a token, a pairing code, an API key or a full tool result: callers pass names, counts and sizes.
+Never a token, an API key or a full tool result: callers pass names, counts and sizes.
 `event("heartbeat_failed", error="…")` writes `heartbeat_failed error="…"`. The journal adds the time."""
 from __future__ import annotations
 
