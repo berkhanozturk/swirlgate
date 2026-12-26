@@ -70,6 +70,7 @@ OWED_ACT_S = defense.MODEL_RETRY_MAX_S   # a verdict the link's drop cut short i
 CEILING_PROBE_S = 600   # a raise a ceiling held is asked again blind (no `may_enter`) at most this often per incident
 RULE_WAIT_S = 45        # ... and how long the incident under triage waits for its own verdict before its rule acts
 REPORTS_BY_MODEL = 3    # final reports the model writes per hand-over; the rest come from the record
+REPORTS_BY_MODEL_PER_HOUR = 6   # ... and per rolling hour: under a long attack incidents end one by one, a hand-over each
 LOOK_WAIT_S = 300       # an incident due this long is looked at with the first, whatever its rank (`_look_rank`)
 REPORT_STALE_S = 900    # ... and one that waited this long for the worker is written from the record
 
@@ -385,6 +386,7 @@ class Pipeline:
         self.book = book if book is not None else Book.load()
         self.state = signals.SignalState()
         self.guard = guard or triage.Guard()
+        self.report_guard = triage.Guard(REPORTS_BY_MODEL_PER_HOUR)
         self.save = save
         self.mode_since: tuple[str, float] | None = None
         self.defense = defense.Defense()                # acting on a verdict, the defense clock
@@ -2802,7 +2804,8 @@ class Pipeline:
     def _end_reports(self, channel, now: float, left: bool) -> None:
         """The end report of every incident handled in defense, when defense is left or the incident has had
         no new signal for an hour (once each). Handed to the report worker (with a watch), and at most
-        REPORTS_BY_MODEL of them asked of the model: those that acted first, then the highest scores."""
+        REPORTS_BY_MODEL of them, and REPORTS_BY_MODEL_PER_HOUR in an hour, asked of the model: those that acted
+        first, then the highest scores."""
         idle = defense.const("REPORT_IDLE_S")
         todo = [inc for inc in self.book.incidents.values()
                 if inc.defense and not inc.reported and inc.id not in self._report_queued
@@ -2810,9 +2813,9 @@ class Pipeline:
         if not todo:
             return
         ranked = sorted(todo, key=lambda i: (not i.acted, -i.score, i.opened_at))
-        by_model = {i.id for i in ranked[:REPORTS_BY_MODEL]}
-        if len(todo) > REPORTS_BY_MODEL:
-            log.event("incident_reports_from_record", by_model=REPORTS_BY_MODEL, from_record=len(todo) - REPORTS_BY_MODEL)
+        by_model = {i.id for i in ranked[:REPORTS_BY_MODEL] if self.report_guard.allow(now)}
+        if len(todo) > len(by_model):
+            log.event("incident_reports_from_record", by_model=len(by_model), from_record=len(todo) - len(by_model))
         for inc in sorted(todo, key=lambda i: (i.id in by_model, i.opened_at)):
             if self.watch is None:              # no poller beside the round: written here
                 incident_report.run(channel, self._usable_model() if inc.id in by_model else None, inc, now)

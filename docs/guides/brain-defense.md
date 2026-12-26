@@ -277,7 +277,8 @@ The sections below give every detail. This is the whole picture in a few lines.
 
     The reports are written beside the watching, never in its way: an attack while they are written is seen as
    at any other time. When many incidents end together, the model writes the reports of **three** (those
-   that acted first, then the highest scores) and the others come from the record at once; a report that
+   that acted first, then the highest scores) and the others come from the record at once. In any hour the model writes at
+   most **six** of them, so a long attack whose incidents end one after the other does not keep it writing; a report that
    waited 15 minutes for its turn comes from the record too. Its times are the box's local time, as in the
    digest, never UTC.
 

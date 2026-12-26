@@ -230,7 +230,7 @@ Incident reports of severity warn or urgent are tried
 again after 5 minutes, then 10, then every 20 (not every poll round: each try is an audit row); checkups, digests
 and info reports wait an hour and then go out (a newer checkup replaces a waiting one). The signals-only reports
 of a busy hour (past the hourly triage limit) are folded into one report, *Triage limit reached: N incidents with
-signals only*, at most one an hour. A refusal is in the agent's journal once a minute at most (`report_refused`). Reports
+signals only*, at most one an hour; it counts them all and lists the newest 40. A refusal is in the agent's journal once a minute at most (`report_refused`). Reports
 waiting there are kept in memory only: restarting the agent drops them.
 
 The audit trail keeps one row per tool per hour for a brain's reading (`×N` calls); a `report` or `notify` that

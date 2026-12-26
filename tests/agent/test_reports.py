@@ -178,6 +178,22 @@ def test_signals_only_incidents_are_folded_into_one_report_an_hour(clock):
     assert len(ch.told("report")) == 2 and "i-9" in ch.told("report")[1]["body"]
 
 
+def test_the_folded_report_counts_the_incidents_it_has_no_room_to_list(clock):
+    ch = Chan()
+    for n in range(188):
+        reports.fold(f"i-{n}", f"i-{n} 192.0.2.{n}: zeek.scan; score 5 " + "x" * 160)
+    reports.fold("i-0", "i-0 192.0.2.0: zeek.scan, ids.many; score 8")      # listed again, not counted twice
+    reports.round_end(ch)
+    [r] = ch.told("report")
+    assert r["title"] == "Triage limit reached: 188 incidents with signals only"
+    assert f"The newest {reports.FOLD_MAX} of 188:" in r["body"] and "i-187 " in r["body"] and "i-0 " in r["body"]
+    assert "i-100 " not in r["body"] and len(r["body"]) < 8000
+    reports.fold("i-200", "i-200 192.0.2.200: zeek.scan; score 5")
+    clock[0] += reports.FOLD_EVERY_S
+    reports.round_end(ch)
+    assert ch.told("report")[1]["title"] == "Triage limit reached: 1 incident with signals only"
+
+
 def test_a_channel_down_keeps_the_report_without_holding_the_others(clock):
     ch = Chan({"report": ChannelDown("no route")})
     assert reports.send(ch, {"kind": "checkup", "severity": "info", "title": "t", "body": "b"}) is False
