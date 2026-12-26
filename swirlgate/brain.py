@@ -60,6 +60,7 @@ ENDED_KEY = "brain_ended"        # settings: the name of a brain on another mach
 ENDED_TOLD_KEY = "brain_ended_told"
 SILENT_AFTER = 90                # seconds without a heartbeat
 REFUSED_EVERY = 60               # one brain.refused audit row a minute for each reason and caller (audit_refused)
+THROTTLE_KEYS = 1024             # how many keys a Throttle remembers (Throttle.allow)
 REFUSED_CALLERS = 4              # and for so many callers a minute under one reason
 START_MINUTES = 15               # the default of [brain] start_minutes: how long the model may take to answer
 MODEL_SEEN_KEY = "brain_model_seen"      # settings: what the heartbeats of this online period said of the model
@@ -78,7 +79,8 @@ class BrainError(ValueError):
 
 class Throttle:
     """Per-key 'at most N in a window', in memory (one console process; a restart forgets, which only
-    ever lets a few more through)."""
+    ever lets a few more through). A key may hold a caller's address, so only the THROTTLE_KEYS last asked for are kept:
+    the one longest unused is forgotten first."""
 
     def __init__(self) -> None:
         self._at: dict[str, list[float]] = {}
@@ -89,11 +91,13 @@ class Throttle:
         with self._lock:
             # A hit dated after now (the clock was set back since) counts from now: a brake holds for its window, not
             # until the date comes.
-            hits = [min(t, now) for t in self._at.get(key, []) if now - t < window]
+            hits = [min(t, now) for t in self._at.pop(key, []) if now - t < window]
             ok = len(hits) < limit
             if ok:
                 hits.append(now)
-            self._at[key] = hits
+            self._at[key] = hits                   # taken out above: the dict stays in the order of last use
+            if len(self._at) > THROTTLE_KEYS:
+                del self._at[next(iter(self._at))]
             return ok
 
     def allow_member(self, group: str, member: str, limit: int, now: float, window: float = 60.0) -> bool:

@@ -169,7 +169,7 @@ no `dns.burst`, by these rules.
 
 **Unknown names and refused tries.** Someone who mistypes their own password three times is not an incident: those
 failures count towards the ten only, and so do five or ten of them in a minute: the console refuses the sixth try
-within a minute, writes a `login.limited` row for each refused try (at most five a minute from an address), and a
+within a minute, writes a `login.limited` row for each refused try (at most five a minute from an address, 60 from all together), and a
 refused try is **never counted as a failed login**. What fires the signal at fewer is a name that is **no account on
 the box**: the firewall marks a failed login, and a refused try, for such a name `unknown_user` (it never hands over
 the name itself: the `events` answer shows the actor *(not signed in)* and the address alone), and `login_probes` (8) of those marked rows within the

@@ -6,6 +6,7 @@ import pytest
 
 from swirlgate import audit, db, mcp, users
 from swirlgate.mcp_tokens import Client
+from swirlgate.web import app as web_app
 from swirlgate.web.app import FAIL_LIMIT
 from tests.conftest import EXAMPLE
 from tests.web_util import env  # noqa: F401
@@ -45,6 +46,44 @@ def test_a_flood_past_the_limit_writes_no_more_rows_than_the_limit_allows(env):
     for _ in range(FAIL_LIMIT + 40):
         attempt(client)
     assert len(rows(running, "login.limited")) == FAIL_LIMIT
+
+
+def attempt_from(client, address):
+    """One wrong try whose connection comes from `address`."""
+    app = client.app
+
+    async def moved(scope, receive, send):
+        await app({**scope, "client": (address, 50000)}, receive, send)
+    other = type(client)(moved, base_url=str(client.base_url))
+    return attempt(other).status_code
+
+
+def test_an_ipv6_host_that_changes_its_address_writes_the_rows_of_one_address(env):
+    client, csrf, stage, priv, running = env
+    codes = [attempt_from(client, f"2001:db8::{i:x}") for i in range(1, FAIL_LIMIT + 13)]
+    assert codes == [401] * FAIL_LIMIT + [429] * 12
+    assert len(rows(running, "login.limited")) == FAIL_LIMIT
+
+
+def test_many_addresses_together_write_a_bounded_number_of_refused_rows(env, monkeypatch):
+    client, csrf, stage, priv, running = env
+    monkeypatch.setattr(web_app, "LIMITED_ROWS", 7)
+    for i in range(1, 5):
+        assert [attempt_from(client, f"192.0.2.{i}") for _ in range(FAIL_LIMIT + 3)] == [401] * FAIL_LIMIT + [429] * 3
+    assert len(rows(running, "login.limited")) == 7                      # of 12 refused tries
+    assert len(rows(running, "login.fail")) == 4 * FAIL_LIMIT            # a wrong password always has its row
+
+
+def test_the_tries_in_memory_are_bounded_and_one_address_is_limited_as_ever(env, monkeypatch):
+    client, csrf, stage, priv, running = env
+    monkeypatch.setattr(web_app, "FAIL_SOURCES", 3)
+    for i in range(1, 9):
+        assert attempt_from(client, f"198.51.100.{i}") == 401
+        if i <= FAIL_LIMIT:                                              # in use between the others: never forgotten
+            assert attempt_from(client, "192.0.2.50") == 401
+        else:
+            assert attempt_from(client, "192.0.2.50") == 429
+        assert len(client.app.state.signin_failures) <= 3
 
 
 def test_the_name_of_a_refused_try_is_cut_to_a_user_names_characters(env):
