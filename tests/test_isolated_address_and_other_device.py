@@ -20,6 +20,7 @@ from test_decision_table import D, MAC, SRC  # noqa: E402
 from test_decision_and_clock_cases import rnd, severe  # noqa: E402
 
 from swirlagent.channel import ToolRefused  # noqa: E402
+from swirlagent import incidents  # noqa: E402
 from swirlgate import actions, db, mcp  # noqa: E402
 from tests.test_brain_act import conn, run_tool, sent  # noqa: E402,F401  (fixtures)
 from tests.test_not_isolated_offered_again import RealFw, state  # noqa: E402,F401  (fixture)
@@ -428,10 +429,8 @@ def test_a_held_refusal_is_not_told(conn, sent, tmp_path, monkeypatch, mode, mod
 def test_the_untell_helper_restores_only_on_a_held_refusal(monkeypatch):
     from swirlagent import defense, notices
 
-    class Inc:
-        id, urgent_told, rule_pending = "20251204-001", True, {"told": ["no_mac"]}
-    inc = Inc()
-    inc.host, inc.not_done, inc.verdict_pending = SRC, [], None
+    [inc] = incidents.Book().add([severe(SRC, D - 5, targets=(TARGET,), count=8)], D)
+    inc.urgent_told, inc.rule_pending = True, {"told": ["no_mac"]}
     monkeypatch.setattr(notices, "LAST_REFUSAL", ["notify budget: at most 10 an hour"])
     defense.untell_if_held(inc, False)
     assert inc.urgent_told is True                            # another refusal: the latch stands
