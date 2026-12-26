@@ -110,6 +110,10 @@ bring the signing machine's copy of the repository up to that commit before the 
 7. R2 → Manage API tokens → Create: **Object Read & Write**, this bucket only. On the signing machine:
    `rclone config create swirlgate-apt s3 provider Cloudflare access_key_id <id> secret_access_key <secret>
    endpoint https://<account id>.r2.cloudflarestorage.com` (stays in `~/.config/rclone/rclone.conf`).
+   `upload` passes `--s3-no-head`: Debian 13's rclone (1.60.1) asks R2 after every PUT for the version it was told, R2 has no
+   versions and answers 501, and each stage's first attempt then ends in `Failed to copy: NotImplemented` with the file
+   already there. rclone 1.61 stopped asking (https://rclone.org/changelog/#v1-61-0-2022-12-20). Each file still goes out with its
+   MD5, which R2 checks. A copy by hand with this rclone needs the same flag.
 
 **O3. A release candidate into `testing`** (~30 min; again for every candidate):
 ```

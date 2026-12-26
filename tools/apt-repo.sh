@@ -622,20 +622,23 @@ cmd_upload() {
     (cd "$TREE" && find dists -path '*/binary-*/Packages*' -type f ! -path '*/by-hash/*' | sort) > "$TMP/4"
     (cd "$TREE" && find dists -maxdepth 2 -type f \( -name Release -o -name Release.gpg \) | sort) > "$TMP/5"
     (cd "$TREE" && find dists -maxdepth 2 -type f -name InRelease | sort) > "$TMP/6"
-    local i flags
+    # Without a HEAD after each upload: rclone before 1.61 asks for the version the store said it wrote, and a store without
+    # versions (Cloudflare R2) answers that with 501 NotImplemented, so every stage failed once and went through at the
+    # retry. The store checks each file against the MD5 sent with it.
+    local i flags after=(--s3-no-head)
     for i in 1 2 3 4 5 6; do
         if [ $i = 4 ]; then                         # one publisher at a time: look again before any index
             state_remote > "$TMP/remote.now"
             cmp -s "$TMP/remote.now" "$TMP/remote.state" ||
                 die "the remote's indexes changed during this upload (another publisher?): nothing of this tree's indexes was written; pull first"
         fi
-        flags=(--checksum --files-from-raw "$TMP/$i")
+        flags=("${after[@]}" --checksum --files-from-raw "$TMP/$i")
         case $i in 1|3) flags+=(--immutable) ;; esac
         rclone copy "${flags[@]}" "$TREE" "$REMOTE" ||
             die "upload step $i of 6 failed; the remote's InRelease is still the old one and everything it names is there (plain-name indexes may already be new): run upload again"
         if [ $i = 2 ]; then                         # the landing page, with the content type a browser needs
             echo index.html > "$TMP/page"
-            rclone copy --checksum --header-upload "Content-Type: text/html; charset=utf-8" --files-from-raw "$TMP/page" "$TREE" "$REMOTE" ||
+            rclone copy "${after[@]}" --checksum --header-upload "Content-Type: text/html; charset=utf-8" --files-from-raw "$TMP/page" "$TREE" "$REMOTE" ||
                 die "the landing page was not uploaded; the indexes are untouched: run upload again"
         fi
     done
