@@ -2253,7 +2253,11 @@ zeek_test() {
     # Zeek logs an unanswered attempt once it expires: give it up to 90 s
     sweep_logged() { [ "$(grep -c "\"id.orig_h\":\"$SCANNER\".*\"id.resp_h\":\"192.168.40.1[0-3][0-9]\"" \
                          /opt/zeek/logs/current/conn.log)" -ge 30 ]; }
+    # The logger writes in batches, and the two halves of the scan can come in different ones.
+    ports_logged() { [ "$(grep "\"id.orig_h\":\"$SCANNER\".*\"id.resp_h\":\"192.168.40.1\"," /opt/zeek/logs/current/conn.log \
+                         | grep -oE '"id.resp_p":10[0-5][0-9],' | sort -u | wc -l)" -ge 50 ]; }
     ok "conn.log has the sweep" "wait_for 90 sweep_logged"
+    ok "and the port scan" "wait_for 90 ports_logged"
     /usr/sbin/swirlgate-priv addon-summary
     ok "zeek-scans.json is root:swirlgate 0640" "[ \"\$(stat -c '%U:%G %a' /var/lib/swirlgate/zeek-scans.json)\" = 'root:swirlgate 640' ]"
     no "the world-readable summary holds no address" "grep -q '192\\.168\\.' /var/lib/swirlgate/addon-summary.json"
