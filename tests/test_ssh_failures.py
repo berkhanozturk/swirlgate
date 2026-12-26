@@ -124,20 +124,38 @@ def test_a_user_name_cannot_put_another_address_in_front():
     assert ssh_failures.parse(lines, INSIDE)["sources"] == [{"address": DEV, "attempts": 1}]
 
 
-def test_two_reads_at_once_count_once(tmp_path):
+def test_two_reads_at_once_count_once(tmp_path, monkeypatch):
+    """The first read is held inside the helper until the second one is at the lock, so the two always overlap."""
     import threading
-    conn = db.connect(tmp_path)
+    lock, second_came, both_inside = threading.Lock(), threading.Event(), threading.Event()
+    at_lock, asked, overlapped = [], [], []
 
-    class Slow(Priv):
-        def __call__(self, verb, *args, input=None):
-            self.calls.append((verb, *args))
-            cursor = input.strip()                      # the cursor is the helper's input
-            return (0, {"sources": [{"address": DEV, "attempts": 5}], "cursor": "s=2"}) if not cursor \
-                else (0, {"sources": [], "cursor": "s=2"})
-    priv = Slow(None)
-    ctx = brain_ctx(conn, priv)
-    ts = [threading.Thread(target=mcp.import_ssh_failures, args=(ctx,)) for _ in range(2)]
+    class Lock:
+        def __enter__(self):
+            at_lock.append(1)
+            if len(at_lock) == 2:
+                second_came.set()
+            lock.acquire()
+
+        def __exit__(self, *exc):
+            lock.release()
+
+    def priv(verb, *args, input=None):
+        cursor = input.strip()                          # the cursor is the helper's input
+        asked.append(cursor)
+        if len(asked) == 2:                             # also the way in for a read that passed no lock
+            second_came.set()
+            both_inside.set()
+        else:
+            overlapped.append(second_came.wait(10))
+            both_inside.wait(0.3)                       # time for a second read that nothing holds back to ask too
+        return 0, {"sources": [] if cursor else [{"address": DEV, "attempts": 5}], "cursor": "s=2"}
+    monkeypatch.setattr(mcp, "_SSH_LOCK", Lock())
+    conns = [db.connect(tmp_path) for _ in range(2)]    # one each, as two requests have
+    ts = [threading.Thread(target=mcp.import_ssh_failures, args=(brain_ctx(c, priv),)) for c in conns]
     [t.start() for t in ts]
     [t.join() for t in ts]
-    assert conn.execute("SELECT COUNT(*) FROM audit WHERE action = 'login.fail'").fetchone()[0] == 1
-    conn.close()
+    assert overlapped == [True]
+    assert conns[0].execute("SELECT COUNT(*) FROM audit WHERE action = 'login.fail'").fetchone()[0] == 1
+    assert asked == ["", "s=2"]                         # the second one read on from where the first ended
+    [c.close() for c in conns]
