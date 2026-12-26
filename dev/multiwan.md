@@ -401,6 +401,10 @@ today (networkd does not install a WireGuard peer's routes without `RouteTable=`
   `ExecStopPost` deletes the nft table, the rule band and the main routes of `proto 250`, so removing `[multiwan]` leaves
   nothing behind. The firewall's table replacement does not touch `swirlgate_multiwan` (different table), but the
   base chains of both tables run side by side, so a new connection is always marked.
+* **First apply before the first reboot:** `swirlgate-render.service` has not run in this boot, and it renders the confirmed
+  config from `/etc`. A unit an apply starts must therefore only be ordered `After=` it: a `Wants=` ran it in the middle of the
+  apply, which swept every file of the change on trial from `/run` (the settings file, so the unit's condition failed, but
+  also the ruleset and the networkd files). `tests/test_multiwan_render.py` checks every unit an apply can start.
 * **ppp reconnect:** the device vanishes and returns; the monitor wake rebuilds table `100+i` and the `from
   <address>` rule; the probe state goes `down` (no address) and back `up` after `up_after` good rounds.
 

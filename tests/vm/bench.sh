@@ -1588,7 +1588,13 @@ cfg.zone("iot").force_dns = True
 cfg.multiwan.probe_targets = ["198.51.100.1", "10.9.0.2"]       # both answer in the upstream netns, on either line
 Path("$BENCH/share.toml").write_text(config.dumps(cfg))
 PY
-    $CTL apply --window 300 $BENCH/share.toml >/dev/null && $CTL confirm >/dev/null
+    systemctl stop swirlgate-render.service         # as on a box installed and not rebooted since: it has not run in this boot
+    $CTL apply --window 300 $BENCH/share.toml >/dev/null
+    eq "the first apply of a boot starts the service" "systemctl is-active swirlgate-multiwan.service" "active"
+    eq "and does not run the boot's render" "systemctl is-active swirlgate-render.service" "inactive"
+    ok "what it rendered is there while it is on trial" \
+       "test -f /run/swirlgate/multiwan-settings.json && test -f /run/swirlgate/nftables.nft && test -f /run/systemd/network/40-swirlgate-wan2.network"
+    $CTL confirm >/dev/null
     # The VM's own default route would win over the uplinks' for a connection that has none yet
     while ip route show default | grep -q 'dev eth0'; do ip route del default dev eth0; done
     ok "both uplinks take new connections" "wait_for 90 'nft list chain ip swirlgate_multiwan prerouting | grep -q \"numgen inc mod 2\"'"
@@ -1813,7 +1819,6 @@ pppoe_upgrade_test() {
     tar -C / -xf $BENCH.keep/state.tar; rm -rf $BENCH.keep
     $install "$SWIRLGATE_BENCH_NEW_DEB" >/dev/null 2>&1; systemctl daemon-reload
     eq "installed again, it is masked again" "systemctl is-enabled debug-shell.service" "masked"
-    systemctl start swirlgate-render.service       # as after a boot: started by the next suite's apply it would undo that
     sed -i '/# swirlgate-bench$/d' /etc/ppp/chap-secrets; rm -f /etc/swirlgate/pppoe.secret
     teardown >/dev/null
     echo "passed $PASS, failed $FAILS"; [ $FAILS -eq 0 ]
