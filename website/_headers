@@ -17,6 +17,10 @@
 /llms.txt
   Content-Type: text/plain; charset=utf-8
 
+# RFC 9116 asks for this type and character set.
+/.well-known/security.txt
+  Content-Type: text/plain; charset=utf-8
+
 /console/
   Content-Security-Policy: default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 
