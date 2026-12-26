@@ -34,6 +34,20 @@ def test_inline_scripts_and_the_bundle_stylesheet_are_hashed(tmp_path):
     assert (s / "csp-style-hashes.txt").read_text() == sha(".m{color:red}") + "\n"
 
 
+@pytest.mark.parametrize("html, scripts", [
+    ("<SCRIPT>var a=1</SCRIPT>", ["var a=1"]),
+    ("<script>var a=1</script >", ["var a=1"]),
+    ("<script>var a=1</script\n>", ["var a=1"]),
+    ('<script id="x" type="Text/JavaScript">a</script><script type=module>b</script>', ["a", "b"]),
+    ("<script>if (a<b && c) x='&amp;<p>'</script>", ["if (a<b && c) x='&amp;<p>'"]),      # as written, nothing decoded
+    ("<script></script>", [""]),
+    ('<script src="x.js"></script><script type="application/json">{}</script><script type="text/template"><p></script>', []),
+    ("<!-- <script>a</script> --><p>b</p>", []),
+])
+def test_an_inline_script_is_found_however_its_tags_are_written(html, scripts):
+    assert docs_csp.inline_scripts(html) == scripts
+
+
 def test_a_bundle_without_an_inline_style_needs_no_hash(tmp_path):
     assert docs_csp.style_hashes(site(tmp_path, "var x=1")) == []
 
