@@ -48,8 +48,9 @@ order; `tests/agent/test_core_check_order.py` pins every adjacent pair with an i
 - `test_core_device.py`, `test_core_hold.py`, `test_core_evidence.py`: the moved names are the same objects, the
   dicts are the ones the readers write, and each module can be imported first.
 
-Some pinned answers look wrong and are kept as they are; each says so in a comment starting "pinned as is; looks wrong
-because". Changing one is a decision about behaviour, not part of keeping the modules apart.
+These tests are a reference, not a statement of what is right: a pinned answer that looks wrong is kept as it is, and no
+comment marks it. Where the two branches of `decide` answer differently, the `PAIRED` table in `test_core_check_order.py`
+shows both answers side by side. Changing one is a decision about behaviour, not part of keeping the modules apart.
 
 ## Reads that stay separate
 

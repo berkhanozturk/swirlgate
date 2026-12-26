@@ -90,7 +90,8 @@ class BodyGuard:
         if length is not None:
             if not length.isdigit():
                 return await refuse(400, "bad Content-Length")
-            if int(length) > self.max_body:
+            digits = length.lstrip(b"0")            # int() refuses a few thousand digits with an error of its own
+            if len(digits) > len(str(self.max_body)) or int(digits or b"0") > self.max_body:
                 return await refuse(413, "request too large")
 
         # Read the body here (bounded), then replay it: chunked requests have no Content-Length.

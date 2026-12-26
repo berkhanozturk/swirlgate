@@ -121,7 +121,7 @@ narrow the level or the source. **Download** serves the same selection as a plai
   peer's data), so they are shown as plain text, control characters are removed and each message
   is cut at 2000 characters. A line that could carry a secret is blanked first: pppd's
   PAP/CHAP exchange, private keys, `password=`, `secret=`, `token=`, `psk=` pairs, credentials in
-  URLs, bot tokens and bearer headers. swirlgate itself does not log such values — pppd runs
+  URLs, bot tokens and bearer headers. Swirlgate itself does not log such values — pppd runs
   with `hide-password` — this is the second lock.
 
 The console does not read the journal itself and its user is not in `systemd-journal`: the page

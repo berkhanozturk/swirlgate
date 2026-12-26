@@ -400,6 +400,7 @@ def test_upload_puts_the_indexes_last_and_refuses_a_diverged_remote(tmp_path, ke
     assert snapshot(rclone["remote"]).items() >= snapshot(r.tree).items()     # nothing deleted, all there
     calls = (Path(str(rclone["snaps"]) + ".calls")).read_text().splitlines()[first_calls:]
     assert all("--checksum" in c for c in calls)
+    assert all("--s3-no-head" in c for c in calls)      # a store without versions refuses the question rclone asks after a PUT
     assert "--immutable" in calls[0] and "--immutable" in calls[3] and "Content-Type: text/html" in calls[2]
     # a second machine pulls, publishes; the first one's own change is then refused, not overwritten
     r2 = Repo(tmp_path, keys, name="second", remote=str(rclone["remote"]), path_prefix=rclone["bin"])

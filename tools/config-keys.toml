@@ -146,7 +146,7 @@ note = "Why it is there."
 _ = """A list of addresses fetched from a URL and enforced without an apply. `ip` feeds are dropped in both
 directions; `mac` feeds join the quarantine."""
 name = "The feed's name (lower case letters, digits, `-`)."
-url = "Where the list comes from: `https://…`, or `builtin:ai-services` for the list of AI chat services that ships with the package. Never the box itself (the loopback, `0.0.0.0`, `localhost`): a new config with such a URL is refused."
+url = "Where the list comes from: `https://…`, or `builtin:ai-services` for the list of AI chat services that ships with the package. Never the box itself (the loopback, `0.0.0.0`, `localhost`) and never a port outside 1-65535: a new config with such a URL is refused. An address is written in its plain form: one the resolver would read as another (`192.0.2.010` is 192.0.2.8, and so with `0x` parts, fewer than four numbers or one bare number) is refused too."
 kind = "`ip` (IPv4/IPv6 addresses and prefixes) or `mac`."
 every = "How often it is fetched, from `1m` to `7d`."
 enabled = "`false` keeps the feed in the config but stops using it."
@@ -158,7 +158,7 @@ System → Notifications page."""
 name = "The channel's name (lower case letters, digits, `-`; not starting with `-`)."
 kind = "`telegram` or `webhook`."
 chat = "Telegram only: the chat id, digits with an optional leading `-`, as a string."
-url = "Webhook only: where the JSON is posted (`https://`, or `http://` to a private address). Never the box itself (the loopback, `0.0.0.0`, `localhost`): a new config with such a URL is refused."
+url = "Webhook only: where the JSON is posted (`https://`, or `http://` to a private address). Never the box itself (the loopback, `0.0.0.0`, `localhost`) and never a port outside 1-65535: a new config with such a URL is refused. An address is written in its plain form: one the resolver would read as another (`192.0.2.010` is 192.0.2.8, and so with `0x` parts, fewer than four numbers or one bare number) is refused too."
 min_severity = "The lowest severity it gets: `info`, `warn` (default) or `urgent`. The end of a UPS problem it was sent arrives whatever this says."
 events = "Which messages it gets: `system`, `actions`, `brain` (default: all three)."
 enabled = "`false` keeps the channel but sends nothing through it."
@@ -189,11 +189,11 @@ here stops devices from finding an encrypted resolver behind the box's back."""
 ["dns.feed"]
 _ = "A block list the resolver uses: hosts, domain or `||adblock^` format. The last good copy is kept when a fetch fails."
 name = "The feed's name (lower case letters, digits, `-`)."
-url = "Where the list comes from (`https://`). Never the box itself (the loopback, `0.0.0.0`, `localhost`): a new config with such a URL is refused."
+url = "Where the list comes from (`https://`). Never the box itself (the loopback, `0.0.0.0`, `localhost`) and never a port outside 1-65535: a new config with such a URL is refused. An address is written in its plain form: one the resolver would read as another (`192.0.2.010` is 192.0.2.8, and so with `0x` parts, fewer than four numbers or one bare number) is refused too."
 enabled = "`false` keeps the feed but stops using it."
 
 ["dns.doh"]
-_ = "A DNS-over-HTTPS server the box sends its own queries to (dnscrypt-proxy) instead of plain upstream DNS."
+_ = "A DNS-over-HTTPS server the box sends its own queries to (dnscrypt-proxy) instead of plain upstream DNS. The proxy listens on the box itself, port 5053 of `127.0.0.1`; a WireGuard or OpenVPN server on that port is refused next to it."
 name = "The server's name."
 url = "`https://<host>[:port]/<path>`; the certificate is checked against the host."
 ip = "The server's IPv4 address, so reaching it needs no DNS first."
@@ -218,7 +218,7 @@ the same when the provider's prefix changes or there is none."""
 
 [ntp]
 _ = "Time. Without the section the box uses Debian's default pool and serves nobody."
-servers = "Upstream time servers (addresses or names), preferred over the pool."
+servers = "Upstream time servers (addresses or names), preferred over the pool. An address with a leading zero in a part (`192.0.2.010`) is refused: it would be read as octal."
 serve = "The networks whose devices may ask the box for the time."
 
 [sqm]
@@ -243,7 +243,7 @@ _ = """A WireGuard interface. Its private key is made on the first apply and liv
 name = "The interface, `wg0` to `wg9999`."
 address = "The box's address and prefix on the tunnel, such as `10.8.0.1/24`."
 zone = "The firewall zone the interface is in."
-listen_port = "The UDP port it listens on; unset means it only dials out."
+listen_port = "The UDP port it listens on; unset means it only dials out. 5053 is refused next to `[[dns.doh]]`, whose proxy listens there."
 address6 = "An optional IPv6 address on the tunnel."
 
 [wireguard_peer]
@@ -252,7 +252,7 @@ interface = "The `[[wireguard]]` interface the peer belongs to."
 name = "A label for the peer."
 public_key = "The peer's public key."
 allowed_ips = "The addresses the peer may use inside the tunnel (and that are routed to it)."
-endpoint = "`host:port` the box dials; unset waits for the peer to connect."
+endpoint = "`host:port` the box dials; unset waits for the peer to connect. An address with a leading zero in a part (`192.0.2.010`) is refused: it would be read as octal."
 keepalive = "Seconds between keepalives, for a peer behind NAT."
 preshared_key = "`true` adds a preshared key (made on apply; `sudo swirlgate wg-psk` prints it for the peer)."
 
@@ -261,7 +261,7 @@ _ = """A route-based IPsec site-to-site tunnel (strongSwan) on the interface `xf
 any network. The key is not in the config: `sudo swirlgate ipsec-psk NAME` stores it."""
 name = "The tunnel's name (lower case letters, digits, `-`, at most 10)."
 zone = "The firewall zone the tunnel is in."
-remote = "The peer: an address or a DNS name."
+remote = "The peer: an address or a DNS name. An address in a form the resolver reads as another one (`0xc0.0.2.10`) is refused."
 local_subnets = "This side's networks the tunnel carries."
 remote_subnets = "The other side's networks."
 initiate = "`true`: this box dials. `false`: it waits for the peer."
@@ -298,7 +298,7 @@ network = "The uplink mappings are made on. Optional with one uplink; required w
 
 [netflow]
 _ = "Export NetFlow v9 or IPFIX records of the traffic to a flow collector."
-collector = "`host:port` of the collector."
+collector = "`host:port` of the collector, the host an IPv4 address or a DNS name. An address in a form the resolver reads as another one (`0xc0.0.2.10`) is refused."
 networks = "The static networks to watch; at least one."
 version = "`9` (NetFlow v9) or `10` (IPFIX)."
 max_flows = "Flows tracked at once, per network."
@@ -306,7 +306,7 @@ maxlife = "Seconds: a long flow is exported at least this often."
 
 [journal_export]
 _ = "Push every log line to a log collector (systemd-journal-upload)."
-url = "`http(s)://<IPv4>:<port>`, no path, no credentials."
+url = "`http(s)://<IPv4>:<port>`, no path, no credentials. An address is written in its plain form: one the resolver would read as another (`192.0.2.010` is 192.0.2.8, and so with `0x` parts, fewer than four numbers or one bare number) is refused too."
 
 [backup]
 _ = """A nightly backup of the box's state (the config, its history, the secrets, the console accounts)
@@ -317,7 +317,7 @@ keep = "How many archives to keep."
 time = "When the backup runs, `HH:MM` on the box's own clock (`[system] timezone`). It starts within 20 minutes after it."
 target = "What swirlgate mounts itself: `usb` (a disk, needs `usb_uuid`) or `nfs` (a share, needs `nfs_server`, `nfs_export` and the NFS client add-on)."
 usb_uuid = "The UUID of the disk's filesystem (ext4, exfat or vfat), as `lsblk -f` prints it."
-nfs_server = "The NFS server's name or address. It has to speak NFS version 4.1."
+nfs_server = "The NFS server's name or address. It has to speak NFS version 4.1. An address with a leading zero in a part (`192.0.2.010`) is refused: it would be read as octal."
 nfs_export = "The path the server exports, such as `/export/backup`."
 folder = "The directory on the disk or share for this box's archives; it is made when it is missing. Left out: the host name."
 
@@ -436,12 +436,12 @@ dns_queries_per_round = "Names one client asked within one poll round, which mus
 _ = "The OpenVPN server for remote devices (add-on). Its tunnel interface is always `ovpn0`."
 zone = { text = "An existing zone the tunnel is in.", type = "string", default = "required" }
 network = { text = "The client pool, `/16` to `/29`; the box takes `.1`.", type = "string", default = "required" }
-port = { text = "The port it listens on.", type = "integer", default = "`1194`" }
+port = { text = "The port it listens on. 5053 is refused next to `[[dns.doh]]`, whose proxy listens there.", type = "integer", default = "`1194`" }
 proto = { text = "`udp`, or `tcp` for networks that only let 443 through.", type = "string", default = "`\"udp\"`" }
 dns = { text = "Clients use the box for DNS.", type = "boolean", default = "`true`" }
 routes = { text = "Networks the clients get a route to; `[]` is the box only.", type = "list of strings", default = "`[]`" }
 full_tunnel = { text = "All client traffic goes through the box.", type = "boolean", default = "`false`" }
-host = { text = "What the client profiles dial: a name or an address. Unset is the uplink's address.", type = "string" }
+host = { text = "What the client profiles dial: a name or an address. Unset is the uplink's address. An address with a leading zero in a part (`192.0.2.010`) is refused: it would be read as octal.", type = "string" }
 clients = { text = "The client names; each gets a certificate. A name taken out is shut out at once and revoked when the change is confirmed.", type = "list of strings", default = "`[]`" }
 
 [ups]
@@ -449,7 +449,7 @@ _ = "Watch a UPS and shut the box down in time (add-on, NUT). Either `driver` (a
 enabled = { text = "Watch the UPS.", type = "boolean", default = "`false`" }
 driver = { text = "A UPS on this box's USB port: NUT's driver for it. `usbhid-ups` fits most; also `nutdrv_qx`, `blazer_usb`, `bcmxcp_usb`, `riello_usb`, `richcomm_usb`, `tripplite_usb`, `nutdrv_atcl_usb`, and `dummy-ups`, a simulated UPS for a rehearsal.", type = "string", default = "`\"usbhid-ups\"` when only `port` is given" }
 port = { text = "`auto` for a USB driver; with `dummy-ups` the full path of the `.dev` or `.seq` file it reads.", type = "string", default = "`\"auto\"`" }
-server = { text = "The address or name of the machine whose NUT server has the UPS (port 3493).", type = "string" }
+server = { text = "The address or name of the machine whose NUT server has the UPS (port 3493). An address with a leading zero in a part (`192.0.2.010`) is refused: it would be read as octal.", type = "string" }
 name = { text = "What that server calls the UPS.", type = "string", default = "`\"ups\"`" }
 user = { text = "The box's account at that server, with the role `secondary`; needed with `server`. Its password is stored with `swirlgate-priv ups-secret`, never here.", type = "string" }
 shutdown_after = { text = "Shut down after this many minutes on battery (1-1440). Unset: only when the UPS says that its battery is low.", type = "integer" }

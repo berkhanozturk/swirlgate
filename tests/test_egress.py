@@ -159,7 +159,7 @@ def test_the_units_and_udev_attach_the_chains():
                      "ExecStart=-/usr/bin/python3 -m swirlgate.canary load",
                      "ExecStart=-/usr/bin/python3 -m swirlgate.brain_egress load"]
     rule = (root / "packaging/udev/90-swirlgate-egress.rules").read_text()
-    assert 'ACTION=="add|move", SUBSYSTEM=="net", RUN+="/usr/bin/python3 -m swirlgate.egress attach"' in rule
+    assert 'ACTION=="add|move", SUBSYSTEM=="net", KERNEL!="lo", RUN+="/usr/bin/python3 -m swirlgate.egress attach"' in rule
     assert "90-swirlgate-egress.rules" in (root / "packaging/build-deb.sh").read_text()
 
 
@@ -282,6 +282,56 @@ def test_a_refusal_with_no_netdev_table_in_the_kernel_is_nothing(tmp_path):
     """udev at boot before the firewall unit: the rendered file is there, the kernel table is not."""
     kw = box(tmp_path)
     assert egress.attach(run=Nft(fail="egress_", table=False), **kw) == ([], [], [])
+
+
+class LateTable(Nft):
+    """The firewall unit's `nft -f` lands between a refused block and the look for the table: the block is refused for
+    want of the table, and the table is there when `nft list table` asks."""
+
+    def __init__(self, **k):
+        super().__init__(table=False, **k)
+
+    def __call__(self, argv, input=None):
+        if argv[1:3] == ["list", "table"]:
+            self.table = True
+        elif "-j" not in argv and not self.table:
+            self.scripts.append(input)
+            return subprocess.CompletedProcess(argv, 1, "", "Error: No such file or directory")
+        return super().__call__(argv, input)
+
+
+def test_a_table_that_comes_right_after_the_refusal_gets_the_chain_and_is_no_error(tmp_path):
+    kw = box(tmp_path)
+    run = LateTable()
+    assert egress.attach(run=run, **kw) == (["a1", "a2"], [], [])
+    assert ["egress_a1" in x for x in run.scripts] == [True, True, False]         # refused, loaded, then the other device
+    assert json.loads(kw["bound"].read_text()) == {"a1": 2, "a2": 3}
+
+
+def test_a_block_that_is_refused_with_the_table_there_is_tried_twice_and_reported(tmp_path):
+    kw = box(tmp_path)
+    run = Nft(fail="egress_a1")
+    _, _, refused = egress.attach(run=run, **kw)
+    assert [d for d, _ in refused] == ["a1"] and sum("egress_a1" in x for x in run.scripts) == 2
+    kw["bound"].unlink()
+    _, _, refused = egress.attach(run=LateTable(fail="egress_a1"), **kw)
+    assert [d for d, _ in refused] == ["a1"]                                     # the table's coming hides no real refusal
+
+
+def test_a_chain_that_went_with_the_replaced_table_is_added_without_the_delete(tmp_path):
+    """The table is replaced between the look and the load: the delete of the chain it no longer has is refused."""
+    kw = box(tmp_path, devices=("a1",))
+
+    class Replaced(Nft):
+        def __call__(self, argv, input=None):
+            if input and "delete chain" in input:
+                self.chains = {}
+                self.scripts.append(input)
+                return subprocess.CompletedProcess(argv, 1, "", "Error: No such file or directory")
+            return super().__call__(argv, input)
+    run = Replaced(chains={"a1": None})
+    assert egress.attach(run=run, **kw) == (["a1"], ["a2"], [])
+    assert len(run.scripts) == 2 and "delete chain" not in run.scripts[1]
 
 
 def test_attach_never_touches_a_device_that_was_not_asked_for(tmp_path):

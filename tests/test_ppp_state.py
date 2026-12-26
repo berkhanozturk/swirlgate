@@ -4,6 +4,7 @@ import json
 import os
 import re
 import signal
+import struct
 import subprocess
 import sys
 import time
@@ -333,6 +334,30 @@ def test_a_note_named_after_no_rendered_session_counts_for_nothing(box, name, ca
     assert "198.51.100.66" not in said and said.count("ignored") == (0 if name.startswith(".") else 1)
 
 
+def test_a_note_is_believed_from_root_and_from_pppds_user_alone(box, monkeypatch, capsys):
+    """Root's is that of a session an older version started."""
+    note = box.root / NOTES / "ppp-wan"
+    note.write_text("nameserver 198.51.100.1\n")
+    pppd, real = 64123, os.fstat
+
+    def owned_by(uid):
+        def fstat(fd):
+            st = real(fd)
+            if st.st_ino != note.stat().st_ino:
+                return st
+            return os.stat_result([uid if i == 4 else v for i, v in enumerate(st)])
+        monkeypatch.setattr(ppp_state.safefs.os, "fstat", fstat)
+        return ppp_state.read(box.root)[0].keys()
+    monkeypatch.setattr(ppp_state.pwd, "getpwnam", lambda name: {ppp_state.USER: type("P", (), {"pw_uid": pppd})}[name])
+    assert owned_by(pppd) == owned_by(0) == {"ppp-wan"}
+    assert owned_by(64124) == set()
+
+    def unknown(name):
+        raise KeyError(name)
+    monkeypatch.setattr(ppp_state.pwd, "getpwnam", unknown)
+    assert owned_by(pppd) == set() and owned_by(0) == {"ppp-wan"}
+
+
 def test_only_addresses_are_taken_and_two_at_most(box, capsys):
     box.note(text="nameserver $(reboot)\nnameserver 127.0.0.1\nnameserver 0.0.0.0\nnameserver 224.0.0.1\nserver=/x/198.51.100.66\n"
                   "nameserver 198.51.100.66 # x\nnameserver fe80::1%eth0\n\x00\xff\n"
@@ -362,6 +387,18 @@ def test_an_apply_deletes_nothing_below_the_notes_and_keeps_the_record(box):
 
 
 # --- the hooks and the package -------------------------------------------------------------------------------------------
+
+def test_a_note_another_users_hook_left_half_way_does_not_stop_the_next_one(tmp_path):
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    (notes / ".ppp-wan.tmp").write_text("nameserver 198")
+    (notes / ".ppp-wan.tmp").chmod(0o444)                            # as good as another user's: it cannot be written to
+    hook = tmp_path / "hook"
+    hook.write_text((PPP / "swirlgate-uplink-dns-up").read_text().replace("d=/run/swirlgate/uplink-dns", f"d={notes}"))
+    r = subprocess.run(["sh", str(hook)], env={**os.environ, "PPP_IFACE": "ppp-wan", "DNS1": "198.51.100.1", "DNS2": ""}, timeout=30)
+    assert r.returncode == 0 and (notes / "ppp-wan").read_text() == "nameserver 198.51.100.1\n"
+    assert sorted(p.name for p in notes.iterdir()) == [".changed", "ppp-wan"]
+
 
 def test_the_hooks_call_no_systemd_and_no_interpreter_and_write_only_their_notes():
     assert sorted(p.name for p in PPP.iterdir()) == ["swirlgate-forwarding", "swirlgate-uplink-dns-down", "swirlgate-uplink-dns-up"]
@@ -442,6 +479,66 @@ def test_a_downgrade_gives_debians_hooks_back_to_a_version_that_may_count_on_the
     assert _hooks(divert) == BACK
     _configure(divert)                                               # a version that diverts them does it again
     assert _hooks(divert) == ASIDE
+
+
+def _sessions(b, **pids) -> None:
+    """systemctl with these active units (`wan`: one of several) and their main processes; the calls are still logged."""
+    lines = "".join(f"swirlgate-pppoe@{n}.service loaded active running x\\n" for n in pids)
+    cases = "".join(f"*swirlgate-pppoe@{n}.service) echo {pid} ;; " for n, pid in pids.items())
+    stub(b.bin, "systemctl", f'''echo "systemctl $*" >> {b.log}
+case "$*" in list-units*) printf '{lines}' ;; "show -p MainPID"{cases}esac
+''')
+
+
+def test_a_downgrade_gives_root_every_note_and_names_the_sessions_to_start_again(divert, capfd):
+    """An older version believes notes of root's alone: one left to pppd's user takes that uplink's DNS servers away."""
+    notes = divert.root / NOTES
+    for name in ("ppp-wan", "ppp-wan2", ".ppp-wan.tmp", ".changed"):
+        put(divert.root, f"{NOTES}/{name}", "nameserver 198.51.100.1\n")
+    stub(divert.bin, "chown", f'echo "chown $*" >> {divert.log}\n')
+    # wan3's line is down: no note, and its pppd is not root either. wan4 was started by a version whose pppd is.
+    _sessions(divert, wan=41, wan2=42, wan3=43, wan4=44)
+    stub(divert.bin, "stat", 'case "$3" in */proc/44) echo 0 ;; *) echo 117 ;; esac\n')
+
+    def prerm(version):
+        script = divert.script("prerm")
+        r = subprocess.run(["sh", str(script), "upgrade", version], capture_output=True, text=True, timeout=30,
+                           env={**os.environ, "PATH": f"{divert.bin}:/usr/bin:/bin"})
+        assert r.returncode == 0, r.stderr
+        return r.stderr
+    assert "PPPoE" not in prerm("0.0.66") and (notes / ".ppp-wan.tmp").exists()
+    said = prerm("0.0.65")
+    assert [c for c in divert.calls() if c.startswith("chown")] == [f"chown -h root:root {notes}/ppp-wan", f"chown -h root:root {notes}/ppp-wan2"]
+    assert not (notes / ".ppp-wan.tmp").exists()
+    assert said.count("swirlgate: this older version does not read") == 1
+    assert said.rstrip().endswith("sudo systemctl restart swirlgate-pppoe@wan.service swirlgate-pppoe@wan2.service swirlgate-pppoe@wan3.service")
+    _sessions(divert, wan4=44)
+    assert "PPPoE" not in prerm("0.0.65")                            # nobody has to do anything
+
+
+def test_a_purge_leaves_nothing_open_to_the_number_pppds_user_had(divert):
+    log, uid, other = divert.root / "var/log/ppp-ipupdown.log", 64123, 64125
+    put(divert.root, "var/log/ppp-ipupdown.log", "x\n")
+    log.chmod(0o640)
+    USER_OBJ, USER, GROUP_OBJ, MASK, OTHER, NONE = 1, 2, 4, 16, 32, 0xFFFFFFFF
+
+    def acl(*named):
+        entries = [(USER_OBJ, 6, NONE), *[(USER, 6, n) for n in named], (GROUP_OBJ, 4, NONE), (MASK, 6, NONE), (OTHER, 0, NONE)]
+        return struct.pack("<I", 2) + b"".join(struct.pack("<HHI", *e) for e in entries)
+    stub(divert.bin, "getent", f'[ "$2" = swirlgate-ppp ] && echo "swirlgate-ppp:x:{uid}:{uid}::/nonexistent:/usr/sbin/nologin"\n')
+    stub(divert.bin, "stat", "echo swirlgate-ppp\n")
+    for name in ("chown", "chmod"):
+        stub(divert.bin, name, f'echo "{name} $*" >> {divert.log}\n')
+    try:
+        os.setxattr(log, "system.posix_acl_access", acl(other, uid))
+    except OSError:
+        pytest.skip("no access lists on this file system")
+    calls = divert.run("postrm", "purge")
+    assert os.getxattr(log, "system.posix_acl_access") == acl(other)                  # somebody else's entry stays
+    assert calls.index("chown root:root /dev/ppp") < calls.index("chmod 600 /dev/ppp") < calls.index("deluser --system swirlgate-ppp")
+    os.setxattr(log, "system.posix_acl_access", acl(uid))
+    divert.run("postrm", "purge")
+    assert "system.posix_acl_access" not in os.listxattr(log) and log.stat().st_mode & 0o777 == 0o640
 
 
 def test_the_dropped_hooks_go_on_an_upgrade_from_a_pre_release_too():
@@ -536,6 +633,51 @@ def test_a_copy_kept_of_the_file_that_is_there_goes_with_the_package(divert):
     divert.run("postrm", "remove")
     assert (divert.root / "etc/resolv.conf").read_text() == PLAIN
     assert [p.name for p in (divert.root / "etc").glob("resolv.conf.*")] == ["resolv.conf.pppd-backup.ppp-wan2"]
+
+
+# The step dies at its n-th rename, as in a power cut: nothing tidies the temporary file away.
+POWER_CUT = """
+import os, sys
+from pathlib import Path
+from swirlgate import ppp_state
+at, seen, real = int(sys.argv[2]), [0], os.replace
+def replace(src, dst):
+    if Path(dst).name.startswith("resolv.conf"):
+        seen[0] += 1
+        if seen[0] == at:
+            os._exit(9)
+    return real(src, dst)
+os.replace = replace
+ppp_state.main(Path(sys.argv[1]), lambda argv: 3 if argv[1] == "is-active" else 0)
+"""
+
+
+@pytest.mark.parametrize("why", ["remove", "purge"])
+@pytest.mark.parametrize("at,left", [(1, ".resolv.conf.pppd-backup.ppp-wan."), (2, ".resolv.conf.")])
+def test_a_temporary_file_a_power_cut_left_goes_with_the_package(divert, at, left, why):
+    etc = divert.root / "etc"
+    put(divert.root, "etc/resolv.conf", PLAIN)
+    put(divert.root, "run/swirlgate/pppoe.options", "ifname ppp-wan\n")
+    put(divert.root, f"{NOTES}/ppp-wan", "nameserver 198.51.100.1\n")
+    cut = subprocess.run([sys.executable, "-c", POWER_CUT, str(divert.root), str(at)], cwd=REPO, timeout=30)
+    assert cut.returncode == 9
+    (temp,) = etc.glob(".resolv.conf*")
+    assert re.fullmatch(re.escape(left) + r"[a-z0-9_]{8}\.tmp", temp.name)
+    divert.run("postrm", "upgrade", "0.0.99")
+    assert temp.exists()
+    divert.run("postrm", why)
+    assert (etc / "resolv.conf").read_text() == PLAIN
+    assert [p.name for p in etc.iterdir() if "resolv.conf" in p.name] == ["resolv.conf"]
+
+
+def test_a_temporary_file_goes_when_there_is_no_resolv_conf_and_other_names_stay(divert):
+    others = [".resolv.conf.tmp", ".resolv.conf.swp", ".resolv.conf.mine.tmp", ".resolv.conf.ABCDEFGH.tmp",
+              ".hosts.abcd_123.tmp", "resolv.conf.abcd_123.tmp"]
+    for name in [".resolv.conf.abcd_123.tmp", *others]:
+        put(divert.root, f"etc/{name}", "x")
+    divert.run("postrm", "remove")
+    left = {p.name for p in (divert.root / "etc").iterdir()}
+    assert ".resolv.conf.abcd_123.tmp" not in left and left >= set(others)
 
 
 def test_a_file_the_owner_wrote_over_the_sessions_is_not_replaced(divert):

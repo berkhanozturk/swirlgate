@@ -219,17 +219,14 @@ def pending_renames(root: Path, cfg: Config) -> list[tuple[str, str]]:
 def _network_of(cfg: Config, ip: ipaddress.IPv4Address) -> str | None:
     for n in cfg.networks:
         if n.proto == "static" and n.address:
-            try:
-                if ip in n.interface.network:
-                    return n.name
-            except ValueError:
-                continue
+            if n.interface is not None and ip in n.interface.network:
+                return n.name
     return None
 
 
 def leases(root: Path, cfg: Config) -> list[Lease]:
     try:
-        lines = (root / LEASE_FILE).read_text().splitlines()
+        lines = (root / LEASE_FILE).read_text(errors="replace").splitlines()
     except OSError:
         return []
     out = []

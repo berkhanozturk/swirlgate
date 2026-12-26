@@ -9,9 +9,14 @@ An install from swirlgate's ISO puts `/` on btrfs in a subvolume (`@rootfs`) and
 snapshots in a subvolume of their own (`@snapshots`, mounted at `/.snapshots`); `/var/log` and
 `/var/lib/swirlgate` are subvolumes too. Debian's apt hook (`/etc/apt/apt.conf.d/80snapper`) takes a
 **pre/post pair around every apt run** — the nightly unattended-upgrades and `swirlgate upgrade`
-included. The newest ten pairs are kept and snapper's own cleanup prunes the rest; the timeline
+included. The newest ten pairs are kept and snapper's own cleanup prunes the rest, at every apt run and once a day;
+a snapshot younger than half an hour is never pruned, so there can be more for a while. The timeline
 timer is off (swirlgate's install sets `TIMELINE_CREATE=no`). Nothing in swirlgate creates a snapshot:
 the pairs are already there when you need one.
+
+System → Snapshots says how many pairs the box keeps. The setting is snapper's `NUMBER_LIMIT`, which counts snapshots, two
+to a pair. A box installed with `NUMBER_LIMIT=10` keeps five pairs; for ten:
+`sudo snapper -c root set-config NUMBER_LIMIT=20`.
 
 `swirlgate snapshots` (or System → Snapshots) shows the layout, the list, and the space.
 

@@ -92,3 +92,30 @@ def test_the_verb_prints_the_status(tmp_path, capsys):
     root(tmp_path)
     assert priv.main(["services-status"], Paths(tmp_path), Run()) == 0
     assert json.loads(capsys.readouterr().out)["units"][0]["unit"] == "swirlgate-web.service"
+
+
+def session(name: str, active: str, sub: str) -> str:
+    return (f"Id=swirlgate-pppoe@{name}.service\nLoadState=loaded\nActiveState={active}\nSubState={sub}\nUnitFileState=static\n"
+            "Result=success\nNRestarts=0\nActiveEnterTimestampMonotonic=60000000\n")
+
+
+def test_each_of_several_pppoe_uplinks_has_a_row_named_after_it(tmp_path):
+    run_dir = root(tmp_path) / "run/swirlgate"
+    run_dir.mkdir(parents=True)
+    for name in ("pppoe-wan1.options", "pppoe-wan2.options", "pppoe-wan3.options", "pppoe-x y.options", "pppoe-wan1.options.tmp"):
+        (run_dir / name).write_text("")
+    run = Run("\n".join([session("wan1", "active", "running"), session("wan2", "failed", "failed"), session("wan3", "inactive", "dead")]))
+    out = services_status.status(run, tmp_path)
+    asked = [a for a in run.calls[0] if "pppoe" in a]
+    assert asked == ["swirlgate-pppoe@wan1.service", "swirlgate-pppoe@wan2.service", "swirlgate-pppoe@wan3.service"]
+    assert [(u["unit"], u["state"], u["enabled"]) for u in out["units"]] == [
+        ("swirlgate-pppoe@wan1.service", "active", True), ("swirlgate-pppoe@wan2.service", "failed", True),
+        ("swirlgate-pppoe@wan3.service", "inactive", True)]             # one that does not run is not left out
+
+
+def test_one_pppoe_uplink_is_asked_for_as_before(tmp_path):
+    (root(tmp_path) / "run/swirlgate").mkdir(parents=True)
+    (tmp_path / "run/swirlgate/pppoe.options").write_text("")
+    run = Run()
+    services_status.status(run, tmp_path)
+    assert run.calls[0][2:-2] == list(services_status.UNITS)

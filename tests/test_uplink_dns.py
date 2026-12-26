@@ -184,6 +184,24 @@ def test_doctor_ok_with_learnt_servers(tmp_path):
     assert c.level == "ok" and "100.64.0.53" in c.detail
 
 
+def test_doctor_tells_a_file_that_is_behind_from_an_uplink_that_learnt_nothing(tmp_path):
+    _tree(tmp_path, links={"5": DHCP_LINK})
+    put(tmp_path, "run/swirlgate/uplink-resolv.conf", uplink_dns.render([]))
+    c = _doctor(tmp_path, "[dhcp.home]\n")
+    assert c.level == "warn" and "was not given the servers the uplink learnt (100.64.0.53 100.64.0.54)" in c.detail
+    assert "within a minute" in c.fix
+
+
+def test_a_change_the_path_unit_missed_is_looked_for_every_minute():
+    """systemd does not watch PathChanged= while the unit it started ends: a lease in that moment starts nothing."""
+    units = REPO / "packaging/systemd"
+    look, timer = ((units / f"swirlgate-uplink-dns-look.{k}").read_text() for k in ("service", "timer"))
+    assert "ExecStart=/usr/bin/python3 -m swirlgate.uplink_dns" in look and "OnUnitActiveSec=60" in timer
+    assert "swirlgate-uplink-dns-look.timer" in doctor.PACKAGE_TIMERS
+    assert (REPO / "packaging/debian/postinst").read_text().count("swirlgate-uplink-dns-look.timer") == 2     # enabled, started
+    assert "swirlgate-uplink-dns-look.timer" in (REPO / "packaging/debian/prerm").read_text()
+
+
 def test_doctor_ok_with_upstream(tmp_path):
     c = _doctor(tmp_path, '[dhcp.home]\n[dns]\nupstream = ["100.64.0.1"]\n')
     assert c.level == "ok" and "100.64.0.1" in c.detail

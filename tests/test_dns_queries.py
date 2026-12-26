@@ -74,3 +74,8 @@ def test_a_query_line_of_an_unknown_shape_is_counted_as_unread_not_dropped_silen
     out = dns_queries.parse(["1 192.168.10.5/1 query[A] example.com from somewhere-else",
                              "1 192.168.10.5/1 forwarded example.com to 192.0.2.53"])
     assert out["queries"] == 0 and out["unread"] == 1
+
+
+def test_minutes_in_other_digits_are_refused():
+    for minutes in ("\u00b2", "\u0663", "9" * 5000):
+        assert dns_queries.main_args([minutes]) is None

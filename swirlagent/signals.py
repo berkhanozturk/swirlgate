@@ -889,17 +889,22 @@ def _observe_events(cur: Poll, state: SignalState) -> None:
             state.audit["refused"].setdefault(rid, arrived)
             state.refused_what.setdefault(rid, _refused_label(action, e.get("detail")))
             state.refused_n.setdefault(rid, _multiplicity(action, e.get("detail")))
-        elif action in ("login.fail", "login.limited"):
+        elif action in ("login.fail", "login.limited", "login.fail.more"):
+            m = _LOGIN_UNLISTED_RE.fullmatch(str(e.get("detail"))) if action == "login.fail.more" else None
+            if action == "login.fail.more" and m is None:
+                continue
             if rid not in state.audit["login"]:
                 state.audit["login"][rid] = arrived
                 state.audit_new["login"] = True
                 if t is not None:
                     state.audit_fw[rid] = t
-                host, n = _login_detail(e.get("detail"))
+                host, n = _login_detail(e.get("detail")) if m is None else ("", int(m.group(1)))
                 state.login_hosts[rid] = host     # the actor is the typed user name (or `sshd`): dropped
                 state.login_n[rid] = n
                 unknown = e.get("unknown_user") is True
-                if action == "login.limited":
+                if m is not None:
+                    state.login_kind[rid] = "unlisted"
+                elif action == "login.limited":
                     state.login_kind[rid] = "limited_unknown" if unknown else "limited"
                 elif unknown:
                     state.login_kind[rid] = "unknown"
@@ -909,6 +914,11 @@ def _observe_events(cur: Poll, state: SignalState) -> None:
 # The firewall writes the failed SSH logins it read at once from one inside address as one row,
 # exactly "<address> ×<n>" (swirlgate/mcp.py import_ssh_failures); a console login failure is the bare address
 _LOGIN_MORE_RE = re.compile(r"([0-9A-Fa-f.:]{2,45}) \u00d7([1-9][0-9]{0,6})")
+
+
+# Failures past what the firewall lists in a minute are one `login.fail.more` row (swirlgate/web/login_rows.py)
+_LOGIN_UNLISTED_RE = re.compile(r"([1-9][0-9]{0,6}) more failed sign-ins from (?:at least )?[0-9]{1,4} sources? in this "
+                                r"minute were not listed")
 
 
 def _login_detail(detail) -> tuple[str, int]:
@@ -978,7 +988,8 @@ def _login_failures(state: SignalState) -> list[Signal]:
     if n < state.th.login_failures and unknown < state.th.login_probes:
         return []
     addrs = {a for a in (state.login_hosts.get(r, "") for r in state.audit["login"]) if a}
-    host = next(iter(addrs)) if len(addrs) == 1 and _inside(next(iter(addrs))) else "box"
+    # Unlisted failures are of many sources: no single one is the incident's
+    host = next(iter(addrs)) if len(addrs) == 1 and _inside(next(iter(addrs))) and "unlisted" not in kind.values() else "box"
     facts = {"count": n, "addresses": len(addrs)}
     facts.update({k: v for k, v in (("unknown_user", unknown), ("rate_limited", limited)) if v})
     marks = [state.login_mark.get(r, frozenset()) for r in state.audit["login"]]

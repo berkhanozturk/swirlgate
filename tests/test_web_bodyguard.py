@@ -335,3 +335,10 @@ def test_a_static_file_asked_for_in_thousands_of_ranges_is_answered_whole_with_a
     assert status == 200 and int(headers[b"content-length"]) == len(body)
     status, headers, body = call_with(raw_app, "/static/style.css", [(b"range", b"bytes=0-9")])
     assert status == 206 and body == whole[:10] and headers[b"content-range"].startswith(b"bytes 0-9/")
+
+
+def test_a_content_length_of_thousands_of_digits_is_answered_like_any_other():
+    status, *_ = run({}, FORM + [("content-length", "9" * 5000)], [b"a=1"])
+    assert status == 413
+    status, _, body, _ = run({}, FORM + [("content-length", "0" * 5000 + "3")], [b"a=1"])
+    assert status == 200 and body == b"a=1"

@@ -1,6 +1,10 @@
 """[[block_feed]] — config, the sets in the ruleset, parsing, fetching with a last-good cache, loading."""
 import json
+import re
 import subprocess
+from pathlib import Path
+
+import pytest
 
 from swirlgate import blockfeed, config
 from swirlgate.modules import firewall
@@ -253,3 +257,54 @@ def test_the_mac_feed_fills_the_netdev_table_too_in_the_same_transaction(tmp_pat
                           cache=cache)
     assert "add element netdev swirlgate quarantine_feed { 02:00:00:00:00:99 }" in seen[0].splitlines()
     assert "bridge" not in seen[0]
+
+
+def test_a_run_cut_off_in_a_download_keeps_what_it_had_and_goes_past_the_silent_server(tmp_path):
+    """A server that takes the connection and never answers: systemd ends the run there. What was fetched before is
+    recorded, and the next run does not begin with the same server again."""
+    cfg = cfg_with(("good", "https://192.0.2.1/a", "ip", "1h"),
+                   ("silent", "https://192.0.2.2/b", "ip", "1h"),
+                   ("last", "https://192.0.2.3/c", "ip", "1h"))
+    at = {"cache": tmp_path / "cache", "state": tmp_path / "state.json"}
+
+    class Killed(BaseException):
+        pass
+
+    def get(url):
+        if url.endswith("/b"):
+            raise Killed
+        return "198.51.100.1\n"
+    with pytest.raises(Killed):
+        blockfeed.update(cfg, get, now=1000, **at)
+    st = blockfeed.read_state(at["state"])
+    assert st["good"]["entries"] == 1 and "cut off" in st["silent"]["error"] and "last" not in st
+    asked = []
+    st = blockfeed.update(cfg, lambda url: asked.append(url) or "198.51.100.2\n", now=1060, **at)
+    assert asked == ["https://192.0.2.3/c"] and st["last"]["entries"] == 1
+
+
+def test_a_run_starts_no_download_past_its_budget_and_the_rest_is_due_at_the_next(tmp_path):
+    cfg = cfg_with(*[(f"f{i}", f"https://192.0.2.{i}/", "ip", "1h") for i in range(1, 9)])
+    at = {"cache": tmp_path / "cache", "state": tmp_path / "state.json"}
+    clock = [0.0]
+
+    def slow(url):
+        clock[0] += 60
+        raise OSError("timed out")
+    st = blockfeed.update(cfg, slow, now=1000, clock=lambda: clock[0], **at)
+    assert len(st) == 8 and [n for n, r in st.items() if "tried" in r] == ["f1", "f2", "f3", "f4", "f5"]
+    clock[0] = 0.0
+    st = blockfeed.update(cfg, slow, now=1060, clock=lambda: clock[0], **at)
+    assert all("timed out" in r["error"] for r in st.values())
+    unit = (Path(__file__).resolve().parents[1] / "packaging/systemd/swirlgate-blockfeed.service").read_text()
+    assert "StartLimitIntervalSec=0" in unit
+    assert int(re.search(r"TimeoutStartSec=(\d+)", unit).group(1)) > blockfeed.BUDGET_S + 60 + 3 * 120      # + [geoip]'s three months
+
+
+def test_a_refill_in_the_middle_of_an_apply_is_tried_again(monkeypatch):
+    answers, waits = [False, False, True], []
+    monkeypatch.setattr(blockfeed, "load", lambda: answers.pop(0))
+    assert blockfeed.load_settled(wait=waits.append) is True and len(waits) == 2
+    monkeypatch.setattr(blockfeed, "load", lambda: False)
+    waits.clear()
+    assert blockfeed.load_settled(wait=waits.append) is False and len(waits) == blockfeed.LOAD_TRIES - 1

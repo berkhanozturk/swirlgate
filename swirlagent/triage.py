@@ -5,7 +5,8 @@ running now and, when the firewall lists `leases` for this brain and the host is
 host's lease row (its host name is device-chosen text: wrapped as untrusted). `run()` is loop.run with task
 `triage` (12 steps, 180 s, the model slot ahead of a waiting digest); the answer's shape is `loop.TRIAGE_SCHEMA`.
 The proposed `actions` are parsed and stored with the verdict, never executed here. `Guard` allows at most 12
-triage runs in any hour. With the owner's lists (calibration.Owner), the incident says `host_is` "this host is a
+triage runs in any hour, however the incidents arrive: whoever can make incidents would otherwise decide how often
+the model is asked, and a hosted model costs money per call. With the owner's lists (calibration.Owner), the incident says `host_is` "this host is a
 declared tester" (or "this host is protected") and lists `protected_targets`, the protected hosts its severe IDS
 alerts or its scan (`zeek.scan`) were aimed at: the agent's words and addresses, from brain_config and the rules'
 facts, never from a device. `evidence_of` is the agent's own ruling on whose the evidence is (defense.evidence_of), when it has
@@ -21,9 +22,10 @@ RUNS_PER_HOUR = 12
 
 
 class Guard:
-    """At most RUNS_PER_HOUR triage runs per rolling hour; `busy_notice` is true once per hour."""
+    """At most `per_hour` runs per rolling hour; `busy_notice` is true once per hour."""
 
-    def __init__(self) -> None:
+    def __init__(self, per_hour: int = RUNS_PER_HOUR) -> None:
+        self.per_hour = per_hour
         self._runs: deque[float] = deque()
         self._notified: float | None = None
 
@@ -32,9 +34,9 @@ class Guard:
             self._runs.popleft()
 
     def allow(self, now: float) -> bool:
-        """True (and the run is counted) when a triage may start now."""
+        """True (and the run is counted) when a run may start now."""
         self._trim(now)
-        if len(self._runs) >= RUNS_PER_HOUR:
+        if len(self._runs) >= self.per_hour:
             return False
         self._runs.append(now)
         return True

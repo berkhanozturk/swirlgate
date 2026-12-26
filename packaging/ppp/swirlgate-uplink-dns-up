@@ -9,6 +9,9 @@ case "$PPP_IFACE" in
 esac
 d=/run/swirlgate/uplink-dns
 mkdir -p "$d"
+# One that a hook of another user left half-way (a session of a version whose pppd is root, or was not) cannot be written to,
+# and there would be no note any more. The directory is open to both, so either can take it away.
+rm -f "$d/.$PPP_IFACE.tmp"
 {
     [ -n "$DNS1" ] && echo "nameserver $DNS1"
     [ -n "$DNS2" ] && echo "nameserver $DNS2"

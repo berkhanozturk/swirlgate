@@ -1,6 +1,6 @@
 # swirlgate
 
-swirlgate is a firewall for an x86 box with several network ports, built on Debian stable. One
+Swirlgate is a firewall for an x86 box with several network ports, built on Debian stable. One
 file describes the whole box, `/etc/swirlgate/swirlgate.toml`. A web console edits that file. Every
 change is applied with a confirm window: if a change cuts you off, the box puts the old config back
 by itself.

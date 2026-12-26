@@ -341,6 +341,12 @@ def _rotate(log: _Log, busy: set[tuple[int, int]] | None) -> bool:
     return True
 
 
+def _reopen(run: Run, unit: str) -> None:
+    """HUP to the unit's main process, which reopens its log files. Not to the whole unit: a `systemctl reload` in progress
+    runs its /bin/kill (Suricata's rule reload) in the same cgroup, a HUP ends that, and the reload is lost."""
+    run(["systemctl", "kill", "--kill-whom=main", "--signal=HUP", unit])
+
+
 def trim(run: Run, state_path: Path = STATE, now: float | None = None,
          held: Callable[[], set[tuple[int, int]]] = open_inodes) -> dict:
     """Keep every add-on's logs under its cap. Returns what was done, per add-on. A file a process
@@ -367,7 +373,7 @@ def trim(run: Run, state_path: Path = STATE, now: float | None = None,
                         and not log.entry.name.endswith(".1") and _rotate(log, busy):
                     rotated.append(log.path)
             if rotated:
-                run(["systemctl", "kill", "-s", "HUP", addon["unit"]])
+                _reopen(run, addon["unit"])
         files = [f for f in _files(dirs) if _is_log(addon, f)]
         total = sum(log.st.st_size for log in files)
         late: list[str] = []                # open files rotated here, for one HUP after the loop
@@ -390,7 +396,7 @@ def trim(run: Run, state_path: Path = STATE, now: float | None = None,
             total -= st.st_size
             deleted.append(log.path)
         if late:
-            run(["systemctl", "kill", "-s", "HUP", addon["unit"]])
+            _reopen(run, addon["unit"])
             rotated += late
         done[addon.get("name", "?")] = {"cap_mib": cap // MIB, "used_mib": round(total / MIB, 1),
                                         "rotated": rotated, "deleted": deleted}

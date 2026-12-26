@@ -1,7 +1,7 @@
 # Firewall
 
 The firewall is built from **zones**. Every network, VPN interface and IPsec tunnel is in exactly
-one zone, and the zone decides what its traffic may do. swirlgate writes one nftables ruleset from
+one zone, and the zone decides what its traffic may do. Swirlgate writes one nftables ruleset from
 the config; nothing else touches it.
 
 ![Firewall → Zones & forwarding](../images/console/firewall.png#gh-light-mode-only)
@@ -188,6 +188,9 @@ In the console the feed's name in the table opens the add form, filled in; **Sav
 stands and may rename it, staged like any other change. A renamed feed, like a new one, starts empty until it
 has been fetched. A feed whose URL or kind changed is fetched within a minute of the Apply, whatever its `every`
 says; if that download fails, a changed URL keeps the old list and the page shows the error. A name another feed already has is refused, and so is a save from a form that is out of date.
+
+A feed server that takes the connection and does not answer costs a minute, no more: the other feeds are fetched in the
+same run or a minute later, and the silent one is asked again when its `every` has passed. The page shows its error.
 
 An apply that replaces the ruleset refills the feed and country sets from the copies the box keeps on disk, in
 the same step (a download that fails keeps the last good copy). Unlike the timed actions (below), nothing of the
@@ -444,7 +447,7 @@ but quiet on the network looks like any other.
   [VLAN](networks.md#vlans), in their own [zones](#zones). Traffic between them goes through the box: it is
   filtered by your rules, seen by Suricata and Zeek, and cut by an isolation.
 - **Client isolation on your access point** (often called AP or client isolation) stops Wi-Fi clients from
-  talking to each other directly. swirlgate does not manage access points: turn it on in the access point's
+  talking to each other directly. Swirlgate does not manage access points: turn it on in the access point's
   own settings. With it on, Wi-Fi clients reach each other only through the box.
 
 ## Anti-spoofing

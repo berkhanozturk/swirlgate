@@ -225,7 +225,7 @@ directions; `mac` feeds join the quarantine.
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `name` | string | required | The feed's name (lower case letters, digits, `-`). |
-| `url` | string | required | Where the list comes from: `https://…`, or `builtin:ai-services` for the list of AI chat services that ships with the package. Never the box itself (the loopback, `0.0.0.0`, `localhost`): a new config with such a URL is refused. |
+| `url` | string | required | Where the list comes from: `https://…`, or `builtin:ai-services` for the list of AI chat services that ships with the package. Never the box itself (the loopback, `0.0.0.0`, `localhost`) and never a port outside 1-65535: a new config with such a URL is refused. An address is written in its plain form: one the resolver would read as another (`192.0.2.010` is 192.0.2.8, and so with `0x` parts, fewer than four numbers or one bare number) is refused too. |
 | `kind` | string | `"ip"` | `ip` (IPv4/IPv6 addresses and prefixes) or `mac`. |
 | `every` | string | `"1d"` | How often it is fetched, from `1m` to `7d`. |
 | `enabled` | boolean | `true` | `false` keeps the feed in the config but stops using it. |
@@ -241,7 +241,7 @@ System → Notifications page.
 | `name` | string | required | The channel's name (lower case letters, digits, `-`; not starting with `-`). |
 | `kind` | string | required | `telegram` or `webhook`. |
 | `chat` | string | — | Telegram only: the chat id, digits with an optional leading `-`, as a string. |
-| `url` | string | — | Webhook only: where the JSON is posted (`https://`, or `http://` to a private address). Never the box itself (the loopback, `0.0.0.0`, `localhost`): a new config with such a URL is refused. |
+| `url` | string | — | Webhook only: where the JSON is posted (`https://`, or `http://` to a private address). Never the box itself (the loopback, `0.0.0.0`, `localhost`) and never a port outside 1-65535: a new config with such a URL is refused. An address is written in its plain form: one the resolver would read as another (`192.0.2.010` is 192.0.2.8, and so with `0x` parts, fewer than four numbers or one bare number) is refused too. |
 | `min_severity` | string | `"warn"` | The lowest severity it gets: `info`, `warn` (default) or `urgent`. The end of a UPS problem it was sent arrives whatever this says. |
 | `events` | list of strings | `["system", "actions", "brain"]` | Which messages it gets: `system`, `actions`, `brain` (default: all three). |
 | `enabled` | boolean | `true` | `false` keeps the channel but sends nothing through it. |
@@ -287,12 +287,12 @@ A block list the resolver uses: hosts, domain or `||adblock^` format. The last g
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `name` | string | required | The feed's name (lower case letters, digits, `-`). |
-| `url` | string | required | Where the list comes from (`https://`). Never the box itself (the loopback, `0.0.0.0`, `localhost`): a new config with such a URL is refused. |
+| `url` | string | required | Where the list comes from (`https://`). Never the box itself (the loopback, `0.0.0.0`, `localhost`) and never a port outside 1-65535: a new config with such a URL is refused. An address is written in its plain form: one the resolver would read as another (`192.0.2.010` is 192.0.2.8, and so with `0x` parts, fewer than four numbers or one bare number) is refused too. |
 | `enabled` | boolean | `true` | `false` keeps the feed but stops using it. |
 
 ## <a id="dns-doh"></a>`[[dns.doh]]`
 
-A DNS-over-HTTPS server the box sends its own queries to (dnscrypt-proxy) instead of plain upstream DNS.
+A DNS-over-HTTPS server the box sends its own queries to (dnscrypt-proxy) instead of plain upstream DNS. The proxy listens on the box itself, port 5053 of `127.0.0.1`; a WireGuard or OpenVPN server on that port is refused next to it.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
@@ -335,7 +335,7 @@ Time. Without the section the box uses Debian's default pool and serves nobody.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `servers` | list of strings | `[]` | Upstream time servers (addresses or names), preferred over the pool. |
+| `servers` | list of strings | `[]` | Upstream time servers (addresses or names), preferred over the pool. An address with a leading zero in a part (`192.0.2.010`) is refused: it would be read as octal. |
 | `serve` | list of strings | `[]` | The networks whose devices may ask the box for the time. |
 
 ## `[sqm]`
@@ -372,7 +372,7 @@ A WireGuard interface. Its private key is made on the first apply and lives in
 | `name` | string | required | The interface, `wg0` to `wg9999`. |
 | `address` | string | required | The box's address and prefix on the tunnel, such as `10.8.0.1/24`. |
 | `zone` | string | required | The firewall zone the interface is in. |
-| `listen_port` | integer | — | The UDP port it listens on; unset means it only dials out. |
+| `listen_port` | integer | — | The UDP port it listens on; unset means it only dials out. 5053 is refused next to `[[dns.doh]]`, whose proxy listens there. |
 | `address6` | string | — | An optional IPv6 address on the tunnel. |
 
 ## <a id="wireguard-peer"></a>`[[wireguard_peer]]`
@@ -385,7 +385,7 @@ A peer of a WireGuard interface: a phone, a laptop, another site.
 | `name` | string | required | A label for the peer. |
 | `public_key` | string | required | The peer's public key. |
 | `allowed_ips` | list of strings | required | The addresses the peer may use inside the tunnel (and that are routed to it). |
-| `endpoint` | string | — | `host:port` the box dials; unset waits for the peer to connect. |
+| `endpoint` | string | — | `host:port` the box dials; unset waits for the peer to connect. An address with a leading zero in a part (`192.0.2.010`) is refused: it would be read as octal. |
 | `keepalive` | integer | — | Seconds between keepalives, for a peer behind NAT. |
 | `preshared_key` | boolean | `false` | `true` adds a preshared key (made on apply; `sudo swirlgate wg-psk` prints it for the peer). |
 
@@ -398,7 +398,7 @@ any network. The key is not in the config: `sudo swirlgate ipsec-psk NAME` store
 |---|---|---|---|
 | `name` | string | required | The tunnel's name (lower case letters, digits, `-`, at most 10). |
 | `zone` | string | required | The firewall zone the tunnel is in. |
-| `remote` | string | required | The peer: an address or a DNS name. |
+| `remote` | string | required | The peer: an address or a DNS name. An address in a form the resolver reads as another one (`0xc0.0.2.10`) is refused. |
 | `local_subnets` | list of strings | `[]` | This side's networks the tunnel carries. |
 | `remote_subnets` | list of strings | `[]` | The other side's networks. |
 | `initiate` | boolean | `true` | `true`: this box dials. `false`: it waits for the peer. |
@@ -455,7 +455,7 @@ Export NetFlow v9 or IPFIX records of the traffic to a flow collector.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `collector` | string | required | `host:port` of the collector. |
+| `collector` | string | required | `host:port` of the collector, the host an IPv4 address or a DNS name. An address in a form the resolver reads as another one (`0xc0.0.2.10`) is refused. |
 | `networks` | list of strings | `[]` | The static networks to watch; at least one. |
 | `version` | integer | `9` | `9` (NetFlow v9) or `10` (IPFIX). |
 | `max_flows` | integer | `16384` | Flows tracked at once, per network. |
@@ -467,7 +467,7 @@ Push every log line to a log collector (systemd-journal-upload).
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `url` | string | required | `http(s)://<IPv4>:<port>`, no path, no credentials. |
+| `url` | string | required | `http(s)://<IPv4>:<port>`, no path, no credentials. An address is written in its plain form: one the resolver would read as another (`192.0.2.010` is 192.0.2.8, and so with `0x` parts, fewer than four numbers or one bare number) is refused too. |
 
 ## `[backup]`
 
@@ -482,7 +482,7 @@ Exactly one of `dir` and `target`. The archives hold secrets and are not encrypt
 | `time` | string | `"03:10"` | When the backup runs, `HH:MM` on the box's own clock (`[system] timezone`). It starts within 20 minutes after it. |
 | `target` | string | — | What swirlgate mounts itself: `usb` (a disk, needs `usb_uuid`) or `nfs` (a share, needs `nfs_server`, `nfs_export` and the NFS client add-on). |
 | `usb_uuid` | string | — | The UUID of the disk's filesystem (ext4, exfat or vfat), as `lsblk -f` prints it. |
-| `nfs_server` | string | — | The NFS server's name or address. It has to speak NFS version 4.1. |
+| `nfs_server` | string | — | The NFS server's name or address. It has to speak NFS version 4.1. An address with a leading zero in a part (`192.0.2.010`) is refused: it would be read as octal. |
 | `nfs_export` | string | — | The path the server exports, such as `/export/backup`. |
 | `folder` | string | — | The directory on the disk or share for this box's archives; it is made when it is missing. Left out: the host name. |
 
@@ -631,12 +631,12 @@ The OpenVPN server for remote devices (add-on). Its tunnel interface is always `
 |---|---|---|---|
 | `zone` | string | required | An existing zone the tunnel is in. |
 | `network` | string | required | The client pool, `/16` to `/29`; the box takes `.1`. |
-| `port` | integer | `1194` | The port it listens on. |
+| `port` | integer | `1194` | The port it listens on. 5053 is refused next to `[[dns.doh]]`, whose proxy listens there. |
 | `proto` | string | `"udp"` | `udp`, or `tcp` for networks that only let 443 through. |
 | `dns` | boolean | `true` | Clients use the box for DNS. |
 | `routes` | list of strings | `[]` | Networks the clients get a route to; `[]` is the box only. |
 | `full_tunnel` | boolean | `false` | All client traffic goes through the box. |
-| `host` | string | — | What the client profiles dial: a name or an address. Unset is the uplink's address. |
+| `host` | string | — | What the client profiles dial: a name or an address. Unset is the uplink's address. An address with a leading zero in a part (`192.0.2.010`) is refused: it would be read as octal. |
 | `clients` | list of strings | `[]` | The client names; each gets a certificate. A name taken out is shut out at once and revoked when the change is confirmed. |
 
 ## `[crowdsec]`
@@ -687,7 +687,7 @@ Watch a UPS and shut the box down in time (add-on, NUT). Either `driver` (a UPS 
 | `enabled` | boolean | `false` | Watch the UPS. |
 | `driver` | string | `"usbhid-ups"` when only `port` is given | A UPS on this box's USB port: NUT's driver for it. `usbhid-ups` fits most; also `nutdrv_qx`, `blazer_usb`, `bcmxcp_usb`, `riello_usb`, `richcomm_usb`, `tripplite_usb`, `nutdrv_atcl_usb`, and `dummy-ups`, a simulated UPS for a rehearsal. |
 | `port` | string | `"auto"` | `auto` for a USB driver; with `dummy-ups` the full path of the `.dev` or `.seq` file it reads. |
-| `server` | string | — | The address or name of the machine whose NUT server has the UPS (port 3493). |
+| `server` | string | — | The address or name of the machine whose NUT server has the UPS (port 3493). An address with a leading zero in a part (`192.0.2.010`) is refused: it would be read as octal. |
 | `name` | string | `"ups"` | What that server calls the UPS. |
 | `user` | string | — | The box's account at that server, with the role `secondary`; needed with `server`. Its password is stored with `swirlgate-priv ups-secret`, never here. |
 | `shutdown_after` | integer | — | Shut down after this many minutes on battery (1-1440). Unset: only when the UPS says that its battery is low. |

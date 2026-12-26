@@ -3,7 +3,7 @@
 <div class="admonition abstract" markdown>
 <p class="admonition-title"><strong>In short</strong></p>
 
-swirlgate is a Debian firewall with a web console. An AI agent can meet a box in two ways: as an **MCP client** with a
+Swirlgate is a Debian firewall with a web console. An AI agent can meet a box in two ways: as an **MCP client** with a
 token a person made, which can **only read**, or as the **brain**, an agent on the box itself that may act inside limits the
 firewall enforces. Nothing an agent does can change the configuration: changes are made by a person, who confirms them.
 
@@ -15,7 +15,7 @@ purpose: each section links to the page that has the detail.
 
 ## What you are looking at
 
-swirlgate is a firewall for an x86 box with several network ports, built on Debian stable. One file,
+Swirlgate is a firewall for an x86 box with several network ports, built on Debian stable. One file,
 `/etc/swirlgate/swirlgate.toml`, describes the whole box; a web console edits it. The AI add-on, off on a new box,
 adds an MCP endpoint and the brain ([Add-ons: AI](addons.md#ai)). These docs are the product's manual; the
 [start page](../index.md) says what the box does.

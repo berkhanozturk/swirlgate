@@ -1,6 +1,7 @@
 """What a box with [multiwan] renders: networkd units, pppd options, the reverse-path rule, the settings file, the nft
 table the service loads (checked with `nft -c`), and the routing policy."""
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -315,6 +316,21 @@ def test_the_unit_is_sandboxed_to_what_it_needs():
     assert "ConditionPathExists=/run/swirlgate/multiwan-settings.json" in unit
     assert "ProtectSystem=strict" in unit and "RestrictAddressFamilies=AF_INET AF_NETLINK AF_UNIX" in unit
     assert "ExecStopPost=+/usr/bin/python3 -m swirlgate.multiwan cleanup" in unit
+
+
+def test_no_unit_an_apply_starts_pulls_the_boot_render_in():
+    """swirlgate-render.service writes what /etc has: started by an apply on a box that has not booted since the install,
+    it would sweep the files of the change on trial. Only the firewall's boot unit requires it, and no apply starts that."""
+    from swirlgate import apply
+    units = Path(__file__).resolve().parent.parent / "packaging/systemd"
+    pulls = {u.name for u in units.iterdir() if u.is_file()
+             and re.search(r"^(Wants|Requires|Requisite|BindsTo|Upholds)=.*swirlgate-(render|firewall)\.service", u.read_text(), re.M)}
+    assert pulls == {"swirlgate-firewall.service"}
+    assert "After=swirlgate-render.service" in (units / "swirlgate-multiwan.service").read_text()     # the order at boot stays
+    files, owner = apply.render(cfg_of(BASE + PPPOE + PPPOE2 + "[multiwan]\n"))
+    commands = [" ".join(c) for c in apply.reload_commands(owner, set(files), set())]
+    assert "systemctl restart swirlgate-multiwan.service" in commands
+    assert not [c for c in commands if "swirlgate-firewall.service" in c or "swirlgate-render.service" in c]
 
 
 # ---- one password per PPPoE session ------------------------------------------------------------------------------------

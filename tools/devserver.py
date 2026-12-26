@@ -56,7 +56,7 @@ DOCS_PAGES = {"status": "/", "networks": "/networks", "firewall": "/firewall", "
               "suricata": "/suricata", "zeek": "/zeek"}
 # Pictures of a part further down a page: NAME -> the heading scrolled to the top (tools/screenshots.py keeps the same list).
 DOCS_SCROLL = {"adblock-policy-edit": "h2:text-is('Policies')", "upnp": "h2:text-is('Open mappings')"}
-BRAIN = "brain"                # the demo brain's name; its actions and reports are `brain:brain`
+BRAIN = "local"                # the brain's name in the console (swirlgate/brain_local.py); its actions and reports are `brain:local`
 ADDON_VERSIONS = {"suricata": "1:7.0.10-1", "suricata-update": "1.3.4-1", "zeek-lts-core": "9.0.1-0",
                   "zeekctl-lts": "9.0.1-0", "crowdsec": "1.6.8-2", "crowdsec-firewall-bouncer-nftables": "0.0.31-1"}
 
@@ -320,7 +320,7 @@ JOURNAL = [
     (9, 6, "swirlgate-addon-summary.service", "addon summary: suricata 62 alerts / 24 h, zeek 6 processes"),
     (6, 4, "swirlgate-actions.service", "action 5: block_ip 198.51.100.23 for 60 min by admin"),
     (21, 4, "swirlgate-blocklist.service", "feed main: 3 entries, from cache (the server answered 304)"),
-    (23, 4, "swirlgate-actions.service", "action 4: isolate_device 02:00:00:00:30:12 for 30 min by brain:brain"),
+    (23, 4, "swirlgate-actions.service", "action 4: isolate_device 02:00:00:00:30:12 for 30 min by brain:local"),
     (47, 6, "swirlgate-notify.service", "sent 1 message to phone (warn, actions)"),
     (58, 3, "swirlgate-notify.service", "ops-hook: HTTP 502 from the webhook, will retry"),
     (63, 4, "swirlgate-suricata.service", "suricata: 0.02% of packets dropped on br-home"),
@@ -375,7 +375,7 @@ class DemoPriv:
         self.state = {"state": "idle"}
         self.wg_keys = {p.name: p.public_key for w in cfg.wireguard for p in cfg.wireguard_peers
                         if p.interface == w.name}
-        self.installed = {"suricata", "zeek", "crowdsec", "metrics"}
+        self.installed = {"suricata", "zeek", "crowdsec", "metrics", "brain"}
         self._blocklist_state(int(time.time()))
 
     def _blocklist_state(self, now: int) -> dict:

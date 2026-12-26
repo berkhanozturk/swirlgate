@@ -24,7 +24,8 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
-from swirlgate import addon_summary, config, mounts, private_files, safefs, snapshots, updates
+from swirlgate import (addon_summary, config, mounts, ppp_files, private_files, safefs, snapshots, status, sysinfo,
+                       updates)
 from swirlgate.modules import suricata
 
 SYSCTL_FILE = "usr/lib/sysctl.d/90-swirlgate.conf"
@@ -101,7 +102,7 @@ def _caps(*names: str) -> int:
     return sum(1 << CAP_NAMES.index(n) for n in names)
 
 
-_PPPD = (True, _caps("net_admin", "net_raw"))
+_PPPD = (False, _caps("net_admin", "net_raw"))
 _DNSMASQ = (False, _caps("net_bind_service", "net_admin", "net_raw", "setuid", "setgid"))
 
 # The units that read what the network sends, and the most their running process may hold:
@@ -393,7 +394,8 @@ def check_packages(root: Path, run: Run, is_root: bool = False) -> Check:
 
 # The timers the package enables by itself (the list of its postinst): they carry the daily and hourly upkeep.
 PACKAGE_TIMERS = ("swirlgate-blocklist.timer", "swirlgate-addon-keys.timer", "swirlgate-backup.timer",
-                  "swirlgate-blockfeed.timer", "swirlgate-logtrim.timer", "swirlgate-addon-summary.timer",
+                  "swirlgate-blockfeed.timer", "swirlgate-uplink-dns-look.timer",
+                  "swirlgate-logtrim.timer", "swirlgate-addon-summary.timer",
                   "swirlgate-notify.timer", "swirlgate-watch.timer", "swirlgate-brain-watch.timer",
                   "swirlgate-cert.timer", "swirlgate-actions-look.timer", "swirlgate-ddns.timer",
                   "swirlgate-canary.timer", "swirlgate-brain-model.timer")
@@ -735,9 +737,34 @@ def check_apparmor(root: Path) -> Check:
     return Check("apparmor", "fail", "disabled", "remove apparmor=0 from the kernel command line")
 
 
+_SUDO_RUNAS = re.compile(r"(^|[=,:])\s*\([^)]*\)")                 # `(root)`, `(ALL : ALL)` before a command
+_SUDO_TAGS = re.compile(r"\s*((?:[A-Z_]+:\s*)*)(.*)", re.S)        # `NOPASSWD: NOEXEC: /usr/bin/id`
+_SUDO_COMMAND = re.compile(r"(?:/[^\s*?\[\]!:]*[^\s*?\[\]!:/]|sudoedit)(?:\s(?:[^:\\]|\\.)*)?")
+
+
+def _sudo_named_commands(rule: str) -> list[str] | None:
+    """The commands a sudoers rule lets run without a password, when it names each by its path. None when it does not,
+    or cannot be read here with certainty: `ALL`, an alias, a pattern or a directory in the path, a second host list."""
+    _, _, spec = _SUDO_RUNAS.sub(r"\1", rule).partition("=")
+    free, out = False, []
+    for item in re.split(r"(?<!\\),", spec):
+        tags, command = _SUDO_TAGS.fullmatch(item).groups()
+        for tag in re.findall(r"(NOPASSWD|PASSWD):", tags):         # a tag holds for the commands after it too
+            free = tag == "NOPASSWD"
+        command = " ".join(command.split())
+        if ":" in re.sub(r"\\.", "", command):                      # another host's list, which has tags of its own
+            return None
+        if free:
+            if not _SUDO_COMMAND.fullmatch(command):
+                return None
+            out.append(command)
+    return out or None
+
+
 def check_sudo(root: Path) -> Check:
     """Passwordless sudo rules. The console needs none (it reaches root through the root helper's socket),
-    so swirlgate's own old file is a leftover, not an exception."""
+    so swirlgate's own old file is a leftover, not an exception. A rule for named commands is told apart from one that
+    makes the account root; what is not certainly the first counts as the second."""
     files = [root / "etc/sudoers"]
     try:
         files += sorted((root / "etc/sudoers.d").iterdir())
@@ -747,18 +774,29 @@ def check_sudo(root: Path) -> Check:
         return Check("sudo", "warn", "/etc/sudoers.d/swirlgate is left over from an older swirlgate",
                      "delete it: the console reaches root through /run/swirlgate-priv.sock now, not sudo",
                      key="leftover:swirlgate")
-    found = []
+    found, named = [], []
     for f in files:
         if f.name == "README" or "." in f.name:          # sudo itself skips names with a dot
             continue
-        for line in (_read(f) or "").splitlines():
+        for line in (_read(f) or "").replace("\\\n", " ").splitlines():      # a rule may go on after a `\`
             line = line.strip()
             if line and not line.startswith("#") and "NOPASSWD" in line:
-                found.append(f"{f.name}: {line.split()[0]}")
-    if found:
-        return Check("sudo", "warn", "passwordless sudo: " + ", ".join(found),
-                     "anyone with that account's SSH key is root; prefer sudo with a password",
-                     key="nopasswd:" + ",".join(found))
+                who, commands = f"{f.name}: {line.split()[0]}", _sudo_named_commands(line)
+                if commands is None:
+                    found.append(who)
+                else:
+                    named.append(f"{who} may run {', '.join(commands)}")
+    if found or named:
+        detail, fix = [], []
+        if found:
+            detail.append("passwordless sudo: " + ", ".join(found))
+            fix.append("anyone with that account's SSH key is root; prefer sudo with a password")
+        if named:
+            detail.append("passwordless sudo for named commands only: " + "; ".join(named))
+            fix.append("anyone with that account's SSH key can run exactly these commands as root, or as the user the rule names: keep the rule "
+                       "only if none of them can start a shell or write a file of the caller's choice")
+        # The commands are part of the finding: a rule that gains one is a new finding, not the accepted one.
+        return Check("sudo", "warn", "; ".join(detail), "; ".join(fix), key="nopasswd:" + ",".join(found + named))
     return Check("sudo", "ok", "no passwordless sudo")
 
 
@@ -1480,7 +1518,7 @@ def check_snapshots(root: Path, st: dict, is_root: bool = True) -> Check:
     snapper = st.get("snapper") or {}
     if not snapper.get("present"):
         return Check("snapshots", "warn", "apt upgrades are not snapshotted",
-                     "snapper create-config -f btrfs -c root /, and the apt hook that takes a "
+                     "snapper -c root create-config /, and the apt hook that takes a "
                      "snapshot before the transaction")
     snaps = st.get("snapshots") or []
     listed = next((e for e in st.get("errors") or [] if e.startswith("snapshots:")), None)
@@ -1534,7 +1572,7 @@ def check_snapshot_space(st: dict) -> Check:
         return Check("snapshot-space", "warn",
                      f"{pct * 100:.0f}% of the device free, under {FREE_WARN * 100:.0f}%"
                      f" ({snapshots.fmt_size(free)} of {snapshots.fmt_size(total)}){quotas}",
-                     "snapper -c root modify-config --set-number-limit NUMBER_LIMIT=5, or delete "
+                     "snapper -c root set-config NUMBER_LIMIT=10 (five pairs), or delete "
                      "a snapshot you do not need"
                      + ("; quotas are off, so snapper's SPACE_LIMIT cannot help you"
                         if not space.get("quotas") else ""))
@@ -2000,6 +2038,14 @@ def check_upnp_engine(root: Path, run: Run) -> Check:
     return Check("upnp-engine", "ok", f"{upnp.UNIT} is active and the uplink has the public address {addr}")
 
 
+def _multiwan_began(root: Path, run: Run) -> int | None:
+    """How many seconds ago swirlgate-multiwan.service started, or None when that cannot be told."""
+    from swirlgate import multiwan
+    r = _run(run, ["systemctl", "show", "-p", "ActiveEnterTimestampMonotonic", "--value", multiwan.UNIT])
+    up, at = sysinfo.uptime(root), (r.stdout.strip() if r is not None and r.returncode == 0 else "")
+    return max(0, up - int(at) // 1_000_000) if up is not None and at.isdigit() and int(at) else None
+
+
 def check_multiwan(root: Path, run: Run | None = None, now: float | None = None) -> Check:
     """With `[multiwan]` applied: each uplink judged on its own, from the service's state (swirlgate/multiwan.py).
     A warning names every uplink that is down and why; a failure when none is up; a warning when the service is not
@@ -2019,7 +2065,11 @@ def check_multiwan(root: Path, run: Run | None = None, now: float | None = None)
     ups = st.get("uplinks") or []
     problems: list[str] = []
     fixes: list[str] = []
-    if not st["enabled"] or not ups:
+    if st.get("running") and not ups and (began := _multiwan_began(root, run)) is not None and began < multiwan_status.FRESH_MIN:
+        problems.append(f"not known yet: the service started {began} s ago and has not written the state of the uplinks; it does "
+                        "after its first round of probes")
+        fixes.append("look again in half a minute; if it still says so: journalctl -u swirlgate-multiwan")
+    elif not st["enabled"] or not ups:
         problems.append("the service has not written the state of the uplinks")
         fixes.append("systemctl status swirlgate-multiwan; journalctl -u swirlgate-multiwan")
     elif st.get("running") is False or st["stale"]:
@@ -2094,6 +2144,49 @@ def check_multiwan(root: Path, run: Run | None = None, now: float | None = None)
     return Check("multiwan", "ok", "; ".join(f"{u['name']} up, {u.get('share', 0)}%" for u in ups))
 
 
+def check_uplink_address(root: Path, run: Run) -> Check:
+    """A DHCP uplink takes the first lease it is offered. With its cable in the box's own LAN that is one from the box's
+    own DHCP server: the uplink is up, has an address, a gateway and a DNS server, all of them the box itself, and every
+    other check is content while nothing reaches the internet. The box's own lease file says it for certain: the lease on
+    the uplink is in it, under the uplink's own MAC. A network in front of the box with the range of an inside network
+    gives the same overlap with a lease the file does not have. The lease is not refused beforehand ([DHCPv4] DenyList=):
+    the uplink would then only have no address, with nothing to say why."""
+    try:
+        cfg, _ = config.load(root / CONFIG_FILE)
+    except (OSError, ValueError):
+        return Check("uplink-address", "skip", "no config on this box that parses")
+    ups = [n for n in config.uplinks(cfg) if n.proto == "dhcp"]
+    if not ups:
+        return Check("uplink-address", "skip", "no uplink takes its address by DHCP")
+    outside = {n.name for n in config.uplinks(cfg)}
+    inside = [n for n in cfg.networks if n.name not in outside and n.interface is not None]
+    given = {(lease.mac, lease.ip): lease.network for lease in status.leases(root, cfg)}
+    looped, shared, fine = [], [], []
+    for up in ups:
+        addr = _ipv4_of(run, up.device)
+        if addr is None:
+            continue
+        mac = (_read(root / "sys/class/net" / up.device / "address") or "").strip().lower()
+        same = next((n for n in inside if addr in n.interface.network), None)
+        if (mac, str(addr)) in given:
+            looped.append(f"uplink {up.name} got its address {addr} from this box's own DHCP server: "
+                          f"{up.device} is plugged into the box's own network {given[mac, str(addr)] or 'inside'}")
+        elif same is not None:
+            shared.append(f"uplink {up.name}'s address {addr} lies in the box's own network {same.name} "
+                          f"({same.interface.network})")
+        else:
+            fine.append(f"{up.name} {addr}")
+    if looped:
+        return Check("uplink-address", "fail", "; ".join(looped + shared),
+                     "put that cable into the modem or the provider's box, not into a switch or a port of the inside network")
+    if shared:
+        return Check("uplink-address", "warn", "; ".join(shared),
+                     "the network in front of the box uses the same range, so part of it cannot be reached: give the inside "
+                     "network another one (Network, Interfaces); or the uplink's cable is in the inside network: put it into the modem")
+    return Check("uplink-address", "ok", "; ".join(fine) + ": outside the box's own networks" if fine
+                 else "no DHCP uplink has an address now")
+
+
 def check_dns_servers(root: Path, run: Run | None = None) -> Check:
     """With no [dns] upstream, no DoH and no Unbound, the box's DNS forwards to the servers the uplink learnt
     (swirlgate/uplink_dns.py). An uplink that is down, or a DHCP server or ISP that hands out none,
@@ -2121,6 +2214,11 @@ def check_dns_servers(root: Path, run: Run | None = None) -> Check:
     found = [ln.split()[1] for ln in text.splitlines() if ln.startswith("nameserver ")]
     if found:
         return Check("dns-servers", "ok", "learnt from the uplink: " + " ".join(found))
+    if held := uplink_dns.servers(root):
+        return Check("dns-servers", "warn", f"the resolver was not given the servers the uplink learnt ({' '.join(held)}): the "
+                                            f"file it reads ({uplink_dns.OUT}) is older, and names outside the box do not resolve",
+                     "it is written again within a minute (swirlgate-uplink-dns-look.timer), or at once by "
+                     "python3 -m swirlgate.uplink_dns (as root)")
     return Check("dns-servers", "warn", "[dns] upstream is empty and the uplink has learnt no DNS server: "
                                         "names outside the box do not resolve",
                  "set [dns] upstream (the DNS page), or bring the uplink up: networkctl status, "
@@ -2807,6 +2905,23 @@ def check_canary(root: Path, run: Run) -> Check:
     return Check("canary", "ok", " and ".join(parts) + " unused")
 
 
+def check_ppp_hooks(root: Path, who: tuple[int, set[int]] | None = None) -> Check:
+    """With a PPPoE uplink: can pppd, which is not root, run and read what is kept for it in /etc/ppp (swirlgate/ppp_files.py)?"""
+    ports = ppp_files.links(root)
+    if not ports:
+        return Check("ppp-hooks", "skip", "no PPPoE uplink on this box")
+    who = who or ppp_files.ids()
+    if who is None:
+        return Check("ppp-hooks", "skip", f"there is no user {ppp_files.USER} on this box")
+    names = ppp_files.passed_over(root, *who, ports)
+    if names:
+        return Check("ppp-hooks", "warn", f"pppd runs as {ppp_files.USER} and passes over what that user may not run or read: "
+                                          + ", ".join(names),
+                     "sudo chmod 755 <script> (a directory too), or sudo chmod 644 for options, after a look that no password is in "
+                     "it; what needs root goes into a path unit (docs/guides/uplink.md)", key="ppp-hooks:" + ",".join(sorted(names)))
+    return Check("ppp-hooks", "ok", "pppd can run and read what is kept for it in /etc/ppp")
+
+
 def _system_run(argv: list[str]) -> subprocess.CompletedProcess:
     # as apply.system_run: what drops to another user gets neither root's input nor its terminal
     apart = {"stdin": subprocess.DEVNULL, "start_new_session": True} if argv[0] == "setpriv" else {}
@@ -2820,7 +2935,7 @@ def run_all(root: Path = Path("/"), run: Run | None = None, is_root: bool | None
     return [check_sysctl(root), check_mounts(root), check_modules(root), check_sshd(root, run, is_root), check_updates(root, run),
             check_reboot(root), check_watchdog(root, run), check_packages(root, run, is_root), check_units(run), check_cron(root, run), check_boot_config(root, run), check_secure_boot(root), check_boot_entries(root), check_apparmor(root), check_sudo(root),
             check_listen(run, is_root, root), check_netflow(root, run), check_sandbox(root, run), check_suricata_ips(root, run), check_suricata_drops(root),
-            check_geoip(root), check_dns_servers(root, run), check_dns_feeds(root), check_notify(root), check_private_files(root), check_user_names(root),
+            check_geoip(root), check_ppp_hooks(root), check_uplink_address(root, run), check_dns_servers(root, run), check_dns_feeds(root), check_notify(root), check_private_files(root), check_user_names(root),
             check_brain_model(root, run, is_root), check_brain_limits(root), check_brain_agent(root, run, is_root), check_squid(root),
             check_console_cert(root, run), check_console_name(root, run), check_ddns(root, run),
             check_suricata_sources(root),

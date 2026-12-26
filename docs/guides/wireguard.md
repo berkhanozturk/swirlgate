@@ -76,7 +76,7 @@ exactly as it is — which is how a peer moves from another box:
    (`install -m 640 -o root -g systemd-network`),
 2. then apply the config with `preshared_key = true`.
 
-swirlgate finds the file there, keeps it, and points networkd at it. Apply it the other way round and
+Swirlgate finds the file there, keeps it, and points networkd at it. Apply it the other way round and
 swirlgate makes a fresh key, which the peer's other configs do not have.
 
 ## Handing a peer its key

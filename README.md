@@ -45,7 +45,7 @@ Debian-based | x86 | console for you | optional read-only MCP for agents$`\color
 
 <br>
 
-## Why swirlgate
+## Why Swirlgate
 
 <br>
 
@@ -150,7 +150,7 @@ in [`docs/`](docs/index.md) (`make docs` builds it).
 | **Inspection** | [Add-ons](docs/guides/addons.md) · [Suricata](docs/guides/suricata.md) · [Zeek](docs/guides/zeek.md) · [CrowdSec](docs/guides/crowdsec.md) · [Prometheus metrics](docs/guides/metrics.md) |
 | **Models and agents** | [MCP](docs/guides/mcp.md) · [For AI agents](docs/guides/agents.md) · [The brain](docs/guides/brain-overview.md) · [Notifications](docs/guides/notifications.md) |
 | **Keeping it running** | [Backup](docs/guides/backup.md) · [Snapshots](docs/guides/snapshots.md) · [OS updates](docs/guides/updates.md) · [Logs and disk writes](docs/guides/logs.md) · [UPS](docs/guides/ups.md) |
-| **Reference** | [Configuration](docs/reference/configuration.md) · [Command line](docs/reference/cli.md) · [Health checks](docs/reference/doctor.md) · [Release notes](docs/releases/0.0.65.md) |
+| **Reference** | [Configuration](docs/reference/configuration.md) · [Command line](docs/reference/cli.md) · [Health checks](docs/reference/doctor.md) · [Release notes](docs/releases/0.0.66.md) |
 | **How it works** | [Apply and rollback](docs/explanation/how-it-works.md) · [Hardening](docs/explanation/hardening.md) · [Hardware](docs/explanation/hardware.md) |
 | **Before you trust it** | [How it is built and tested](docs/explanation/how-it-is-built.md) · [Threat model: prompt injection](docs/explanation/threat-model.md) · [Compared with OPNsense, VyOS and OpenWrt](docs/explanation/compared.md) |
 
@@ -168,7 +168,7 @@ see [below](#reporting-a-security-problem).
 Want an add-on that is not there yet? A new one is contributed by pull request:
 [`dev/ADDONS.md`](dev/ADDONS.md) says what is accepted and which pieces an add-on has.
 
-swirlgate is meant to become a community project, and it starts with one maintainer. How somebody becomes a
+Swirlgate is meant to become a community project, and it starts with one maintainer. How somebody becomes a
 maintainer, who decides what until then, and the project's relation to money are in
 [`GOVERNANCE.md`](GOVERNANCE.md): all of swirlgate is free software, and what is free today stays free. How we treat
 each other is in [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
@@ -189,7 +189,7 @@ has the working rules, [`dev/`](dev/) the plans, roadmap and test notes, and
 
 <br>
 
-GPL-3.0-or-later — see [`LICENSE`](LICENSE). swirlgate runs on Debian and other people's free software
+GPL-3.0-or-later — see [`LICENSE`](LICENSE). Swirlgate runs on Debian and other people's free software
 (Suricata, Zeek, CrowdSec and the rest): [third-party licences](docs/explanation/third-party.md).
 
 <br>

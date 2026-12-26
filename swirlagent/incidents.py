@@ -116,6 +116,9 @@ class Incident:
     # firewall's) mode change raises nothing and repeats no urgent (pipeline.py `_old_evidence`)
     evidence_at: float | None = None
     urgent_told: bool = False
+    # The firewall did not take its verdict's message (a full budget), or it was dropped as too old: the owner has not
+    # heard of it, and the digest says so. Cleared by a verdict's message that went out
+    untold: bool = False
     # What "NOT isolated …" urgents already said for this incident ("<device>|<kind>|<why>"), and its
     # evidence time then: the same again, with nothing new, is not sent twice (defense.not_isolated_repeat)
     isolate_told: list = field(default_factory=list)
@@ -407,8 +410,8 @@ def newer_than(inc, change: float | None, seen: float | None = None, codes=None,
     mode change, a release). `change` is the change's time on the firewall's clock. Per code (`codes`: only those,
     else all): a firewall time is compared with `change` by the second (`at_or_after`); windowed evidence without one
     (an older firewall) only when it demonstrably grew after an earlier read made at or after `change` (that read's
-    time is the agent's clock: the two clocks are taken to agree, as NTP keeps them; the brain's own box takes its
-    time from the firewall on a direct link); other evidence (read from a mark: failed logins, refusals) by the poll
+    time is on the firewall's clock too: `add` moves it there from the agent's, which runs on when the box's clock is
+    set); other evidence (read from a mark: failed logins, refusals) by the poll
     that read it — against `change`, or when `seen` is given (a release: the agent-clock time of the round that
     learnt it) only from a later poll than that. True: newer; False: not; None: undecidable (windowed evidence the
     firewall gave no time for that was read again without demonstrably growing, and nothing else newer). A book of
@@ -989,7 +992,7 @@ class Book:
                                "first_failed_at": i.first_failed_at, "told": i.told,
                                "protected_rule": i.protected_rule, "defense_score": i.defense_score,
                                "evidence_at": i.evidence_at,
-                               "urgent_told": i.urgent_told, "isolate_told": i.isolate_told,
+                               "urgent_told": i.urgent_told, "untold": i.untold, "isolate_told": i.isolate_told,
                                "isolate_told_ev": i.isolate_told_ev, "offered_change": i.offered_change,
                                "code_at": dict(i.code_at),
                                "held_told": i.held_told, "tester": i.tester, "protected_src": i.protected_src,
@@ -1155,7 +1158,7 @@ def _from_row(row) -> Incident | None:
         inc.verdict_pending = (dict(vp) if isinstance(vp, dict) and isinstance(vp.get("cause"), str)
                                and all(_num(vp.get(k)) for k in ("at", "seen")) else None)
         inc.verdict_owed = owed_of(row.get("verdict_owed"))
-        for flag in ("defense", "fallback", "reported", "told", "protected_rule", "urgent_told",
+        for flag in ("defense", "fallback", "reported", "told", "protected_rule", "urgent_told", "untold",
                      "held_told", "tester", "timed", "protected_src", "until_lifted", "was_spared"):
             setattr(inc, flag, row.get(flag) is True)
         ev = row.get("evidence_at")

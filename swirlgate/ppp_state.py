@@ -1,8 +1,9 @@
 """What the PPPoE sessions' hooks noted, and everything the box does about it.
 
-pppd parses what the far end of the line sends, as root, so its unit is a closed sandbox: no systemd, no `/etc`, no
-`/run` but one directory (`DIR`). A hook leaves a note there and nothing else: `<ppp device>`, one `nameserver` line per
-server the provider gave, for a session that is up; no file for one that is down. After that it makes `MARKER`.
+pppd parses what the far end of the line sends, so it runs as a user of its own (`USER`) in a closed sandbox: no systemd, no
+file of root's, no `/run` but one directory (`DIR`), which is root's and open to that user's group. A hook leaves a note there
+and nothing else: `<ppp device>`, one `nameserver` line per server the provider gave, for a session that is up; no file for
+one that is down. After that it makes `MARKER`.
 swirlgate-uplink-dns.path starts swirlgate-uplink-dns.service, which runs this outside the sandbox:
 
 - the servers go to dnsmasq (swirlgate/uplink_dns.py) and to /etc/resolv.conf (`resolver`);
@@ -23,6 +24,7 @@ import contextlib
 import errno
 import json
 import os
+import pwd
 import re
 import signal
 import subprocess
@@ -36,6 +38,7 @@ from swirlgate import fsio, netparse, safefs
 
 DIR = Path("/run/swirlgate/uplink-dns")
 MARKER = ".changed"
+USER = "swirlgate-ppp"                                    # whose pppd is; root's in a session an older version started
 OPTIONS = Path("/run/swirlgate")                          # where modules/pppoe.py renders each session's options
 SEEN = Path("/run/swirlgate/uplink-sessions.json")        # the sessions each service was last told of
 UPNP_CONF = Path("/run/swirlgate/miniupnpd.conf")
@@ -85,6 +88,13 @@ def _server(token: str) -> str | None:
     return str(ip)
 
 
+def _owners() -> frozenset[int]:
+    """Who may have written a note. The directory itself is never pppd's."""
+    with contextlib.suppress(KeyError):
+        return frozenset({0, os.geteuid(), pwd.getpwnam(USER).pw_uid})
+    return frozenset({0, os.geteuid()})
+
+
 def read(root: Path = Path("/")) -> tuple[dict[str, Session], list[str]]:
     """(the sessions that are up by device, what was ignored and why)."""
     sessions: dict[str, Session] = {}
@@ -101,7 +111,7 @@ def read(root: Path = Path("/")) -> tuple[dict[str, Session], list[str]]:
         for name in names:
             try:
                 st = os.stat(name, dir_fd=fd, follow_symlinks=False)
-                raw = safefs.read_bytes(fd, name, limit=LIMIT, owners=owners)
+                raw = safefs.read_bytes(fd, name, limit=LIMIT, owners=_owners())
             except FileNotFoundError:
                 continue
             except OSError as e:
@@ -128,8 +138,8 @@ def read(root: Path = Path("/")) -> tuple[dict[str, Session], list[str]]:
 
 
 def take_marker(root: Path) -> bool:
-    """Take the marker away. False when it is still there, or may be: pppd owns the directory and can close it to a root
-    without capabilities. systemd sees the marker all the same and starts the step again at once."""
+    """Take the marker away. False when it is still there, or may be: pppd can put a directory of its own in its place,
+    which a root without capabilities cannot empty. systemd sees the marker all the same and starts the step again at once."""
     path = root / DIR.relative_to("/") / MARKER
     try:
         path.unlink(missing_ok=True)

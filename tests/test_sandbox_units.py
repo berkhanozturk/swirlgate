@@ -1,27 +1,35 @@
 """The units that read what the network sends stay sandboxed, and doctor notices one that is not."""
+import importlib.util
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from swirlgate import doctor
+from swirlgate import doctor, ppp_state
 
 SYSTEMD = Path(__file__).resolve().parent.parent / "packaging/systemd"
+_spec = importlib.util.spec_from_file_location("pppd_uid_filter", SYSTEMD.parent.parent / "tools/pppd_uid_filter.py")
+pppd_uid_filter = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(pppd_uid_filter)
 
 PPPD = {"CAP_NET_ADMIN", "CAP_NET_RAW"}
 DNSMASQ = {"CAP_NET_BIND_SERVICE", "CAP_NET_ADMIN", "CAP_NET_RAW", "CAP_SETUID", "CAP_SETGID"}
 def _pinned() -> dict[str, dict[str, str]]:
     pppd = {
-        "ReadWritePaths": "/proc/sys/net -/var/log/ppp-ipupdown.log", "ReadOnlyPaths": "/proc/sys",
-        "TemporaryFileSystem": "/run:mode=0755,size=1M,nr_inodes=256,nodev,nosuid,noexec",
-        "BindPaths": "/run/swirlgate/uplink-dns", "RuntimeDirectory": "swirlgate/uplink-dns",
-        "BindReadOnlyPaths": "-/run/swirlgate/pppoe.options /run/systemd/journal/dev-log /dev /sys", "PrivatePIDs": "yes",
+        "ReadWritePaths": "/proc/sys/net", "ReadOnlyPaths": "/proc/sys",
+        "TemporaryFileSystem": "/run:mode=1777,size=1M,nr_inodes=256,nodev,nosuid,noexec /var/log:ro,mode=0755 /root:ro,mode=0755",
+        "BindPaths": "/run/swirlgate/uplink-dns -/var/log/ppp-ipupdown.log", "AmbientCapabilities": "CAP_NET_ADMIN CAP_NET_RAW",
+        "BindReadOnlyPaths": "-/run/swirlgate/pppoe.options /run/systemd/journal/dev-log /dev /sys "
+                             "-%d/pppoe.secret:/etc/swirlgate/pppoe.secret", "PrivatePIDs": "yes",
+        "InaccessiblePaths": "-/etc/ppp/peers -/etc/chatscripts",
         "RestrictAddressFamilies": "AF_PPPOX AF_PACKET AF_NETLINK AF_INET AF_INET6 AF_UNIX",
         "SystemCallFilter": "@system-service", "DevicePolicy": "strict",
         "DeviceAllow": "/dev/ppp rw /dev/null rw /dev/zero rw /dev/full rw /dev/random r /dev/urandom r",
     }
-    template = pppd | {"BindReadOnlyPaths": "-/run/swirlgate/pppoe-%i.options /run/systemd/journal/dev-log /dev /sys"}
+    template = pppd | {"BindReadOnlyPaths": "-/run/swirlgate/pppoe-%i.options /run/systemd/journal/dev-log /dev /sys "
+                                            "-%d/pppoe.secret:/etc/swirlgate/pppoe-%i.secret"}
     dnsmasq = {"RestrictAddressFamilies": "AF_INET AF_INET6 AF_NETLINK AF_UNIX AF_PACKET",
                "SystemCallFilter": "@system-service", "PrivateDevices": "yes"}
     closed = "-/run/systemd/private -/run/dbus/system_bus_socket"
@@ -169,8 +177,108 @@ def test_pppd_runs_nothing_outside_its_sandbox_and_writes_no_file_of_servers(nam
     path = SYSTEMD / name
     assert [k for k in ("ExecStartPre", "ExecStartPost", "ExecStopPost", "StateDirectory") if settings(path, k)] == []
     (start,) = settings(path, "ExecStart")
-    assert start.split()[:4] == ["/usr/sbin/pppd", "nodetach", "nolog", "noresolvconf"]
-    assert settings(path, "RuntimeDirectoryPreserve") == ["yes"]        # a stopped session leaves the others their notes
+    assert start.split()[:7] == ["/usr/bin/setpriv", "--seccomp-filter", "/usr/lib/swirlgate/pppd-uid.bpf",
+                                 "/usr/sbin/pppd", "nodetach", "nolog", "noresolvconf"]
+
+
+@pytest.mark.parametrize("name,secret", [("swirlgate-pppoe.service", "pppoe"), ("swirlgate-pppoe@.service", "pppoe-%i")])
+def test_pppd_is_a_user_of_its_own_and_is_handed_its_password(name, secret):
+    path = SYSTEMD / name
+    assert settings(path, "User") == settings(path, "Group") == [ppp_state.USER]
+    assert settings(path, "SupplementaryGroups") == ["dip"]             # who may run Debian's pppd
+    assert settings(path, "LoadCredential") == [f"pppoe.secret:/etc/swirlgate/{secret}.secret"]
+    unit = path.read_text().split("[Service]")[0]
+    for key in ("After", "Wants"):
+        assert "swirlgate-pppd-prepare.service" in re.search(rf"^{key}=(.*)$", unit, re.M)[1].split()
+
+
+def test_what_pppds_user_finds_open_to_it():
+    """The notes' directory stays root's: a session an older version started is uid 0 without the right to write in a
+    directory of anybody else. systemd would give one of RuntimeDirectory= to the unit's user."""
+    packaging = SYSTEMD.parent
+    lines = [ln.split() for ln in (packaging / "tmpfiles/swirlgate-pppd.conf").read_text().splitlines() if not ln.startswith("#")]
+    assert ["d", str(ppp_state.DIR), "0775", "root", ppp_state.USER, "-"] in lines
+    assert ["z", "/dev/ppp", "0660", "root", ppp_state.USER, "-"] in lines
+    rule = (packaging / "udev/60-swirlgate-ppp.rules").read_text()      # and when the module is loaded by the first dial
+    assert f'GROUP="{ppp_state.USER}", MODE="0660", OPTIONS+="static_node=ppp"' in rule
+    assert not [f.name for f in SYSTEMD.glob("*") if f.is_file() and "swirlgate/uplink-dns" in words(f, "RuntimeDirectory")]
+    build, postinst = (packaging / "build-deb.sh").read_text(), (packaging / "debian/postinst").read_text()
+    for shipped in ("packaging/tmpfiles/swirlgate-pppd.conf", "packaging/udev/60-swirlgate-ppp.rules", "packaging/sysusers/swirlgate-ppp.conf",
+                    "tools/pppd_uid_filter.py"):
+        assert shipped in build
+    made = postinst.index(f"systemd-sysusers {ppp_state.USER}.conf")
+    assert made < postinst.index("udevadm control --reload") < postinst.index("systemctl restart swirlgate-uplink-dns.path")
+
+
+def test_pppds_user_has_one_definition_and_is_made_again_before_a_session_that_has_none():
+    """An upgrade cut off between unpack and configure leaves the new unit and no user."""
+    packaging = SYSTEMD.parent
+    (line,) = [ln for ln in (packaging / "sysusers/swirlgate-ppp.conf").read_text().splitlines() if not ln.startswith("#")]
+    assert line == f'u {ppp_state.USER} - "swirlgate PPPoE" /nonexistent /usr/sbin/nologin'
+    postinst = (packaging / "debian/postinst").read_text().replace("\\\n", " ")
+    assert not [ln for ln in postinst.splitlines() if "adduser" in ln.split("#")[0] and ppp_state.USER in ln]
+    prepare = SYSTEMD / "swirlgate-pppd-prepare.service"
+    assert settings(prepare, "ExecStart") == ["-/usr/bin/systemd-sysusers /usr/lib/sysusers.d/swirlgate-ppp.conf",
+                                              "/usr/bin/systemd-tmpfiles --create /usr/lib/tmpfiles.d/swirlgate-pppd.conf"]
+    assert "/etc" in words(prepare, "ReadWritePaths")                  # systemd-sysusers writes there
+
+
+def _answer(arch, number, *args):
+    """What the filter says to one call: the program run as the kernel would."""
+    f, at, held = pppd_uid_filter, 0, 0
+    data = {f.NUMBER: number, f.ARCH: arch} | dict(zip(f.ARGS, (*args, 0, 0, 0)))
+    while True:
+        code, yes, no, value = f.program()[at]
+        at += 1
+        if code == f.LOAD:
+            held = data[value]
+        elif code == f.IF_EQUAL:
+            at += yes if held == value else no
+        else:
+            return value
+
+
+@pytest.mark.parametrize("arch,getuid,geteuid,setuid,setresuid", [(0xC000003E, 102, 107, 105, 117), (0xC00000B7, 174, 175, 146, 147)],
+                         ids=["x86_64", "aarch64"])
+def test_the_filter_answers_the_calls_about_the_uid_and_lets_every_other_through(arch, getuid, geteuid, setuid, setresuid):
+    zero, allow, same = 0x00050000, 0x7FFF0000, 0xFFFFFFFF
+    assert {n for n in range(600) if _answer(arch, n) == zero} == {getuid, geteuid, setuid, setresuid}
+    assert {_answer(arch, n) for n in range(600)} == {zero, allow}
+    assert {_answer(0x40000003, n) for n in range(600)} == {allow}              # another architecture
+    assert _answer(arch, setuid, 65534) == _answer(arch, setuid, same) == allow
+    for uids in ((0, 0, 0), (same, 0, same), (same, same, same)):
+        assert _answer(arch, setresuid, *uids) == zero
+    for uids in ((65534, 65534, 65534), (same, 65534, same), (0, 0, 65534), (65534, 0, 0)):
+        assert _answer(arch, setresuid, *uids) == allow
+
+
+UNDER_THE_FILTER = """
+import ctypes, os, sys
+if os.getuid() == 0:                        # a build as root: what is asked below must not be allowed to it
+    os.setgroups([]); os.setresgid(65534, 65534, 65534); os.setresuid(65534, 65534, 65534)
+code = sys.stdin.buffer.read()
+class Program(ctypes.Structure):
+    _fields_ = [("length", ctypes.c_ushort), ("code", ctypes.c_char_p)]
+libc = ctypes.CDLL(None, use_errno=True)
+zero = ctypes.c_ulong(0)
+assert libc.prctl(38, ctypes.c_ulong(1), zero, zero, zero) == 0                                         # PR_SET_NO_NEW_PRIVS
+assert libc.prctl(22, ctypes.c_ulong(2), ctypes.byref(Program(len(code) // 8, code)), zero, zero) == 0    # PR_SET_SECCOMP
+def says(call, *args):
+    try:
+        call(*args)
+    except PermissionError:
+        return "refused"
+    return "done"
+real = [line.split()[1] != "0" for line in open("/proc/self/status") if line.startswith("Uid:")]
+print(os.getuid(), os.geteuid(), says(os.setuid, 0), says(os.seteuid, 0), says(os.setresuid, 0, 0, 0),
+      says(os.setuid, 65533), says(os.seteuid, 65533), says(os.setresuid, 65533, 65533, 65533), real)
+"""
+
+
+def test_a_process_under_the_filter_is_told_it_is_root_and_is_refused_any_other_uid():
+    """In the kernel of the machine this runs on, so a wrong number for its architecture shows."""
+    r = subprocess.run([sys.executable, "-c", UNDER_THE_FILTER], input=pppd_uid_filter.binary(), capture_output=True, timeout=30)
+    assert r.stdout.decode().split("\n")[0] == "0 0 done done done refused refused refused [True]", r.stderr.decode()
 
 
 @pytest.mark.parametrize("file,unit,caps", UNITS + JOBS, ids=[u[1] for u in UNITS + JOBS])
@@ -210,7 +318,7 @@ def test_no_unit_has_a_directory_of_its_own_inside_one_that_another_user_writes_
                 parents = {f"{base}/{d}" for d in Path(name).parents if d != Path(".")}
                 nested |= {name} if parents else set()
                 assert not parents & set(others), f"{path.name}: {key}={name}"
-    assert nested == {"swirlgate/uplink-dns", "swirlgate/multiwan", "swirlgate/backup"}       # below directories of root's
+    assert nested == {"swirlgate/multiwan", "swirlgate/backup"}       # below directories of root's
 
 
 def test_the_table_has_no_unit_this_file_does_not_check():

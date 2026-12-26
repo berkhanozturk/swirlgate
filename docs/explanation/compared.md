@@ -15,23 +15,23 @@ documentation is the source. A correction is welcome as a pull request.
 
 | You need | Look at | Why |
 |---|---|---|
-| A firewall many people have run for years | OPNsense, OpenWrt | OPNsense has released since 2015 and OpenWrt since 2004, both with large communities and many eyes on the code. swirlgate has one maintainer so far and a few public releases. |
-| Two uplinks with IPv6 on both, or a failover many people have run | OPNsense, VyOS, OpenWrt | Gateway groups in OPNsense, WAN load balancing in VyOS, the `mwan3` package in OpenWrt. swirlgate has [balancing and failover](../guides/multiwan.md) too, but for IPv4 only, and it is new and little tested. |
-| Two boxes that take over from each other | OPNsense, VyOS | CARP in OPNsense, VRRP with connection-state sharing in VyOS. swirlgate has no high availability. |
-| OSPF or BGP | VyOS, OPNsense | Part of VyOS itself; a plugin (FRR) in OPNsense. swirlgate has static routes only. |
-| A router that is also your Wi-Fi access point | OpenWrt | swirlgate has no Wi-Fi. It expects access points behind it. |
-| A small ARM or MIPS router, or a device you already own | OpenWrt | It runs on a very long list of consumer hardware. swirlgate is x86-64 only. |
-| A large catalogue of plugins or packages | OPNsense, OpenWrt | swirlgate's add-ons are a fixed set in the source tree. There is no plugin system. |
+| A firewall many people have run for years | OPNsense, OpenWrt | OPNsense has released since 2015 and OpenWrt since 2004, both with large communities and many eyes on the code. Swirlgate has one maintainer so far and a few public releases. |
+| Two uplinks with IPv6 on both, or a failover many people have run | OPNsense, VyOS, OpenWrt | Gateway groups in OPNsense, WAN load balancing in VyOS, the `mwan3` package in OpenWrt. Swirlgate has [balancing and failover](../guides/multiwan.md) too, but for IPv4 only, and it is new and little tested. |
+| Two boxes that take over from each other | OPNsense, VyOS | CARP in OPNsense, VRRP with connection-state sharing in VyOS. Swirlgate has no high availability. |
+| OSPF or BGP | VyOS, OPNsense | Part of VyOS itself; a plugin (FRR) in OPNsense. Swirlgate has static routes only. |
+| A router that is also your Wi-Fi access point | OpenWrt | Swirlgate has no Wi-Fi. It expects access points behind it. |
+| A small ARM or MIPS router, or a device you already own | OpenWrt | It runs on a very long list of consumer hardware. Swirlgate is x86-64 only. |
+| A large catalogue of plugins or packages | OPNsense, OpenWrt | Swirlgate's add-ons are a fixed set in the source tree. There is no plugin system. |
 | Everything from one command line, as on a carrier router | VyOS | Its whole configuration is one CLI with commit, compare and rollback to an earlier revision. |
-| A vendor and a support contract | OPNsense, VyOS | Both have a company behind them that sells support. swirlgate has none. |
-| A line faster than 2.5 Gbit/s | a project with users on such lines | swirlgate was measured up to 2.5 Gbit/s and says nothing above it. |
+| A vendor and a support contract | OPNsense, VyOS | Both have a company behind them that sells support. Swirlgate has none. |
+| A line faster than 2.5 Gbit/s | a project with users on such lines | Swirlgate was measured up to 2.5 Gbit/s and says nothing above it. |
 
 ## What swirlgate lacks
 
 Besides the rows above:
 
 - **Years.** No track record, no history of handled vulnerabilities, no independent audit.
-- **People.** swirlgate has one maintainer today. It is meant to become a community project, and that
+- **People.** Swirlgate has one maintainer today. It is meant to become a community project, and that
   starts with the people who join now (`CONTRIBUTING.md` and `GOVERNANCE.md` in the repository).
 - **A second line of work for the box.** No captive portal, no web proxy for users, no traffic accounting
   per user, no RADIUS.

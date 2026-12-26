@@ -70,7 +70,24 @@ def test_a_service_that_is_not_running_or_a_state_that_is_old_warns(tmp_path):
     old = doctor.check_multiwan(box(tmp_path / "old", ups=ups, age=600), runner(), NOW)
     assert old.level == "warn" and "stopped writing" in old.detail
     gone = doctor.check_multiwan(box(tmp_path / "gone"), runner(), NOW)
-    assert gone.level == "warn" and "has not written" in gone.detail
+    assert gone.level == "warn" and "has not written" in gone.detail and "not known yet" not in gone.detail
+
+
+def test_a_service_that_has_just_started_is_told_apart_from_one_that_writes_nothing(tmp_path):
+    root = box(tmp_path)
+    (root / "proc").mkdir()
+    (root / "proc/uptime").write_text("47.81 90.00\n")
+
+    def started(at, active="active"):
+        def run(argv):
+            if argv[:2] == ["systemctl", "show"]:
+                return subprocess.CompletedProcess(argv, 0, f"{at}\n", "")
+            return runner(active)(argv)
+        return doctor.check_multiwan(root, run, NOW)
+    early = started(41_300_000)
+    assert early.level == "warn" and early.detail.startswith("not known yet: the service started 6 s ago")
+    for c in (started(7_000_000), started(0), started("n/a"), started(41_300_000, "activating")):
+        assert c.level == "warn" and c.detail.startswith("the service has not written") and "systemctl status" in c.fix
 
 
 def test_the_shaper_on_one_uplink_only_is_a_warning_naming_the_other(tmp_path):

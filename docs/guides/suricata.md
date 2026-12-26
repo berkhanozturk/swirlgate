@@ -210,7 +210,7 @@ listed under `networks` or not), and `EXTERNAL_NET` is everything else (`!$HOME_
 none of your networks, such as another site behind a VPN or the subnet of a router in front of the box, is
 therefore *external* to Suricata, as it is to the firewall.
 
-swirlgate writes these variables, with every other address and port variable Suricata's own rules use
+Swirlgate writes these variables, with every other address and port variable Suricata's own rules use
 (`$HTTP_SERVERS`, `$DNS_SERVERS`, `$HTTP_PORTS`, …), into the `vars:` section of
 `/run/swirlgate/suricata.yaml`. Suricata reads that file when it starts and again when it reloads the rules
 (`systemctl reload swirlgate-suricata.service`, which the nightly update, a change of `drop`, `disable`, `enable`
@@ -383,10 +383,16 @@ by address (and by name when they have a static lease), and whether a severe ale
 and *not known* mean that the alert log could not be read back the whole 24 hours. The reason is the model's own words,
 shown as text: check it against the facts.
 
-**What is never proposed.** A rule written for attacks or malware. The firewall checks the answer itself against the
+**What is never proposed.** A rule written for an attack, for an attempt on a device or for malware. The firewall checks the answer itself against the
 table it sent, so this does not depend on the model: without it an attacker could get its own alert silenced by being
 loud. A rule counts as severe when
 
+- its class is not one of information, policy or protocol noise. These are the ones that may be proposed: *Not Suspicious
+  Traffic*, *Unknown Traffic*, *Potentially Bad Traffic*, *Misc activity*, *Generic ICMP event*, *Generic Protocol Command
+  Decode*, *Detection of a non-standard protocol or event*, *A TCP connection was detected*, *A client was using an unusual
+  port*, *Potential Corporate Privacy Violation* and *Device Retrieving External IP Address Detected*. Every other class is
+  never proposed whatever the severity, *Attempted Information Leak* (a device being looked over) for one, and neither is a
+  rule without a class or with one the firewall does not know;
 - its class or name has a word such as *trojan*, *malware*, *command and control*, *exploit*, *attack* or *scan*;
 - its severity is 1, unless its class is informational or about policy;
 - its alerts carry no severity, unless its class is informational or about policy;
@@ -543,7 +549,9 @@ packet, for as long as the connection lives — not just the first packet of a f
 firewall's own rules work. On a lightly loaded line that is normally invisible; on a box that also routes a
 busy backup it is not. The unit runs `Nice=5`, `CPUWeight=50` for that reason, and the queues cap at
 four workers however many cores the box has. If you only want to know what is happening, use `ids`:
-a copy of the traffic costs far less than a verdict on it.
+a copy of the traffic costs far less than a verdict on it. When the lines together carry more than the box can inspect,
+packets wait for the CPU, where SQM does not see them: [a measurement with two loaded
+uplinks](../explanation/hardware.md#suricata-inline-with-two-loaded-uplinks) shows how much, and which rates to set.
 
 ## It does not run as root
 
@@ -563,7 +571,7 @@ has what that user may do). What you can notice:
 
 | path | what |
 |---|---|
-| `/run/swirlgate/suricata.yaml` | swirlgate's include: the capture (af-packet in ids, nfq in ips), the rule files, the eve-log, the address and port variables (`HOME_NET` among them) |
+| `/run/swirlgate/suricata.yaml` | Swirlgate's include: the capture (af-packet in ids, nfq in ips), the rule files, the eve-log, the address and port variables (`HOME_NET` among them) |
 | `/run/swirlgate/suricata.env` | `HOME_NET` (the inside networks' subnets, through `--set`; the include holds the same value) and `$CAPTURE` (`--af-packet`, or one `-q` per queue) and, in ips mode, `$EXCEPTIONS` (the `--set` options above) |
 | `/etc/swirlgate/suricata.local.rules` | your rules; swirlgate creates the empty file and never writes it |
 | `/etc/suricata/drop.conf`, `disable.conf`, `enable.conf` | the tuning lists, read by `suricata-update` when it builds `suricata.rules`; swirlgate writes them only when `[suricata]` names the list |

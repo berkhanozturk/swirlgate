@@ -106,3 +106,9 @@ def test_status_says_the_unit_is_down_without_probing():
 def test_status_probes_when_the_unit_is_up():
     out = doh_status.status(Runner(code=0), probe=lambda: {"answered": True, "ms": 41, "error": None})
     assert out == {"active": True, "answered": True, "ms": 41, "error": None}
+
+
+def test_a_number_of_live_servers_in_other_digits_or_far_too_long_is_none():
+    for number in ("\u00b2", "\u0663", "9" * 5000):
+        log = f"dnscrypt-proxy is ready - live servers: {number}\n"
+        assert doh_status.live_servers(lambda argv: subprocess.CompletedProcess(argv, 0, log, "")) is None

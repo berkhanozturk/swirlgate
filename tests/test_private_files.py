@@ -121,6 +121,22 @@ def test_the_doctor_names_a_file_that_went_wide(tmp_path):
     assert c.level == "warn" and "/etc/swirlgate/swirlgate.toml" in c.detail
 
 
+def test_the_command_counts_what_it_changed_and_names_only_what_it_could_not(tmp_path, monkeypatch, capsys):
+    for i in range(3):
+        put(tmp_path, f"var/lib/swirlgate/history/{i}.toml")
+    settle = private_files.settle
+    monkeypatch.setattr(private_files, "settle", lambda: settle(tmp_path))
+    assert private_files.main([]) == 0
+    assert capsys.readouterr() == ("swirlgate: mode and owner set on 3 configuration files\n", "")
+    assert private_files.main([]) == 0 and capsys.readouterr() == ("", "")       # nothing to do, nothing to say
+    monkeypatch.setattr(private_files, "settle", lambda: (["/a"], ["/b: Read-only file system"]))
+    assert private_files.main([]) == 1
+    assert capsys.readouterr() == ("swirlgate: mode and owner set on 1 configuration file\n", "/b: Read-only file system\n")
+    assert private_files.main(["--verbose"]) == 1
+    assert capsys.readouterr().out == "/a: mode and owner set\nswirlgate: mode and owner set on 1 configuration file\n"
+    assert private_files.main(["--quiet"]) == 2 and "[--verbose]" in capsys.readouterr().err
+
+
 def test_the_package_and_the_installer_settle_instead_of_opening_the_config():
     for rel in ("packaging/debian/postinst", "installer/late.sh"):
         text = (REPO / rel).read_text()

@@ -1,0 +1,48 @@
+[system]
+hostname = "fw"
+timezone = "Europe/Berlin"
+
+[[port]]
+name = "nic0"
+mac = "02:00:00:00:00:01"
+
+[[port]]
+name = "nic1"
+mac = "02:00:00:00:00:02"
+
+[[zone]]
+name = "wan"
+masquerade = true
+
+[[zone]]
+name = "lan"
+input = "accept"
+
+[[network]]
+name = "wan"
+ports = ["nic0"]
+zone = "wan"
+proto = "dhcp"
+
+[[network]]
+name = "lan"
+ports = ["nic1"]
+zone = "lan"
+address = "192.0.2.1/24"
+
+[[forwarding]]
+src = "lan"
+dest = "wan"
+
+[dns]
+upstream = ["198.51.100.53"]
+rebind_domains = ["inside.example.org"]
+log_queries = true
+
+[[dns.feed]]
+name = "list"
+url = "https://lists.example.org/hosts.txt"
+
+[[dns_record]]
+name = "nas.example.org"
+ip = "192.0.2.10"

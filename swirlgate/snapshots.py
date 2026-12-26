@@ -98,6 +98,13 @@ def parse_snapper_config(text: str) -> dict[str, str]:
     return out
 
 
+def kept_pairs(config: dict) -> str:
+    """How many pre/post pairs snapper's cleanup keeps: NUMBER_LIMIT counts snapshots, and a pair is two. A range
+    ("10-20") counts by its upper end. "?" when the setting is missing or no number."""
+    top = str(config.get("NUMBER_LIMIT") or "").rpartition("-")[2]
+    return str(int(top) // 2) if top.isascii() and top.isdigit() else "?"
+
+
 def read_snapper_config(root: Path) -> tuple[bool, dict[str, str], str]:
     """(config exists, its keys, error or ""). Reading a file needs no command, so it is read
     directly — and it is what tells us whether asking snapper for a list makes sense at all."""

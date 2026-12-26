@@ -261,6 +261,16 @@ def test_the_notdone_notice_stays_silent_for_the_isolated_static_device(conn, se
     assert [m for m in sent.msgs[k:] if SRC in m[2]] == []
 
 
+def test_the_notes_of_isolations_that_ended_go_when_the_next_one_starts(conn, sent, tmp_path, monkeypatch):  # noqa: F811
+    b = Box(conn, tmp_path, monkeypatch, "management", None)
+    first = b.isolate()
+    actions.release(conn, first.id, actor="root", run=b.engine.nft, now=b.clock.now + 5)
+    b.clock.now += 10
+    second = b.isolate()
+    kept = [r["key"] for r in conn.execute("SELECT key FROM settings WHERE key LIKE 'isolate_addrs:%'")]
+    assert kept == [f"isolate_addrs:{second.id}"]
+
+
 def test_a_failed_note_never_turns_a_done_isolation_into_an_error(conn, sent, tmp_path, monkeypatch):  # noqa: F811
     """The note is written after the COMMIT and the nft load; when it raises ("database
     is locked") the isolation stands, the caller gets it, and a later message about the address is told as usual."""

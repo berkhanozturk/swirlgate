@@ -32,7 +32,8 @@ clients = ["laptop", "phone"]
   network.
 - **network** must not overlap a configured network or a WireGuard address. The box keeps the pool out
   of every drop list (block feeds, GeoIP, CrowdSec), so a feed can never lock the clients out.
-- **port**: 22, 53, 67, 123, 8080 and 8443 are taken by the box's own services. The firewall opens the
+- **port**: 22, 53, 67, 123, 8080 and 8443 are taken by the box's own services, and
+  5053 while `[[dns.doh]]` is set. The firewall opens the
   port on the uplink, the network that holds the default route. A box with no uplink in its config
   opens it on every interface.
 

@@ -12,6 +12,13 @@ Reasoning ("thinking") models are supported: the agent asks for room for the thi
 and when a reply is still cut off at that limit it asks once more with twice the room.
 A triage on a model you run yourself can take a minute or two; its budget allows for that.
 
+**Where to run it.** The agent sits on the firewall, so the model's machine is the only other machine the brain depends on.
+We recommend a machine that only serves the model, connected to the firewall by a cable of its own: a
+[network and a zone](networks.md) for that one link, with no forwarding to or from your other zones. Then no device on your
+LAN can reach the model server or put itself between it and the firewall, what the brain is shown stays on that cable, and an
+agent that was taken over can talk to that one machine and to nothing behind it. A model server on your LAN works too; a
+hosted model is the weakest of the three ([what leaves your network](brain-overview.md)).
+
 **What has been tested.** Every attack scenario the project has run so far used one model: the one of
 [the reference setup](#the-reference-setup). The longest of those runs took 36 hours on real hardware, with 47
 scripted attack episodes of 12 kinds: no attack went unanswered, and no device that was not attacking was acted on.
@@ -196,6 +203,14 @@ or a network of its own.
   calls and 3 minutes, a list of rules to silence 4 calls and 200 seconds, a digest and an incident report 20 calls and 5 minutes (one call at most 3 minutes of
   them: a model that hangs ends the task then); each tool result is cut to its share of the endpoint's `context_tokens`
   (*[cut N characters]* shows where). The brain makes one model call at a time.
+- **An attack cannot make it ask without end.** What happens on your network starts at most **12 triages** and
+  **6 incident reports** by the model in any hour, however many incidents there are and however they arrive: at most
+  264 model calls an hour (12 × 12 and 6 × 20), and far fewer when the model answers in a few steps. With a hosted model
+  this is what bounds the cost of an attack. Past the 12, an incident is reported with its signals only and the fixed
+  rules still act on it ([What the brain tells you](brain-messages.md)); past the 6, an incident's report is written
+  from the brain's own record. A checkup (every six hours) and a digest (once a day), both also when the brain comes
+  online, and rules to silence (when you ask) come on top; no incident starts them. The counts are kept in memory:
+  restarting the agent starts them again.
 - **It is optional everywhere.** If no model is set, the endpoint does not answer or the answer does not fit,
   nothing breaks: the agent's own checkup text goes out as it always did.
 

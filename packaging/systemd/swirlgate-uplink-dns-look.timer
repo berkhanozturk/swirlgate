@@ -1,0 +1,10 @@
+[Unit]
+Description=swirlgate: look at the uplink's DNS servers, every minute
+
+[Timer]
+OnBootSec=30
+OnUnitActiveSec=60
+AccuracySec=10
+
+[Install]
+WantedBy=timers.target

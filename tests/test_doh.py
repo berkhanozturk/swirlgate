@@ -2,7 +2,10 @@
 import base64
 from pathlib import Path
 
+import pytest
+
 from swirlgate import config
+from swirlgate.addons import ai
 from swirlgate.modules import doh
 
 PATH = Path("/run/swirlgate/dnscrypt-proxy.toml")
@@ -149,3 +152,44 @@ def test_the_install_clears_a_failure_of_the_units_it_masks():
     units = "dnscrypt-proxy.service dnscrypt-proxy.socket dnscrypt-proxy-resolvconf.service"
     mask, clear = text.index(f"systemctl mask {units}"), text.index(f"systemctl reset-failed {units}")
     assert mask < text.index("systemctl stop dnscrypt-proxy.socket dnscrypt-proxy.service") < clear
+
+
+# --- port 5053 ------------------------------------------------------------------------------------------------------
+
+SERVER = '[[dns.doh]]\nname = "cloudflare"\nurl = "https://cloudflare-dns.com/dns-query"\nip = "1.1.1.1"\n'
+ZONE = '[[zone]]\nname = "lab"\ninput = "accept"\noutput = "accept"\nforward = "accept"\n'
+WG = '[[wireguard]]\nname = "wg0"\naddress = "198.51.100.1/24"\nzone = "lab"\nlisten_port = 5053\n'
+OVPN = '[openvpn]\nzone = "lab"\nnetwork = "198.51.100.0/24"\nport = 5053\n'
+
+
+def _asked(text, running=None):
+    """What a new config is refused with, and that the check a boot runs has nothing to say."""
+    def load(t):
+        cfg, errors = config.loads(ZONE + t)
+        assert errors == [] and doh.MODULE.validate(cfg) == []
+        return cfg
+    return [str(e) for e in ai.config_errors(load(text), running=load(running) if running is not None else None)
+            if e.path == "dns.doh"]
+
+
+@pytest.mark.parametrize("other, named", [
+    (WG, "[[wireguard]] 'wg0' (listen_port 5053)"),
+    (OVPN, "[openvpn] (port 5053)"),
+    (OVPN + 'proto = "tcp"\n', "[openvpn] (port 5053)"),
+])
+def test_a_vpn_server_on_the_proxys_port_is_refused_with_both_named(other, named):
+    assert _asked(SERVER + other) == [
+        f"dns.doh: the proxy behind [[dns.doh]] listens on port 5053 inside the box and {named} wants it too: give that "
+        "server another port, or remove the DNS over HTTPS servers"]
+    assert _asked(other) == []                                          # no proxy, the port is free
+    assert _asked(SERVER + other.replace("5053", "5054")) == []
+
+
+def test_a_running_config_with_the_clash_keeps_booting_and_takes_an_unrelated_change():
+    assert _asked(SERVER + WG, running=SERVER + WG) == []
+    assert len(_asked(SERVER + WG, running=WG)) == len(_asked(SERVER + WG, running=SERVER)) == 1
+    assert len(_asked(SERVER + WG + OVPN.replace("198.51.100.0", "203.0.113.0"), running=SERVER + WG)) == 1
+
+
+def test_a_section_of_the_wrong_type_is_left_to_its_own_module():
+    assert _asked(SERVER + '[openvpn]\nroutes = 5\nport = "5053"\n') == []

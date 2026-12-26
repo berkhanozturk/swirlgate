@@ -252,3 +252,8 @@ def test_the_nav_links_to_it_under_system(env):
     client, csrf, stage, priv, running = env
     t = client.get("/snapshots").text
     assert 'href="/snapshots"' in t and 'class="active"' in t
+
+
+def test_the_page_counts_the_pairs_kept_and_not_snappers_number_of_snapshots(env):
+    client, *_ = env
+    assert "The newest 10 pairs are kept" in client.get("/snapshots").text      # the fake box has NUMBER_LIMIT=20

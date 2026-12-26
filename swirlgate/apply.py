@@ -2077,13 +2077,6 @@ def _fallback_candidates(paths: Paths, modules: list[Module] | None, history_tri
         pass
 
 
-def _pick_fallback(paths: Paths, modules: list[Module] | None) -> tuple[dict, Config | None]:
-    """The first of `_fallback_candidates`, or a record with nothing in it and no config."""
-    for record, cfg in _fallback_candidates(paths, modules):
-        return record, cfg
-    return _fallback_record(paths), None
-
-
 def _activatable(cfg: Config, paths: Paths, run: Run, modules: list[Module] | None) -> None:
     """Raises when activating `cfg` would be refused: the checks `activate` runs first, before anything on the box
     is touched (a NIC renamed, a file installed)."""

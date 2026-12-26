@@ -113,7 +113,7 @@ def examine(text: str) -> tuple[config.Config | None, list[Problem], list[str]]:
     """`text` as the boot reads it: the config (None when there is a problem), each problem, and what was only
     rewritten into its plain form."""
     try:
-        data = tomllib.loads(text)
+        data = config.document(text)
     except tomllib.TOMLDecodeError as e:
         line = re.search(r"line (\d+)", str(e))
         return None, [Problem("", f"not valid TOML: {e}", int(line.group(1)) if line else None)], []

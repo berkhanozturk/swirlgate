@@ -38,7 +38,7 @@ from swirlgate import (__version__, actions, addon_summary, audit, bootmark, bra
                        status, storage, sysinfo, users)
 from swirlgate.modules import ups
 from swirlgate.web.bodyguard import BodyGuard
-from swirlgate.web import signin_wait
+from swirlgate.web import login_rows, signin_wait
 from swirlgate.web.hostcheck import HostCheck
 from swirlgate.web.staging import MOVED_UNDER_STAGED, NO_PORT_MATCHES, NOTHING_TO_ROLL_BACK, REBASE_REFUSED, SWEEP_FAILED, SWEEP_REMOVED, Staging, apply_audit_detail, apply_failed
 
@@ -190,6 +190,10 @@ TEMPLATES.env.filters["level"] = lambda value, key: sysinfo.level(key, value)
 SESSION_COOKIE = "swirlgate_session"
 FAIL_LIMIT = 5
 FAIL_WINDOW = 60
+# Sources whose tries are kept in memory, the one longest without a try forgotten first. Each new source costs a
+# password check, so the ones a flood pushes out are older than FAIL_WINDOW or gain nothing the flood does not have.
+FAIL_SOURCES = 4096
+LIMITED_ROWS = 60              # `login.limited` audit rows a minute, all addresses together
 _LOG_USER = re.compile(r"[^A-Za-z0-9._-]")
 
 
@@ -361,6 +365,14 @@ def create_app(state_dir: Path | None = None, staging: Staging | None = None,
     # (the tests drive it without a thread).
     own_sampler = sampler or sysinfo.Sampler(sys_root)
 
+    def count_failed(detail: str) -> None:          # from a timer's thread too: a connection of its own
+        c = db.connect(state)
+        try:
+            audit.record(c, audit.NOT_SIGNED_IN, login_rows.MORE, detail)
+        finally:
+            c.close()
+    failed_rows = login_rows.FailedSignins(count_failed)
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         # a lifespan, not add_event_handler("startup"): Starlette 1.x removed the event handlers
@@ -370,6 +382,7 @@ def create_app(state_dir: Path | None = None, staging: Staging | None = None,
         flush = getattr(_app.state, "mcp_flush", None)      # the brain's counted read calls, written when the process stops
         if flush is not None:
             flush()
+        failed_rows.flush()
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
@@ -390,8 +403,10 @@ def create_app(state_dir: Path | None = None, staging: Staging | None = None,
     app.state.sys_root = sys_root
     app.state.sampler = own_sampler
     app.state.state_dir = state
+    app.state.failed_rows = failed_rows
     app.state.brain_throttle = brain.Throttle()      # brain.refused's rhythm
     failures: dict[str, list[tuple[float, str]]] = {}      # key -> (slot, account name) of the tries in the window
+    app.state.signin_failures = failures
     failures_lock = threading.Lock()
     ladder = signin_wait.Ladder(state)                      # the wait that grows (database; a restart keeps it)
     app.state.signin_ladder = ladder
@@ -411,8 +426,10 @@ def create_app(state_dir: Path | None = None, staging: Staging | None = None,
         with failures_lock:
             if ladder.remaining(source, kind) > 0:
                 return None
-            recent = [e for e in failures.get(key, []) if now - e[0] < FAIL_WINDOW]
-            failures[key] = recent
+            recent = [e for e in failures.pop(key, []) if now - e[0] < FAIL_WINDOW]
+            failures[key] = recent                 # taken out above: the dict stays in the order of the last try
+            if len(failures) > FAIL_SOURCES:
+                del failures[next(iter(failures))]
             if len(recent) >= FAIL_LIMIT:
                 return None
             recent.append((now, name))
@@ -768,8 +785,11 @@ def create_app(state_dir: Path | None = None, staging: Staging | None = None,
         if slot is None:
             log_login("throttled", ip, username)
             # A refused try is evidence for the brain too, at the rate the console itself allows tries (the
-            # name goes in as the journal line has it: only the characters a user name may have)
-            if app.state.brain_throttle.allow(f"{ip}:login.limited", FAIL_LIMIT, time.time(), FAIL_WINDOW):
+            # name goes in as the journal line has it: only the characters a user name may have). Per source as the
+            # limit counts it, and bounded for all of them: a refused try costs its sender nothing.
+            allow, now = app.state.brain_throttle.allow, time.time()
+            if (allow(f"{signin_wait.source_of(ip)}:login.limited", FAIL_LIMIT, now, FAIL_WINDOW)
+                    and allow("login.limited", LIMITED_ROWS, now, FAIL_WINDOW)):
                 audit.record(conn, audit.NOT_SIGNED_IN, "login.limited", audit.login_detail(ip, username))
             wait = wait_for(key)
             response = render(request, "login.html", 429, username=username, next=safe_next(next),
@@ -783,7 +803,8 @@ def create_app(state_dir: Path | None = None, staging: Staging | None = None,
             raise
         if user is None:
             settle(key, slot, "wrong", name)
-            audit.record(conn, audit.NOT_SIGNED_IN, "login.fail", audit.login_detail(ip, username))
+            if failed_rows.listed(signin_wait.source_of(ip)):
+                audit.record(conn, audit.NOT_SIGNED_IN, "login.fail", audit.login_detail(ip, username))
             log_login("failed", ip, username)
             return render(request, "login.html", 401, username=username, next=safe_next(next),
                           error="Wrong username or password.")

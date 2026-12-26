@@ -21,8 +21,9 @@ This is the entry page of the brain guide: what the brain is and is not, and a m
   what the agent is told to do.
 - **It uses the door that already exists.** The brain talks to `/mcp` like any
   [MCP client](mcp.md), with a credential of its own kind that works only on this box. There is no second API.
-- **It is shut in.** The agent cannot read the firewall's configuration, secrets or logs, holds none of your notification
-  secrets, and can connect to nothing but the console and your model
+- **It is shut in.** The agent's process can open none of the firewall's files: not the configuration, not a secret, not a
+  log. It learns what the console answers it, and [your permissions](brain-permissions.md#the-groups) decide what that is.
+  It holds none of your notification secrets, and can connect to nothing but the console and your model
   ([Hardening](../explanation/hardening.md#in-place-the-agent-on-the-box)).
 - **It sees and cuts only what passes through the firewall.** On a flat network (one switch or access point
   behind one port of the box) an infected device can scan and reach its neighbours without the brain seeing

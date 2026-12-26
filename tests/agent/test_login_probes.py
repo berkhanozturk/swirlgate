@@ -109,3 +109,10 @@ def test_marks_of_a_tester_reach_the_refused_rows_too():
     rows = [row(i, "login.limited", tester=True, unknown_user=True) for i in range(1, 9)]
     [s], _ = signal(rows)
     assert s.facts["tester"] is True
+
+
+def test_the_failures_the_firewall_only_counted_are_counted_and_belong_to_no_single_device():
+    unlisted = row(9, "login.fail.more", detail="12 more failed sign-ins from 9 sources in this minute were not listed")
+    [s], _ = signal([row(1), row(2), unlisted])
+    assert (s.host, s.facts["count"]) == ("box", 14)
+    assert signal([row(1), row(9, "login.fail.more", detail="99 more, says somebody")])[0] == []

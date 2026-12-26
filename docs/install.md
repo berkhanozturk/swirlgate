@@ -28,7 +28,7 @@ Tab) and press Enter to go on. Then:
    the box's screen and, once it has a key, over SSH. It may read the system journal without sudo
    (`journalctl -b`; group `systemd-journal`). On a box installed from an older ISO:
    `sudo usermod -aG systemd-journal swirlgateadmin`, then log in again.
-4. **swirlgate:** installed, with a factory config — every wired NIC a port pinned by MAC and named by
+4. **Swirlgate:** installed, with a factory config — every wired NIC a port pinned by MAC and named by
    bus order: `nic0` the WAN (DHCP client), `nic1` the LAN (`192.168.2.1/24`, DHCP for its devices),
    every other port down ([First setup](first-setup.md) has the table) — and `[system] keymap` set to
    the layout you chose, so the box's own screen uses the same keyboard the password was typed on.
@@ -215,8 +215,11 @@ that forwards for containers or VMs, keeps its forwarding and its networkd files
    `/run/systemd/networkd.conf.d/swirlgate.conf`, the ones that turn forwarding on) and networkd is reloaded
    without them, so neither a reload nor a restart of networkd turns forwarding on again; files of your own
    there stay. The bridges of step 2 are deleted, and the switches of step 1 are written once more.
-5. Only then are swirlgate's nft tables deleted (CrowdSec's too): the box never routes without its rules.
-6. The config, the history, the accounts and the port-naming `.link` files are deleted. On a box installed from the
+5. With several uplinks ([Multi-WAN](guides/multiwan.md)), its policy rules (`ip rule`, priorities 100 to 399), the uplinks'
+   routing tables, its routes in the main table and its copies of the PPPoE addresses on `lo` go, and `/etc/resolv.conf`,
+   which named the box's own resolver, is again the file from before.
+6. Only then are swirlgate's nft tables deleted (CrowdSec's too): the box never routes without its rules.
+7. The config, the history, the accounts and the port-naming `.link` files are deleted. On a box installed from the
    ISO, `/var/lib/swirlgate` is a btrfs subvolume of its own (mounted by `/etc/fstab`): a mount point cannot be
    removed, so the purge empties it, dotfiles too, and leaves the empty directory mounted. Nothing is unmounted,
    `/etc/fstab` and the subvolume stay.
@@ -241,7 +244,7 @@ To keep a log of a purge run remotely, start it in a unit of its own:
 read `journalctl -u purge-swirlgate` from the box's screen.
 
 VLANs networkd created stay until a reboot (networkd
-does not delete a device whose file went away); none of them routes. swirlgate ships no sysctl file that turns
+does not delete a device whose file went away); none of them routes. Swirlgate ships no sysctl file that turns
 forwarding on, so after a reboot it stays off unless something else on the box turns it on.
 
 An upgrade stops

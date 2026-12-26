@@ -24,11 +24,11 @@ DEFAULT_PATH = Path("/etc/swirlgate/swirlgate.toml")
 NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,9}\Z")       # fits IFNAMSIZ with a "br-" prefix
 MAC_RE = re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}\Z")
 HOSTNAME_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\Z")
-PORTSPEC_RE = re.compile(r"^\d{1,5}(-\d{1,5})?(,\d{1,5}(-\d{1,5})?)*\Z")
+PORTSPEC_RE = re.compile(r"^\d{1,5}(-\d{1,5})?(,\d{1,5}(-\d{1,5})?)*\Z", re.ASCII)       # nft reads no other digits
 RULE_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,32}\Z")   # lands in nft comments: no quotes
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d\Z", re.ASCII)       # systemd reads no other digits
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
-PORTRANGE_RE = re.compile(r"^\d{1,5}(-\d{1,5})?\Z")
+PORTRANGE_RE = re.compile(r"^\d{1,5}(-\d{1,5})?\Z", re.ASCII)
 ZERO_LED_PORT_RE = re.compile(r"(?<![0-9])0[0-9]")
 ZERO_LED_PORT = 'write a port without a leading zero ("443", not "0443"): nft reads a number that starts with 0 as octal'
 
@@ -98,7 +98,7 @@ BLOCK_NAME_RE = re.compile(rf"^(?:{_BLOCK_LABEL}\.)+[a-z][a-z0-9-]{{0,62}}\Z")
 NEVER_BLOCK = frozenset({"localhost", "localhost.localdomain", "local", "broadcasthost", "ip6-localhost",
                          "ip6-loopback"})
 ENDPOINT_RE = re.compile(r"^[A-Za-z0-9.-]{1,253}:\d{1,5}\Z")
-LEASE_RE = re.compile(r"^(?:\d+[mhd]|infinite)\Z")
+LEASE_RE = re.compile(r"^(?:\d+[mhd]|infinite)\Z", re.ASCII)       # nor does dnsmasq
 # The export feeds' collector: an IPv4 address or a DNS name, and a port. An address keeps working
 # when DNS does not; a name follows the collector when its address changes. pmacctd resolves a name
 # when it starts, systemd-journal-upload at each connect.
@@ -210,11 +210,18 @@ class Network:
 
     @property
     def interface(self) -> ipaddress.IPv4Interface | None:
-        return ipaddress.IPv4Interface(self.address) if self.address else None
+        """None without an address, and for one that is none: `validate` names that one and has to get past it."""
+        try:
+            return ipaddress.IPv4Interface(self.address) if self.address else None
+        except ValueError:
+            return None
 
     @property
     def interface6(self) -> ipaddress.IPv6Interface | None:
-        return ipaddress.IPv6Interface(self.address6) if self.address6 else None
+        try:
+            return ipaddress.IPv6Interface(self.address6) if self.address6 else None
+        except ValueError:
+            return None
 
     @property
     def v6_uplink(self) -> bool:
@@ -1160,20 +1167,88 @@ def names_this_box(url) -> bool:
     return a.is_loopback or a.is_unspecified
 
 
+def address_in_disguise(host: str) -> str | None:
+    """The IPv4 address the resolver reads `host` as, when it is not written as one; None for a plain address and for a
+    name. The C library takes fewer than four parts, a bare number, hex and octal parts: `10.1`, `3232235786`,
+    `0xc0.0.2.10`, and `192.0.2.010` is 192.0.2.8. Nothing is looked up."""
+    if _ip(host, BOTH) is not None or not re.fullmatch(r"[0-9A-Fa-fXx.]+", host):
+        return None
+    try:
+        return socket.inet_ntoa(socket.inet_aton(host))
+    except OSError:
+        return None
+
+
+def _read_as_another(host) -> str | None:
+    address = address_in_disguise(host) if isinstance(host, str) else None
+    return None if address is None else (f"the resolver reads the host '{host}' as the address {address}: write the "
+                                         "address you mean in its plain form, four decimal numbers without leading zeros")
+
+
 def fetch_url_errors(cfg: "Config", running: "Config | None" = None) -> list["ConfigError"]:
     """A URL the box fetches as root (a webhook channel, a block feed, a DNS feed) must not name the box itself:
-    the services that listen on the loopback only are not for whoever can set a URL in the console. Checked for
-    a new config only, with the other new-config checks and never in `validate`, which also runs at boot: a
-    running config that already has such a URL keeps booting, and that URL is let through."""
-    def urls(c):
-        if c is None:
-            return []
+    the services that listen on the loopback only are not for whoever can set a URL in the console. Nor may the host of
+    such a URL, or of the log export's, be a text host_errors refuses: the rule is one for both. Checked for
+    a new config only, with the other new-config checks and never in `validate`, which also runs at boot: a running config
+    that already has such a URL keeps booting, and that URL is let through."""
+    def fetched(c):
         return ([(f"notify[{i}].url", n.url) for i, n in enumerate(c.notify)]
                 + [(f"block_feed[{i}].url", f.url) for i, f in enumerate(c.block_feeds)]
                 + [(f"dns.feed[{i}].url", f.url) for i, f in enumerate(c.dns.feed)])
-    had = {u for _, u in urls(running)}
-    return [ConfigError(path, "the address is this box itself; a URL the box fetches names another machine")
-            for path, u in urls(cfg) if u not in had and names_this_box(u)]
+
+    def posted(c):                      # `validate` refuses the box itself here
+        return [("journal_export.url", c.journal_export.url)] if c.journal_export is not None else []
+    had = {u for _, u in fetched(running) + posted(running)} if running is not None else set()
+    out = [ConfigError(path, "the address is this box itself; a URL the box fetches names another machine")
+           for path, u in fetched(cfg) if u not in had and names_this_box(u)]
+    named = {e.path for e in out}
+    for path, u in fetched(cfg) + posted(cfg):
+        m = re.match(r"https?://([A-Za-z0-9.-]+)", u) if isinstance(u, str) and u not in had else None
+        why = _read_as_another(m[1]) or not_quite_an_address(m[1]) if m is not None and path not in named else None
+        if why is not None:
+            out.append(ConfigError(path, why))
+    return out
+
+
+def not_quite_an_address(host) -> str | None:
+    """What is wrong with a host of digits and dots only that is no IPv4 address, None for anything else. Such a text has
+    the shape of a host name, and the C library reads it its own way: 192.0.2.010 is 192.0.2.8 there, 192.0.2 is
+    192.0.0.2."""
+    if not isinstance(host, str) or not re.fullmatch(r"[0-9.]+", host) or _ip(host) is not None:
+        return None
+    why = ("a part has a leading zero, and the resolver reads that part as octal"
+           if any(len(part) > 1 and part[0] == "0" for part in host.split("."))
+           else "an address is four numbers from 0 to 255")
+    return f"'{host}' looks like an IPv4 address but is not one: {why}"
+
+
+def host_errors(cfg: "Config", running: "Config | None" = None) -> list["ConfigError"]:
+    """The settings that take a host name or an address, with a value that is no plain address and that the resolver
+    would read as one (`address_in_disguise`), or that only looks like one (`not_quite_an_address`). Checked for a
+    new config only, with the other new-config checks and never in `validate`, which also runs at boot: a running config
+    that already has such a value keeps booting, and that value is let through."""
+    def hosts(c):
+        if c is None:
+            return []
+        out = [(f"ntp.servers[{i}]", s) for i, s in enumerate(c.ntp.servers)] \
+            if c.ntp is not None and isinstance(c.ntp.servers, list) else []
+        out += [(f"wireguard_peer[{i}].endpoint", p.endpoint.rpartition(":")[0])
+                for i, p in enumerate(c.wireguard_peers) if isinstance(p.endpoint, str)]
+        # `validate` refuses some of these two already, also in a running config: what it says is not said twice
+        out += [(f"ipsec[{i}].remote", t.remote) for i, t in enumerate(c.ipsec)
+                if isinstance(t.remote, str) and _peer_ok(t.remote)]
+        if c.netflow is not None and _collector_problem(c.netflow.collector) is None:
+            out.append(("netflow.collector", c.netflow.collector.rpartition(":")[0]))
+        if c.backup is not None:
+            out.append(("backup.nfs_server", c.backup.nfs_server))
+        for section, key in (("ups", "server"), ("openvpn", "host")):
+            s = c.extra.get(section)
+            if isinstance(s, dict):
+                out.append((f"{section}.{key}", s.get(key)))
+        return out
+    had = {h for _, h in hosts(running)}
+    return [ConfigError(path, why) for path, h in hosts(cfg)
+            if (why := not_quite_an_address(h) or _read_as_another(h)) is not None and h not in had]
 
 
 def argument_name_errors(cfg: "Config", running: "Config | None" = None) -> list["ConfigError"]:
@@ -1203,6 +1278,37 @@ def duplicate_errors(cfg: "Config", running: "Config | None" = None) -> list["Co
     had, now = counts(running), counts(cfg)
     return [ConfigError("wireguard_peer", f"name '{name}' used twice on {iface}")
             for (iface, name), n in sorted(now.items(), key=str) if n > 1 and n > had.get((iface, name), 0)]
+
+
+def unreachable(url) -> bool:
+    """A URL whose host or port no connection can be made to, though it has the shape `validate` asks for: brackets
+    without an IPv6 address in them, a port that is not 1-65535, or one in other digits than 0-9."""
+    m = re.match(r"https?://(?P<host>[^/\[\]:]*|\[[^\]]*\])(?::(?P<port>[^/]*))?(?:/|\Z)", url if isinstance(url, str) else "")
+    if m is None:
+        return False
+    if m["host"].startswith("[") and _ip(m["host"][1:-1], (6,)) is None:
+        return True
+    return m["port"] is not None and not (re.fullmatch(r"[0-9]{1,5}", m["port"]) and 1 <= int(m["port"]) <= 65535)
+
+
+def unreachable_errors(cfg: "Config", running: "Config | None" = None) -> list["ConfigError"]:
+    """The URLs the box connects to and the export feeds' collectors that `unreachable` is true for. Checked for a new
+    config only, with the other new-config checks and never in `validate`, which also runs at boot: a box whose feed
+    never worked keeps booting."""
+    def urls(c):
+        if c is None:
+            return []
+        out = [(f"notify[{i}].url", n.url) for i, n in enumerate(c.notify)]
+        out += [(f"block_feed[{i}].url", f.url) for i, f in enumerate(c.block_feeds)]
+        out += [(f"dns.feed[{i}].url", f.url) for i, f in enumerate(c.dns.feed)]
+        if c.journal_export is not None:
+            out.append(("journal_export.url", c.journal_export.url))
+        if c.netflow is not None and isinstance(c.netflow.collector, str):
+            out.append(("netflow.collector", f"http://{c.netflow.collector}"))
+        return out
+    had = {u for _, u in urls(running)}
+    return [ConfigError(path, "nothing can be reached there: an IPv6 address in brackets, a port from 1 to 65535")
+            for path, u in urls(cfg) if u not in had and unreachable(u)]
 
 
 def wake_network(cfg: "Config") -> "Network | None":
@@ -1541,8 +1647,31 @@ def _parse(data: dict) -> tuple[Config, list[ConfigError]]:
     return cfg, errors
 
 
+DEPTH_MAX = 32               # tables and lists inside one another; the deepest key of the config is a few levels down
+
+
+def document(text: str) -> dict:
+    """The TOML document in `text`. Raises tomllib.TOMLDecodeError for every text that is none. The library lets the
+    errors of Python itself out for a number too long to convert and for lists nested past the stack, and it takes a
+    dotted key of any length, which nests deeper than what walks the document can follow."""
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        raise
+    except RecursionError:
+        raise tomllib.TOMLDecodeError("nested too deeply") from None
+    except ValueError:
+        raise tomllib.TOMLDecodeError("a number with too many digits") from None
+    level: list = [data]
+    for _ in range(DEPTH_MAX):
+        level = [v for x in level for v in (x.values() if isinstance(x, dict) else x) if isinstance(v, (dict, list))]
+        if not level:
+            return data
+    raise tomllib.TOMLDecodeError("nested too deeply")
+
+
 def loads(text: str) -> tuple[Config, list[ConfigError]]:
-    return parse(tomllib.loads(text))
+    return parse(document(text))
 
 
 _AT_RE = re.compile(r"\s*\(at line (\d+), column (\d+)\)\s*$")

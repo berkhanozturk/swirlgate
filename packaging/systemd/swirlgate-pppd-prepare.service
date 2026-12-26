@@ -1,0 +1,36 @@
+# What a PPPoE session needs to be there before pppd, which is not root, starts: its user, the directory for its hooks'
+# notes, /dev/ppp and the hooks' log open to it (packaging/tmpfiles/swirlgate-pppd.conf). Started before each start of a session.
+# The user is made by the package's postinst. A box that went down between the unpacking of an upgrade and that has the new
+# unit and no user, and could not dial. systemd-sysusers.service does not help there: it runs at a boot only when /usr is newer
+# than /etc/.updated, and dpkg does not touch the time of /usr.
+[Unit]
+Description=swirlgate: make ready what the PPPoE sessions use
+RequiresMountsFor=/var/log
+
+[Service]
+Type=oneshot
+ExecStart=-/usr/bin/systemd-sysusers /usr/lib/sysusers.d/swirlgate-ppp.conf
+ExecStart=/usr/bin/systemd-tmpfiles --create /usr/lib/tmpfiles.d/swirlgate-pppd.conf
+TimeoutStartSec=30
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER
+ProtectSystem=strict
+ReadWritePaths=/run /dev /var/log /etc
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM

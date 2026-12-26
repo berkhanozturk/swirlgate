@@ -70,6 +70,11 @@ The header comment of `tests/vm/bench.sh` lists them; `bench.sh` with no argumen
   or apply path.
 - The feature suites: `hostname`, `builtins`, `vlan`, `records`, `blocklist`, `doh`, `ntp`, `pppoe`, `sqm`,
   `suricata`, `zeek`, `unbound` (the others, `openvpn`, `metrics`, `mac`, `wg`, `policy`, `mdns`, `counters`, …, are listed in the header of `tests/vm/bench.sh`).
+- `pppoe-sandbox`: the part of `pppoe` that acts as a taken-over pppd (files, systemd, sockets), alone and in a minute. On a
+  package whose pppd is root it fails, which shows that it looks. What it tries runs with pppd's user, groups, capabilities and
+  namespaces and without its system call filters, so it is allowed more than a taken-over pppd would be. `pppoe-line` needs `kea-dhcp6-server` and `radvd`, as `v6`.
+- `multiwan-purge`: purges the package while several uplinks are in use, twice, and installs it again from `/opt/swirlgate/dist`, so
+  the `.deb` of the installed version has to be there.
 - `actions`: timed actions; see its line in the header of `tests/vm/bench.sh`.
 - The brain suites, `brain`, `brain-agent`, `brain-drill`, `brain-caps`, `brain-watchdog` and `brain-addon`, run on the
   bench host alone, as the product does: the agent is installed and switched on here. They need the .deb installed, the

@@ -3,7 +3,7 @@
 <div class="admonition abstract" markdown>
 <p class="admonition-title"><strong>In short</strong></p>
 
-One Proxmox node, several segments (inference servers, storage, management), and a Swirlgate VM that is the
+One Proxmox node, several segments (inference servers, storage, management), and a swirlgate VM that is the
 only way from one segment to another. Every segment is a bridge with no physical port; the VM has one NIC
 on each, routes between them, and filters, inspects and logs what crosses. This page is the layout that was
 built and measured, the settings it used, a complete config, and what it does not cover.
@@ -94,10 +94,10 @@ qm create 200 --name swirlgate --ostype l26 --machine pc --bios seabios \
 | BIOS | SeaBIOS (legacy) | The ISO was installed in a SeaBIOS VM (MBR disk, no EFI partition) and in a UEFI VM with Secure Boot on; the rest of this guide's setup ran on SeaBIOS only. UEFI on Proxmox needs `--bios ovmf` and an EFI disk. On SeaBIOS `swirlgate doctor` says `WARN secure-boot: booted in legacy BIOS mode`. |
 | Boot on host start | `onboot` is yours | A firewall VM that comes up after the VMs behind it leaves them without a gateway for a while: give it `--startup order=1`. Not tested. |
 
-On a virtio NIC Swirlgate leaves TSO and GSO at the NIC's own setting (on) unless Suricata or Zeek is on, and then sets them off; GRO and checksums are on (`ethtool -k`, after `sudo apt install ethtool`: the box does not ship it). A VM that had them off keeps them off until its next reboot after the upgrade.
+On a virtio NIC swirlgate leaves TSO and GSO at the NIC's own setting (on) unless Suricata or Zeek is on, and then sets them off; GRO and checksums are on (`ethtool -k`, after `sudo apt install ethtool`: the box does not ship it). A VM that had them off keeps them off until its next reboot after the upgrade.
 Bridge MTU was 1500 everywhere.
 
-### Installing Swirlgate in it
+### Installing swirlgate in it
 
 The normal way is the [installer ISO](../install.md#from-the-installer-iso-the-normal-way), attached as the VM's CD
 drive. The measurements here were made on the other way, [an existing Debian 13](../install.md#on-an-existing-debian-13),
@@ -141,7 +141,7 @@ from the Proxmox host's network. It was checked with `swirlgate validate` and ap
   part of the tested set-up.
 
 ```toml
-# Three segments of one Proxmox host behind Swirlgate: inference, storage, management.
+# Three segments of one Proxmox host behind swirlgate: inference, storage, management.
 # Routed, no NAT anywhere. The uplink is the VM's own way to the Proxmox host's network (updates);
 # no segment is forwarded to it.
 

@@ -418,3 +418,20 @@ def test_a_firewall_minute_is_one_key_and_an_alert_before_a_decision_stays_befor
     book2.add([severe(OTHER, R + 299)], R + 310, R + 308)                 # an alert 1 s before a decision at R+300
     inc2 = next(iter(book2.incidents.values()))
     assert incidents.newer_than(inc2, R + 300) is False
+
+
+def test_a_verdict_that_names_only_a_declared_tester_in_an_attackers_incident_is_told():
+    """An attacker whose MAC the agent cannot read (management, no lease), a person's mode change after its evidence, and
+    a verdict that names a tester's MAC and nothing else: nothing is done, and the owner hears so once, without being
+    asked to isolate the tester."""
+    tester = "02:00:5e:00:77:03"
+    verdict = {**ISOLATE, "actions": [{"kind": "isolate_device", "target": tester, "minutes": 30, "reason": "x"}]}
+    p = Pipeline(owner_ms(Scripted(verdict), testers=(tester,)), book=incidents.Book(), save=False)
+    ch = Fw("management", "admin", D - 2)
+    ch.frm, ch.results["leases"] = "defense", {"leases": [], "untrusted": []}
+    p.book.add([severe(SRC, D - 60, targets=(DST,), count=8)], D - 58)
+    for k in range(3):
+        rnd(p, ch, D + 30 * k)
+    [told] = [n for n in notes(ch) if "declared tester" in n["title"]]
+    assert told["severity"] == "warn" and tester in told["title"] and SRC in told["text"]
+    assert "a person should" not in told["text"] and ch.told("isolate_device") == []

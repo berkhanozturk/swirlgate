@@ -125,4 +125,4 @@ def test_swirlgate_rotates_suricata_by_rename_and_hup_of_its_own_unit(tmp_path):
     out = storage.trim(lambda argv: ran.append(argv) or type("R", (), {"returncode": 0})(), state)
     assert out["suricata"]["rotated"] == [str(eve)]
     assert (d / "eve.json.1").stat().st_ino == ino
-    assert ran == [["systemctl", "kill", "-s", "HUP", "swirlgate-suricata.service"]]
+    assert ran == [["systemctl", "kill", "--kill-whom=main", "--signal=HUP", "swirlgate-suricata.service"]]

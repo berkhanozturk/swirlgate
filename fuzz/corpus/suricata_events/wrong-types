@@ -1,0 +1,2 @@
+{"timestamp":"2023-11-14T22:12:20.123456+0000","event_type":"alert","alert":[1],"src_ip":{}}
+{"timestamp":"2023-11-14T22:12:20.123456+0000","event_type":"alert","src_ip":7,"alert":{"signature_id":1,"severity":true,"action":[]}}

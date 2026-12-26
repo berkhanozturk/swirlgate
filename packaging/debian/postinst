@@ -46,6 +46,14 @@ if [ "$1" = configure ]; then
     getent passwd swirlagent >/dev/null || adduser --system --group --home /var/lib/swirlagent --no-create-home \
         --shell /usr/sbin/nologin swirlagent >/dev/null
     getent passwd dnsmasq >/dev/null || adduser --system --group --no-create-home --shell /usr/sbin/nologin dnsmasq >/dev/null
+    # pppd's user (swirlgate-pppoe.service). udev read the rule that names its group before the group was there. The device and
+    # the notes' directory are made ready now and not only at a session's start: before the path unit below makes the directory.
+    # sysusers and not adduser: swirlgate-pppd-prepare.service makes the user from the same file, when an upgrade was cut off here.
+    systemd-sysusers swirlgate-ppp.conf
+    if [ -d /run/systemd/system ]; then
+        udevadm control --reload >/dev/null 2>&1 || true
+        systemd-tmpfiles --create /usr/lib/tmpfiles.d/swirlgate-pppd.conf || true
+    fi
     install -d -m 755 -o root -g root /etc/swirlgate /var/lib/swirlgate /var/lib/swirlgate/dns-block.d \
         /var/lib/swirlgate/dns-block
     install -d -m 700 -o swirlgate -g swirlgate /var/lib/swirlgate/console
@@ -148,8 +156,8 @@ if [ "$1" = configure ]; then
             echo "swirlgate: could not divert /etc/ppp/ip-$d.d/0000usepeerdns (Debian's hook also writes /etc/resolv.conf)" >&2
     done
     # systemd's debug-shell.service is a root shell on tty9 without a password, off by default. A program that is root with
-    # CAP_NET_ADMIN alone, as pppd is, can have systemd start any unit that is installed (docs/explanation/hardening.md), so
-    # it is masked. Once: the record says what was done, and an owner who unmasks it, or had it on or masked before, is
+    # CAP_NET_ADMIN alone, as pppd was before it had a user of its own and is in a session from then, can have systemd start
+    # any unit that is installed, so it is masked. Once: the record says what was done, and an owner who unmasks it, or had it on or masked before, is
     # not overruled by an upgrade.
     if ! grep -qsx 'masked\|left' /var/lib/swirlgate/debug-shell; then
         case "$(systemctl is-enabled debug-shell.service 2>/dev/null || true)" in
@@ -243,9 +251,9 @@ EOF
     # Timers must also run before the next reboot.
     # (`enable --now` fails inside a chroot — the installer, image builds — so start separately, and
     # only when systemd is running.)
-    systemctl enable swirlgate-blocklist.timer swirlgate-addon-keys.timer swirlgate-backup.timer swirlgate-blockfeed.timer swirlgate-logtrim.timer swirlgate-addon-summary.timer swirlgate-notify.timer swirlgate-watch.timer swirlgate-brain-watch.timer swirlgate-cert.timer swirlgate-actions-look.timer swirlgate-ddns.timer swirlgate-canary.timer swirlgate-brain-model.timer >/dev/null 2>&1 || echo "swirlgate: could not enable one of swirlgate's timers (masked or failing); swirlgate doctor will show it" >&2
+    systemctl enable swirlgate-blocklist.timer swirlgate-addon-keys.timer swirlgate-backup.timer swirlgate-blockfeed.timer swirlgate-uplink-dns-look.timer swirlgate-logtrim.timer swirlgate-addon-summary.timer swirlgate-notify.timer swirlgate-watch.timer swirlgate-brain-watch.timer swirlgate-cert.timer swirlgate-actions-look.timer swirlgate-ddns.timer swirlgate-canary.timer swirlgate-brain-model.timer >/dev/null 2>&1 || echo "swirlgate: could not enable one of swirlgate's timers (masked or failing); swirlgate doctor will show it" >&2
     if [ -d /run/systemd/system ]; then
-        systemctl start swirlgate-blocklist.timer swirlgate-addon-keys.timer swirlgate-backup.timer swirlgate-blockfeed.timer swirlgate-logtrim.timer swirlgate-addon-summary.timer swirlgate-notify.timer swirlgate-watch.timer swirlgate-brain-watch.timer swirlgate-cert.timer swirlgate-actions-look.timer swirlgate-ddns.timer swirlgate-canary.timer swirlgate-brain-model.timer >/dev/null 2>&1 || echo "swirlgate: could not start one of swirlgate's timers (masked or failing); swirlgate doctor will show it" >&2
+        systemctl start swirlgate-blocklist.timer swirlgate-addon-keys.timer swirlgate-backup.timer swirlgate-blockfeed.timer swirlgate-uplink-dns-look.timer swirlgate-logtrim.timer swirlgate-addon-summary.timer swirlgate-notify.timer swirlgate-watch.timer swirlgate-brain-watch.timer swirlgate-cert.timer swirlgate-actions-look.timer swirlgate-ddns.timer swirlgate-canary.timer swirlgate-brain-model.timer >/dev/null 2>&1 || echo "swirlgate: could not start one of swirlgate's timers (masked or failing); swirlgate doctor will show it" >&2
         systemctl start swirlgate-boot-mark.service >/dev/null 2>&1 || true
         # restart: a path unit from before the upgrade does not watch what this version's hooks make
         systemctl restart swirlgate-uplink-dns.path >/dev/null 2>&1 || true
@@ -300,6 +308,8 @@ print("; ".join(" ".join(str(p).split()) for p in parts if p)[:600])' 2>/dev/nul
             # again (and recorded) now; reactivate reloads them only on a change.
             timeout 60 /usr/bin/python3 -I -m swirlgate.egress attach >/dev/null 2>&1 || echo "swirlgate: attaching the egress chains after the upgrade reported a problem; see: sudo swirlgate doctor" >&2
         fi
+        # What the owner keeps in /etc/ppp for root alone: pppd passes over it from the next start of the session, in silence.
+        timeout 60 /usr/bin/python3 -I -m swirlgate.ppp_files || true
         # The uplink service is a long-running program: without this it goes on as the version that was unpacked over
         # until the next apply or reboot. After the re-render above, so that it reads the settings file this version
         # wrote (the re-render restarts it itself when the file changed; this covers the file that did not). A restart keeps

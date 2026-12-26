@@ -1,6 +1,6 @@
 # DNS
 
-swirlgate answers DNS (dnsmasq) on the networks where it runs DHCP, and asks `[dns] upstream` — or its
+Swirlgate answers DNS (dnsmasq) on the networks where it runs DHCP, and asks `[dns] upstream` — or its
 own DNS-over-HTTPS proxy, with `[[dns.doh]]`, or [Unbound](unbound.md), an add-on that asks no provider at all — when
 it does not know an answer. With none of them set, it
 asks the servers the uplink learnt by DHCP or PPPoE, and follows them when they change; `swirlgate
@@ -90,7 +90,7 @@ has is refused, and so is a save from a form that is out of date.
 nxdomain = ["resolver.arpa"]      # the name and everything below it
 ```
 
-swirlgate answers "no such name" and never asks upstream. Up to 64 names, lower-case, no duplicates.
+Swirlgate answers "no such name" and never asks upstream. Up to 64 names, lower-case, no duplicates.
 
 The one worth having is `resolver.arpa` (RFC 9462): a device that can look anything up under it
 discovers an encrypted resolver (DoH/DoT) and starts asking that directly — past swirlgate's DNS, its
@@ -185,3 +185,7 @@ or the plain `[dns] upstream` servers answer instead (with `"plain"`). `sudo swi
 is running but nothing gets answered. Check whether the network upstream of the box lets port 443 through to the
 server's address, try another server, or set `doh_fallback = "plain"` with `[dns] upstream`. When only some servers
 answer, doctor stays green and names how many do.
+
+The proxy listens on the box itself (`127.0.0.1`, port 5053). A WireGuard or OpenVPN server on port 5053 would keep it
+from starting, so a change that puts the two together is refused with both named. A box whose running configuration
+already has the two keeps starting and takes unrelated changes: give the VPN server another port there.

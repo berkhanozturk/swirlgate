@@ -121,9 +121,9 @@ AppArmor is enabled in the kernel (Debian's default).
 
 ## `sudo`
 
-No passwordless sudo rule is left on the box.
+No passwordless sudo rule is left on the box. A rule for named commands only (`NOPASSWD: /usr/bin/swirlgate doctor`) is a warning too, and the check lists the commands; a rule with `ALL`, an alias, or a pattern or a directory in place of a command counts as one for everything.
 
-**Why it matters:** A NOPASSWD rule makes any login as that user a root login.
+**Why it matters:** `NOPASSWD: ALL` makes any login as that user a root login. A rule that names commands lets such a login run exactly those as root, which is as safe as they are: an editor or an interpreter among them is a root login again.
 
 **Usual fix:** Delete the named file under `/etc/sudoers.d/`. The console reaches root through its own helper socket, not sudo.
 
@@ -157,7 +157,7 @@ The configuration (`/etc/swirlgate/swirlgate.toml`), its history, `state.json`, 
 
 **Why it matters:** An address in the configuration may carry a token (a block list, a DNS feed, a webhook), and the login screen's text holds the setup code until the first account exists. A service that was broken into could read them and go on from there.
 
-**Usual fix:** `sudo python3 -I -m swirlgate.private_files` gives each its owner and mode. A boot, an upgrade and `swirlgate backup --after-restore` do the same; a file that was made anew by hand (a copy, some editors) is the usual cause.
+**Usual fix:** `sudo python3 -I -m swirlgate.private_files` gives each its owner and mode and says how many it changed (`--verbose` names them). A boot, an upgrade and `swirlgate backup --after-restore` do the same; a file that was made anew by hand (a copy, some editors) is the usual cause.
 
 ## `user-names`
 
@@ -345,11 +345,19 @@ With `[upnp]` configured: the engine's unit is active, and the uplink has an IPv
 
 ## `multiwan`
 
-With `[multiwan]` applied: each uplink on its own, from the service's state. A failure when no uplink answers; a warning naming each uplink that is down and why, when the service is not running or its state is old, when the shaper (SQM) covers some uplinks and not others, when a `[[multiwan.rule]]` has refused its connections for more than five minutes, names domains but holds no address after ten, or can never match because an earlier rule catches everything it would, and when the box's own lookups do not go to its own resolver (`/etc/resolv.conf` names a provider's server, which does not answer a query that leaves by another provider's uplink). Quiet without `[multiwan]`.
+With `[multiwan]` applied: each uplink on its own, from the service's state. A failure when no uplink answers; a warning naming each uplink that is down and why, when the service is not running or its state is old (for the first seconds after it starts: that the state is not known yet), when the shaper (SQM) covers some uplinks and not others, when a `[[multiwan.rule]]` has refused its connections for more than five minutes, names domains but holds no address after ten, or can never match because an earlier rule catches everything it would, and when the box's own lookups do not go to its own resolver (`/etc/resolv.conf` names a provider's server, which does not answer a query that leaves by another provider's uplink). Quiet without `[multiwan]`.
 
 **Why it matters:** With several uplinks one can fail and the box still looks online: new connections quietly use the other, so the day the second one fails too is the first the owner hears of it. A service that has stopped leaves the balancing as it was and does not notice an uplink that stops answering.
 
 **Usual fix:** `swirlgate uplinks` shows the state and the last probe of each; `journalctl -u swirlgate-multiwan`. Check the cable and the modem of the uplink that is down. For the shaper, add the other uplink's rates under `[sqm]`, or accept the warning.
+
+## `uplink-address`
+
+With an uplink that takes its address by DHCP: the address did not come from the box's own DHCP server (a failure: the uplink is plugged into the box's own LAN) and does not lie in one of the box's own networks (a warning: the network in front of the box uses the same range).
+
+**Why it matters:** An uplink whose cable ended up in the inside switch looks healthy: it is up and has an address, a gateway and a DNS server. All three are the box itself, and nothing reaches the internet.
+
+**Usual fix:** Put the uplink's cable into the modem or the provider's box. When the network in front of the box really uses the range of an inside network, give the inside network another one (Network, Interfaces).
 
 ## `dns-servers`
 
@@ -438,3 +446,11 @@ With a `[canary]` section: the decoy address has no DHCP lease and no neighbour 
 **Why it matters:** A decoy that a real device now uses reports that device as an intruder every window, and a decoy port that something answers is no longer a port nobody uses.
 
 **Usual fix:** Pick another unused address, or take the ports a service uses out of `[canary]`; install or turn on CrowdSec.
+
+## `ppp-hooks`
+
+With a PPPoE uplink: `pppd`, which runs as the user `swirlgate-ppp` and not as root, can run the scripts you or a package keep in `/etc/ppp` (`ip-up.d`, `ip-down.d`, `ip-pre-up.d`, `ipv6-up.d`, `ipv6-down.d`, `ip-up.local` and its like, `ip-up` and its like themselves) and read `/etc/ppp/options`. A script nobody may run is switched off on purpose and is no finding; a file with an access list is not judged.
+
+**Why it matters:** `pppd` passes over what it may not run or read, mostly without a word. The session comes up all the same, but the script did not run, the option (an MTU, a name) is not in effect, and without `ip-up` or `ip-up.d` the box does not learn the provider's DNS servers.
+
+**Usual fix:** `sudo chmod 755 <script>` or `sudo chmod 644 <file>`, after a look that no password is in it. A script that needs root belongs in a path unit ([how](../guides/uplink.md#something-of-your-own-when-the-session-comes-up)).

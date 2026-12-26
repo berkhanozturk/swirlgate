@@ -217,6 +217,10 @@ def test_trim_deletes_the_oldest_quiet_files_until_under_the_cap(tmp_path):
     assert not any(c[:2] == ["systemctl", "kill"] for c in run.calls)
 
 
+# The main process only: a rule reload's /bin/kill runs in the same unit, and a HUP would end it.
+HUP_MAIN = ["systemctl", "kill", "--kill-whom=main", "--signal=HUP", "swirlgate-suricata.service"]
+
+
 def test_trim_rotates_a_live_suricata_log_past_half_the_cap_and_sends_hup(tmp_path):
     now = 1_800_000_000.0
     d = tmp_path / "suricata"
@@ -228,7 +232,7 @@ def test_trim_rotates_a_live_suricata_log_past_half_the_cap_and_sends_hup(tmp_pa
     run = runner()
     out = storage.trim(run, st, now)["suricata"]
     assert out["rotated"] == [str(d / "eve.json")]
-    assert ["systemctl", "kill", "-s", "HUP", "swirlgate-suricata.service"] in run.calls
+    assert HUP_MAIN in run.calls
     assert not (d / "eve.json").exists() and (d / "eve.json.1").stat().st_size == 300 * MIB
 
 
@@ -322,7 +326,7 @@ def test_the_live_suricata_log_is_rotated_with_a_hup_not_deleted(tmp_path):
     assert out["deleted"] == [str(d / "eve.json.1")]
     assert out["rotated"] == [str(d / "suricata.log")]             # the same inode, under its .1 name
     assert (d / "suricata.log.1").stat().st_ino == live.st_ino
-    assert ["systemctl", "kill", "-s", "HUP", "swirlgate-suricata.service"] in run.calls
+    assert HUP_MAIN in run.calls
 
 
 def test_an_open_file_of_an_addon_that_does_not_reopen_on_hup_is_left_alone(tmp_path):

@@ -16,6 +16,11 @@ proto = "dhcp"
 zone = "wan"
 ```
 
+An uplink plugged into the inside network by mistake gets an address too: from the box's own DHCP server. It then looks
+connected, and nothing reaches the internet. `sudo swirlgate doctor` says so
+([`uplink-address`](../reference/doctor.md#uplink-address)), and also when the network in front of the box uses the same
+range as one of your inside networks.
+
 ## PPPoE
 
 The provider asks for a user name and password. The address and the default route come over PPP, so
@@ -47,12 +52,15 @@ The PPP MTU is 1492 unless you set `mtu`.
 ### Something of your own when the session comes up
 
 Scripts in `/etc/ppp/ip-up.d` and `/etc/ppp/ip-down.d` still run, but inside the sandbox of the session's service
-([what it can reach](../explanation/hardening.md#in-place-the-services-that-read-the-network)). There a script can read
-most files and change the network (addresses, routes, `nft`), with pppd's variables (`PPP_IFACE`, `PPP_LOCAL`, `DNS1`, …). It
+([what it can reach](../explanation/hardening.md#in-place-the-services-that-read-the-network)). There a script is not root: it
+runs as the user `swirlgate-ppp`, so that user must be able to read and run it (`sudo chmod 755 <script>`). It can read what every user
+of the box can read, and change the network (addresses, routes, `nft`), with pppd's variables (`PPP_IFACE`, `PPP_LOCAL`, `DNS1`, …). It
 cannot call `systemctl`, write a file outside the notes directory, or see other programs and what they keep in `/run`. The
-script fails at that point; create `/var/log/ppp-ipupdown.log` to see its messages.
+script fails at that point. To see its messages, create `/var/log/ppp-ipupdown.log` and restart the session.
+`id` says `root` in there; that is what `pppd` has to be told, and gives a script no rights. A script cannot change to another
+user either.
 
-For anything else, let systemd react to the session. swirlgate keeps a file per session that is up,
+For anything else, let systemd react to the session. Swirlgate keeps a file per session that is up,
 `/run/swirlgate/uplink-dns/ppp-<network>`, writes it again at every redial and removes it when the session ends. A path unit on
 that directory runs your own service, with no sandbox but the one you give it:
 
@@ -100,6 +108,16 @@ This concerns a box that ran 0.0.62 or a lower version. Two things changed with 
   A line you edit by hand during a session is overwritten sooner than before: the servers are always the session's, your other
   lines stay, and the file from before comes back when the session ends. **Do:** nothing, unless you edit that file by hand: edit it
   while the session is down. A `/etc/resolv.conf` that is a link into `/run` (another program's file) is left as it is.
+
+Older versions also ran these scripts as root. The session's service is no longer root, so:
+
+- **What only root may read or run in `/etc/ppp` is passed over** from the next restart of the session's service, not from
+  the upgrade: a script in `ip-up.d`, `ip-down.d`, `ip-pre-up.d`, `ipv6-up.d` or `ipv6-down.d`, an `ip-up.local` or another `*.local`, and
+  options of your own in `/etc/ppp/options`. The session still comes up. The upgrade prints the names of such files, and
+  `swirlgate doctor` ([`ppp-hooks`](../reference/doctor.md#ppp-hooks)) keeps naming them. **Do:** `sudo chmod 755 <script>`, `sudo chmod 644
+  /etc/ppp/options`, after a look that no password is in them.
+- **A script that reads a file of root's or changes something other than the network stops working.** **Do:** move it to a
+  path unit as [above](#something-of-your-own-when-the-session-comes-up).
 
 ## A fixed address
 

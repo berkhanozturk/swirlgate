@@ -1,6 +1,6 @@
 # swirlgate — hardening
 
-swirlgate is a product: other people install it on a box that routes their traffic. The base stays
+Swirlgate is a product: other people install it on a box that routes their traffic. The base stays
 Debian stable (security updates, signed kernel, Secure Boot) — no slimmed-down or self-built
 distribution. What a fresh install has is a fixed set: the netinst base, `ssh-server`, and swirlgate's
 dependencies. Hardening is shipped by the package and checked by `swirlgate doctor`.
@@ -12,8 +12,8 @@ dependencies. Hardening is shipped by the package and checked by `swirlgate doct
 | Kernel/network sysctls | `/usr/lib/sysctl.d/90-swirlgate.conf` | network and kernel sysctls; forwarding is networkd's, per interface |
 | SSH: keys only, no root, no forwarding, no package version in the banner | `/etc/ssh/sshd_config.d/10-swirlgate.conf` | placed only when every account that can become root has a key, or the box came from the installer |
 | Daily security updates, never an automatic reboot | `unattended-upgrades` + `/etc/apt/apt.conf.d/52swirlgate-unattended-upgrades` | Debian's default origins (security + point releases) |
-| Firewall input policy drop, management zone only | swirlgate's own nftables | the installer's factory config makes the LAN port (`nic1`) the only reachable one |
-| Anti-spoofing on every network | swirlgate's own nftables, `antispoof` per network (default on) | strict reverse path, IPv4 and IPv6: [Anti-spoofing](../guides/firewall.md#anti-spoofing) |
+| Firewall input policy drop, management zone only | Swirlgate's own nftables | the installer's factory config makes the LAN port (`nic1`) the only reachable one |
+| Anti-spoofing on every network | Swirlgate's own nftables, `antispoof` per network (default on) | strict reverse path, IPv4 and IPv6: [Anti-spoofing](../guides/firewall.md#anti-spoofing) |
 | Check | `sudo swirlgate doctor [--json]` | sysctl, ssh (sshd -T), updates, pending reboot, Secure Boot, AppArmor, passwordless sudo, unexpected listeners; exit 1 on fail |
 
 **Kernel/network sysctls.** The file sets no redirects and no source routing, a loose rp_filter, martians logged, and kptr, dmesg, BPF, kexec and ptrace locked. Forwarding is networkd's, per interface.
@@ -98,7 +98,7 @@ console killed in between, `web_e2e.py`).
 
 | Service | Runs as | May hold | Left open, and why |
 |---|---|---|---|
-| PPPoE (`swirlgate-pppoe.service`, `swirlgate-pppoe@.service`) | root | `CAP_NET_ADMIN`, `CAP_NET_RAW` | the network, and reading root's files (below) |
+| PPPoE (`swirlgate-pppoe.service`, `swirlgate-pppoe@.service`) | `swirlgate-ppp` | `CAP_NET_ADMIN`, `CAP_NET_RAW` | the network (below) |
 | DNS and DHCP (`swirlgate-dnsmasq.service`, the policy instances) | `dnsmasq` | net bind, net admin, net raw; set uid and gid to drop from root | |
 | Flow export (`swirlgate-netflow.service`) | a user made at each start | `CAP_NET_RAW` | |
 | mDNS reflector (`swirlgate-mdns.service`) | `avahi` | chroot, set uid and gid, chown, all given up once started | |
@@ -111,7 +111,7 @@ console killed in between, `web_e2e.py`).
 | Swirlgate's exporter (`swirlgate-metrics.service`) | a user made at each start | nothing | IPv4 sockets; writes the time of the last scrape |
 
 Each also has no new privileges, a system call filter and a read-only system, with the directories it writes to listed in
-the unit. PPPoE and the CrowdSec units stay root, and root is trusted by systemd: its private socket and the
+the unit. The CrowdSec units stay root, and root is trusted by systemd: its private socket and the
 system bus do not exist for them, so they cannot ask it for a process without these limits. `swirlgate doctor`
 (`sandbox`) reads the running processes and warns when one holds more. A package upgrade restarts these services except
 PPPoE, whose restart would drop the uplink: it takes a changed sandbox at the next boot or `systemctl restart`.
@@ -133,9 +133,10 @@ One address may have eight connections open to the two ports, and swirlgate's ex
 one address cannot fill the 128 MB each of them may use; `allow` keeps out a device that takes many addresses.
 [Metrics](../guides/metrics.md) says what is in it.
 
-**PPPoE, what it can reach.** pppd reads what the far end of the line sends, before any firewall. It has a `/run` of its
-own, empty but for the session's options, the socket for the log and one directory for notes, and it sees no process but
-its own. It may write the network switches under `/proc/sys/net`, that directory, and `/var/log/ppp-ipupdown.log` if you
+**PPPoE, what it can reach.** pppd reads what the far end of the line sends, before any firewall. It runs as a
+user of its own, `swirlgate-ppp`, not as root. It has a `/run` of its own, empty but for the session's options, the socket
+for the log and one directory for notes, and it sees no process but its own. The session's password reaches it as a copy
+systemd makes for it; the file itself stays root's. It may write the network switches under `/proc/sys/net`, that directory, and `/var/log/ppp-ipupdown.log` if you
 made that file; nothing in `/etc`, `/usr`, `/var` or `/dev`. Of the devices it can open `/dev/ppp` and five harmless ones such as
 `/dev/null`: no terminal, so not that of somebody signed in, and no disk.
 
@@ -147,23 +148,33 @@ read, and only up to two addresses are taken from it. The hooks of Debian's `ppp
 stand aside while swirlgate is installed and come back when it is removed. Debian's chrony hooks stay; inside the sandbox
 they find no chrony and end.
 
-**PPPoE, what a compromised pppd can still do.** It cannot have systemd run a command of its choice outside the sandbox, or write a file
-that another program of the box runs or reads as its settings. It is still uid 0 with `CAP_NET_ADMIN` and `CAP_NET_RAW`:
+**PPPoE, what a compromised pppd can still do.** It has the network and nothing else. It is an ordinary user to the rest of
+the box, so root's files are closed to it, a program that trusts root does not take it for root, and systemd does not
+listen to the device events it can send. With `CAP_NET_ADMIN` and `CAP_NET_RAW`:
 
 - it can rewrite the firewall and the routes, and sniff and spoof on the networks behind the box;
-- it reads root's files: the PPPoE password, the VPNs' private keys, the console's certificate key, and the
-  saved install-time certificate pair in `/var/lib/swirlgate/console-keys` when another certificate is in use;
-- it can lie about its session: say that it is up or down, and name DNS servers of its choice for the box;
-- it can fill the memory `/run` is allowed to use;
-- it can have systemd start any unit that is **installed**. `CAP_NET_ADMIN` lets it send device events; udev ignores the
-  forged ones, but systemd itself listens for events too, takes any from root, and starts the unit one names. Tried from
-  inside pppd's sandbox: a harmless unit started. It cannot say what a unit runs, so this is no root shell by itself, but it can
-  switch the box off (`systemd-poweroff.service`). It could also open systemd's debug shell, a root shell without a password on
-  the ninth console for whoever stands at the machine, so the package masks `debug-shell.service`. That is done once: after
-  `sudo systemctl unmask debug-shell.service` upgrades leave it alone, and a purge undoes the package's own mask only.
+- it knows its own session's name and password, which it needs to dial. The stored password of another session is closed to it, but
+  not what goes over the wire: on another PPPoE uplink of the box it can cut the session and listen to the next login, and a
+  provider that asks for PAP is sent the password in the clear. The unit cannot forbid that: PPPoE itself is spoken over
+  packet sockets, which see every port;
+- it can read what every user of the box can read: `/etc/passwd`, the programs, the settings that are nobody's secret;
+- it can lie about its session: say that it is up or down, and name DNS servers of its choice for the box. With several
+  sessions it can do so for each of them, as they leave their notes in one directory;
+- it can fill the memory `/run` is allowed to use, and write to the log.
 
-An upgrade does not restart pppd, so a session started by an older version keeps that version's limits until it is
-restarted or the box reboots.
+Whoever rewrites the firewall can open the box's own services to the internet, and whoever sits on the line sees what passes
+unencrypted. A taken-over pppd is still a serious matter; it is not root.
+
+pppd itself insists on being root. Swirlgate starts it with a small filter that answers `0` when pppd or one of its hooks
+asks for its user number. That is for pppd's own check only: the kernel and every other program go by the real user.
+
+An upgrade does not restart pppd, so a session started by an older version keeps that version's limits, a pppd that is root
+among them, until the session's service is restarted or the box reboots. A redial after a dropped line is made by the same
+pppd and changes nothing about that. `swirlgate doctor` (`sandbox`) names such a session.
+
+The package also masks systemd's `debug-shell.service`, a root shell without a password on the ninth console for whoever stands
+at the machine: a pppd that ran as root could have started it. That is done once: after
+`sudo systemctl unmask debug-shell.service` upgrades leave it alone, and a purge undoes the package's own mask only.
 
 ## In place: the UPS services
 
@@ -266,6 +277,12 @@ It has `AF_INET`, `AF_INET6` and `AF_UNIX` sockets and no netlink, so it cannot 
 neighbours either. It has no user namespace and no network namespace of its own: it needs the box's network to reach
 the model, and what it may reach there is the next part.
 
+This is about what the process can open. What the console **shows** it is another matter: the answers of the tools its
+mode's permissions allow. With the permission `config` that is the text of the running configuration and of earlier ones,
+with your networks, device names, MAC addresses and user names in it. The passwords, private keys and tokens are in files of their own and in no
+answer, and every address in the text is cut to its scheme, host and port, because the rest of one can carry a token
+([the groups](../guides/brain-permissions.md#the-groups)).
+
 What this leaves: a Unix socket with an abstract name is not a file, so the file view does not hide it. Nothing
 swirlgate ships listens on one; `swirlgate doctor` (`listen`) lists a service that does.
 
@@ -317,7 +334,7 @@ without it, so the key is in no answer of the console at all, and the console's 
 
 | Limit | Value | Why |
 |---|---|---|
-| Memory | soft 192 MiB, hard 256 MiB, no swap | its code loaded is about 40 MiB; the largest things it holds are a model's answer (8 MiB at most) and its incident book. A working peak under 150 MiB is assumed, not yet measured |
+| Memory | soft 192 MiB, hard 256 MiB, no swap | its code loaded is about 40 MiB; the largest things it holds are a model's answer (8 MiB at most) and its incident book. Measured on a test machine through attacks, defense and reports with a scripted model: at most 37 MiB, so the limits are there for an agent gone wrong or an unusually large answer |
 | When memory runs out | the agent first | its processes carry the highest score for the kernel's choice of what to end; the packet path, the IPS, DNS and the console come after it |
 | CPU | half a core, at a fifth of a service's weight, niced | a looping agent cannot starve the IPS, which stands in the packet path |
 | Tasks, open files | 64, 256 | it runs a handful of threads and opens a few connections |
@@ -419,7 +436,7 @@ If a database or a virtual machine of your own needs io_uring, put `kernel.io_ur
 |---|---|---|
 | `/var/log`, `/var/lib/swirlgate` (the installer's btrfs subvolumes) | `nosuid,nodev,noexec` | `/etc/fstab`: the installer, or an upgrade on an older box |
 | `/dev/shm` | the same | `swirlgate-shm.service`, at each boot |
-| the add-ons' log directories in memory (`[system] logs`) | the same | swirlgate, when it mounts them |
+| the add-ons' log directories in memory (`[system] logs`) | the same | Swirlgate, when it mounts them |
 
 An upgrade changes `/etc/fstab` once, and only the lines that are still exactly what the installer wrote; the file as it
 was is kept in `/etc/fstab.before-swirlgate`. `/etc/fstab.swirlgate-done` says that it was done: put your old lines back
@@ -467,7 +484,7 @@ On a new install only; an upgrade removes nothing from a running box.
 - Packages nothing on the box uses: `os-prober` (it mounts every filesystem it finds, as root, whenever the boot menu is
   written), the installer's own helpers, `ifupdown` and `dhcpcd-base` (systemd-networkd runs the ports).
 - The setuid bit of `chfn`, `chsh`, `newgrp`, `gpasswd`, `ssh-keysign` and `pppd`: a bug in a setuid program is a way
-  from any account to root. The box dials PPPoE without it, because systemd starts `pppd` as root. `su`, `sudo`,
+  from any account to root. The box dials PPPoE without it, because systemd gives `pppd` the two capabilities it needs. `su`, `sudo`,
   `passwd`, `mount` and `umount` keep theirs. The change is a `dpkg-statoverride`, so package upgrades keep it. To undo
   one: `sudo dpkg-statoverride --remove <file>`, then `sudo apt reinstall <package>`.
 
@@ -601,7 +618,7 @@ sudo swirlgate signin-wait clear 192.0.2.7 # one address (an IPv6 address stands
 
 The change is in effect at once. `sudo swirlgate reset-password <user>` is the way back when the password itself is lost.
 
-**How it is kept.** One row per address and form in the console's database (`signin_wait`), at most 512 rows: rows quiet for two hours go, and when addresses are rotated to fill the table the rows nearest to their end go first, never the row of the address that has just filled its burst. While the box has not rebooted the wait is counted on the monotonic clock, so a wall clock stepped in either direction changes nothing; after a reboot the wall clock is all there is, and the wait it gives is held between zero and the wait's own length. The journal line CrowdSec reads (`login failed|throttled src=... user=...`) is unchanged: every refused try still writes `login throttled`.
+**How it is kept.** The tries of the running minute are in memory, for at most 4096 addresses (the one longest without a try goes first). The waits are one row per address and form in the console's database (`signin_wait`), at most 512 rows: rows quiet for two hours go, and when addresses are rotated to fill the table the rows nearest to their end go first, never the row of the address that has just filled its burst. While the box has not rebooted the wait is counted on the monotonic clock, so a wall clock stepped in either direction changes nothing; after a reboot the wall clock is all there is, and the wait it gives is held between zero and the wait's own length. The journal line CrowdSec reads (`login failed|throttled src=... user=...`) is unchanged: every refused try still writes `login throttled`. A wrong password writes `login failed` there each time as well; in the audit trail at most 60 a minute have a row of their own (`login.fail`), all sources together, the last 30 of them kept for sources without a row in that minute, and the rest are counted in one `login.fail.more` row, so that many sources cannot fill the table.
 
 ## In place: what a client learns before it signs in
 
@@ -827,6 +844,14 @@ is not rewritten later.
 | A development build of 0.0.61 | LAN | Five language-model endpoints, three at work at a time, for three hours under one planner | 4, and one limit | The four fixed in 0.0.61; the limit left as it is. [The round](security-tests/lan-0.0.61.md) |
 | 0.0.63 as released | LAN | Four language-model endpoints at work together for six hours under one planner, with the source and the documentation to read | 11, none rated high | Seven led to a fix in 0.0.64, four left as they are, with the reasons. [The round](security-tests/lan-0.0.63.md) |
 | A development build of 0.0.64 | LAN, with an administrator and a viewer account | Language-model endpoints under one planner for three hours, with the source, the documentation and the list of the console's paths | 13, none of them a way in | Eight led to a fix in 0.0.64, five left as they are, with the reasons. A pass over the UDP services by hand afterwards added three, all fixed. [The round](security-tests/lan-0.0.64-dev.md) |
+
+**Fuzzing.** The code that reads what the network or an administrator sends is also run on generated and mutated input,
+with [Atheris](https://github.com/google/atheris), which looks for input that reaches new code: the console's request
+guard and its `Host` check, the configuration file and its checks of addresses, URLs and host names, the DNS query log,
+the DHCP leases with the names the devices chose, Suricata's events, the notes of a PPPoE session and the answer of the
+DNS-over-HTTPS proxy. It runs for a few minutes on every pull request and for about an hour every week. A finding is an
+error the reader does not document, an answer that breaks what the reader promises (a form the guard should have refused
+that reaches the parser), or a hang. It covers these readers, not the programs swirlgate runs (dnsmasq, Suricata, pppd).
 
 A problem you find goes through the private report described in the repository's `SECURITY.md`, not to a
 public issue.

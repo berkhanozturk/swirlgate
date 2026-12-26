@@ -38,8 +38,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import (backstop, boxclock, calibration, cutnotice, defense, fwclock, incident_report, incidents, log, loop, paths,
-               reports, signals, triage, verdicts)
+from . import (backstop, boxclock, calibration, cutnotice, defense, fwclock, incident_report, incidents, log, loop, notices,
+               paths, reports, signals, triage, verdicts)
 from .channel import ChannelDown, ToolRefused
 from .digest import parse_iso
 from .incidents import Book
@@ -70,6 +70,7 @@ OWED_ACT_S = defense.MODEL_RETRY_MAX_S   # a verdict the link's drop cut short i
 CEILING_PROBE_S = 600   # a raise a ceiling held is asked again blind (no `may_enter`) at most this often per incident
 RULE_WAIT_S = 45        # ... and how long the incident under triage waits for its own verdict before its rule acts
 REPORTS_BY_MODEL = 3    # final reports the model writes per hand-over; the rest come from the record
+REPORTS_BY_MODEL_PER_HOUR = 6   # ... and per rolling hour: under a long attack incidents end one by one, a hand-over each
 LOOK_WAIT_S = 300       # an incident due this long is looked at with the first, whatever its rank (`_look_rank`)
 REPORT_STALE_S = 900    # ... and one that waited this long for the worker is written from the record
 
@@ -385,6 +386,7 @@ class Pipeline:
         self.book = book if book is not None else Book.load()
         self.state = signals.SignalState()
         self.guard = guard or triage.Guard()
+        self.report_guard = triage.Guard(REPORTS_BY_MODEL_PER_HOUR)
         self.save = save
         self.mode_since: tuple[str, float] | None = None
         self.defense = defense.Defense()                # acting on a verdict, the defense clock
@@ -1853,11 +1855,13 @@ class Pipeline:
             self._before_round.pop(inc.id, None)
             out = loop.Outcome(True, answer=owed["answer"])
             self._round_mode = mode
+            asked_after = set()
         else:
             same = self._same_client(channel, inc, now)
             before = self._before_round.pop(inc.id) if inc.id in self._before_round else {id(a) for a in inc.acted}
             mode = self._protected_rule_at_once(channel, inc, mode, now, owner)
             self._round_mode = mode
+            asked_after = {id(a) for a in inc.acted}            # what ran already when the model was asked
             out, seen_score, grew = self._triage_watched(channel, inc, model, mode, owner, same)
         # What a rule did while the model was answering (its reads are older than that).
         meanwhile = [a for a in inc.acted if id(a) not in before and a["by"] in ("rule", "calibration")]
@@ -1990,8 +1994,8 @@ class Pipeline:
         if grew_line:
             lines = lines + [grew_line]
         if owed is not None:
-            lines = lines + [f"The link to the firewall dropped while this verdict was being carried out: it was carried "
-                             f"out {max(1, round((now - owed['at']) / 60))} min later, when the link was back."]
+            lines = lines + [f"The connection to the firewall dropped while this verdict was being carried out: it was carried "
+                             f"out {max(1, round((now - owed['at']) / 60))} min later, when the connection was back."]
         mine = [e for e in self.defense.undone if not e.get("rule") and not defense.covered_or_spared(e)]
         if mode == "defense" and not (raised and mine):
             self.seen_in_defense.add(inc.id)                       # looked at in defense (unless something is left)
@@ -2017,7 +2021,7 @@ class Pipeline:
         if same:
             lines = lines + [triage.same_client_line(same)]
         if meanwhile:
-            lines = [self._meanwhile_line(a) for a in meanwhile] + lines
+            lines = [self._meanwhile_line(a, id(a) in asked_after) for a in meanwhile] + lines
         # A real, urgent verdict of which nothing was done (no action of its own, no rule's) says so first, whatever
         # the reason: its own "isolate it" must never read as a deed.
         acted_now = any(id(a) not in before for a in inc.acted)
@@ -2067,13 +2071,17 @@ class Pipeline:
         if not quiet_retry and not acted_now and self._verdict_retried.get(inc.id) == "limit" and \
                 defense.undone_cause(self.defense.undone, limit=True) == "limit":
             quiet_retry, quiet_cause = True, "limit"    # the stale relook refused for the limit again
-        held = {defense.norm_target(t) for i in self.book.incidents.values() for t in defense.still_running(i, now)}
+        held = {defense.norm_target(t) for i in self.book.incidents.values()
+                for t in defense.still_running(i, now, blocks=False)}
+        blocked = {defense.norm_target(t) for i in self.book.incidents.values() for t in defense.still_running(i, now)}
         if any(defense.norm_mac(e.get("target")) for e in undone):
             # A MAC a running isolation in the firewall's ledger holds (anyone's) is not "NOT isolated" either; the
             # other devices the verdict named are still told.
             held |= {t for t in defense.running_targets(channel, defense.listed_to_act(channel), blocks=False)
                      if defense.norm_mac(t)}
-        undone = [e for e in undone if defense.norm_target(e.get("target")) not in held]
+        # A block of an address is no isolation of its device: an isolation that was not done is still told while it runs.
+        undone = [e for e in undone if defense.norm_target(e.get("target")) not in
+                  (held if e.get("kind") == "isolate_device" else held | blocked)]
         if undone and implied is not None and all(e.get("kind") == "isolate_device" and not e.get("rule")
                                                  and str(e.get("why") or "").startswith(defense.NOT_SEEN)
                                                  for e in undone):
@@ -2132,9 +2140,9 @@ class Pipeline:
                 # What could not be tied was lost with the link, not undone for a reason of the verdict's own: the verdict
                 # is still owed in full (its actions, its message), from its own record and its own clock, and no look
                 # of any kind runs for it until the link is back.
-                raise ChannelDown("the link to the firewall dropped before the second look")
+                raise ChannelDown("the connection to the firewall dropped before the second look")
             log.event("second_look_at_once", incident=inc.id)
-            self._held_verdict[inc.id] = (send, [self._meanwhile_line(a) for a in meanwhile] + carry)
+            self._held_verdict[inc.id] = (send, [self._meanwhile_line(a, id(a) in asked_after) for a in meanwhile] + carry)
             record = inc.verdict_owed
             self._second_looking.add(inc.id)
             try:
@@ -2289,8 +2297,8 @@ class Pipeline:
         done."""
         done = "; ".join(f"{defense.VERB.get(a['kind'], a['kind'])} {a['target']} for {a['minutes']} min"
                          + (f" (action {a['id']})" if a.get("id") else "") for a in did)
-        text = (f"Rule {defense.rule_name(inc)} acted for {inc.host}: {done}. The link to the firewall dropped while it "
-                f"was acting, so this message came when the link was back. {verdicts._signals_text(inc)}. "
+        text = (f"Rule {defense.rule_name(inc)} acted for {inc.host}: {done}. The connection to the firewall dropped while it "
+                f"was acting, so this message came when the connection was back. {verdicts._signals_text(inc)}. "
                 f"Score {inc.score}. {defense.RELEASE_HINT}")
         log.event("owed_rule_told", incident=inc.id)
         if verdicts._notify(channel, "urgent", verdicts._title(inc, f"rule {defense.rule_name(inc)} acted, {inc.host}"),
@@ -2305,10 +2313,10 @@ class Pipeline:
         age = max(1, round(abs(now - owed["at"]) / 60))
         if answer is None:
             return self._tell_rule_lapsed(channel, inc, owed, mode, now, age, moved)
-        why = (f"the link to the firewall dropped, and the verdict is {age} min old now" if inc.is_open(now) else
-               f"the link to the firewall dropped, and the incident ended since ({age} min after the verdict)")
+        why = (f"the connection to the firewall dropped, and the verdict is {age} min old now" if inc.is_open(now) else
+               f"the connection to the firewall dropped, and the incident ended since ({age} min after the verdict)")
         if moved is not None:
-            why = (f"the link to the firewall dropped, and {moved} holds the address {inc.host} now, not the device "
+            why = (f"the connection to the firewall dropped, and {moved} holds the address {inc.host} now, not the device "
                    f"{owed.get('device')} the verdict was about")
         running = defense.still_running(inc, now)
         did = [a for a in inc.acted[owed["n"]:] if a["by"] == "model"]
@@ -2322,7 +2330,7 @@ class Pipeline:
             entry = {"kind": p.kind, "target": target, "minutes": p.minutes, "why": why}
             self.defense.not_doing(inc, entry)
             undone.append(entry)
-        lines.append(f"This verdict was given {age} min ago; the link to the firewall dropped before its actions and "
+        lines.append(f"This verdict was given {age} min ago; the connection to the firewall dropped before its actions and "
                      "message were done, and it was not acted on after it returned.")
         log.event("owed_verdict_lapsed", incident=inc.id, age_s=round(now - owed["at"]), open=inc.is_open(now))
         verdicts.with_verdict(channel, inc, {**answer, "mode": "stay"}, mode, lines, undone=undone)
@@ -2333,12 +2341,12 @@ class Pipeline:
         """The rule's look was cut short and is too old to be redone: the owner is told that the host was not isolated,
         and why."""
         target = defense.norm_target(inc.host) or inc.host
-        why = (f"the link to the firewall dropped while the rule was acting, and its evidence is {age} min old now"
+        why = (f"the connection to the firewall dropped while the rule was acting, and its evidence is {age} min old now"
                if inc.is_open(now) else
-               f"the link to the firewall dropped while the rule was acting, and the incident ended since "
+               f"the connection to the firewall dropped while the rule was acting, and the incident ended since "
                f"({age} min ago)")
         if moved is not None:
-            why = (f"the link to the firewall dropped while the rule was acting, and {moved} holds the address "
+            why = (f"the connection to the firewall dropped while the rule was acting, and {moved} holds the address "
                    f"{inc.host} now, not the device {owed.get('device')} the rule's evidence was about")
         entry = {"kind": "isolate_device", "target": target, "minutes": defense.rule_minutes(self.defense.ceiling),
                  "why": why}
@@ -2367,6 +2375,8 @@ class Pipeline:
             return False                                # (no round yet: kept as it is)
         now = self._round[0]
         log.event("kept_urgent_dropped", incident=inc_id, age_s=round(now - at))
+        if (inc := self.book.incidents.get(inc_id)) is not None:
+            inc.untold = True                           # the digest says that the owner has not heard of it
         return True
 
     def _flush_not_isolated(self) -> None:
@@ -2404,6 +2414,8 @@ class Pipeline:
                     defense.not_isolated_told(inc, rest)
                 elif verdicts.HELD_RE.search(str(e)):
                     inc.urgent_told = was       # the queued urgent was refused as held: it was not sent
+                elif notices.lost(str(e)):
+                    inc.urgent_told, inc.untold = was, True
 
     def _second_look_due(self, inc, now: float) -> bool:
         """Does entering defense owe this incident a second look (`_defense_round`'s test)?"""
@@ -2487,13 +2499,15 @@ class Pipeline:
         return mode
 
     @staticmethod
-    def _meanwhile_line(a: dict) -> str:
-        """The message says first what was already done while the model was answering, and that the model's words
-        were written from reads before it."""
+    def _meanwhile_line(a: dict, before_call: bool) -> str:
+        """What the rule did in this look, ahead of what the verdict adds. The model's words can contradict it: they were
+        written from reads before the rule acted, unless it acted `before_call`. Where they stand is not said: a
+        report has them first and a message last."""
         verb = defense.VERB.get(a["kind"], a["kind"])
         return (f"Done: {verb} {a['target']} for {a['minutes']} min" + (f" (action {a['id']})" if a.get("id") else "")
-                + ", by the rule while the model was answering; the model read the firewall before that, so where its "
-                  "words below say otherwise, this line is what happened.")
+                + (", by the rule before the model was asked; where the model's words" if before_call else
+                   ", by the rule while the model was answering; the model read the firewall before that, so where its words")
+                + " say otherwise, this line is what happened.")
 
     @staticmethod
     def _implied(inc, owner) -> str | None:
@@ -2794,7 +2808,8 @@ class Pipeline:
     def _end_reports(self, channel, now: float, left: bool) -> None:
         """The end report of every incident handled in defense, when defense is left or the incident has had
         no new signal for an hour (once each). Handed to the report worker (with a watch), and at most
-        REPORTS_BY_MODEL of them asked of the model: those that acted first, then the highest scores."""
+        REPORTS_BY_MODEL of them, and REPORTS_BY_MODEL_PER_HOUR in an hour, asked of the model: those that acted
+        first, then the highest scores."""
         idle = defense.const("REPORT_IDLE_S")
         todo = [inc for inc in self.book.incidents.values()
                 if inc.defense and not inc.reported and inc.id not in self._report_queued
@@ -2802,9 +2817,9 @@ class Pipeline:
         if not todo:
             return
         ranked = sorted(todo, key=lambda i: (not i.acted, -i.score, i.opened_at))
-        by_model = {i.id for i in ranked[:REPORTS_BY_MODEL]}
-        if len(todo) > REPORTS_BY_MODEL:
-            log.event("incident_reports_from_record", by_model=REPORTS_BY_MODEL, from_record=len(todo) - REPORTS_BY_MODEL)
+        by_model = {i.id for i in ranked[:REPORTS_BY_MODEL] if self.report_guard.allow(now)}
+        if len(todo) > len(by_model):
+            log.event("incident_reports_from_record", by_model=len(by_model), from_record=len(todo) - len(by_model))
         for inc in sorted(todo, key=lambda i: (i.id in by_model, i.opened_at)):
             if self.watch is None:              # no poller beside the round: written here
                 incident_report.run(channel, self._usable_model() if inc.id in by_model else None, inc, now)

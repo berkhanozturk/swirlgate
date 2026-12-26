@@ -80,6 +80,7 @@ def register(app: FastAPI) -> None:
         rb = rb_of(st)
         return page(request, "snapshots.html", session, status_code, st=st, rb=rb,
                     s_error=d["error"], rows=_pairs(st.get("snapshots") or []),
+                    kept_pairs=snapshots.kept_pairs((st.get("snapper") or {}).get("config") or {}),
                     confirm=confirm, error=error)
 
     def actor(session: users.Session) -> str:

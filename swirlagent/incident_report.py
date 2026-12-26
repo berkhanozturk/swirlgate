@@ -85,7 +85,7 @@ def render(sections: dict, inc, by_model: bool) -> str:
              + ("Written by the model from the agent's record." if by_model else "From the agent's record (no model).")
              + f" Times are local ({zone(time.time())})."]
     for key, heading in SECTIONS:
-        items = [i for i in sections.get(key) or [] if isinstance(i, str)]
+        items = list(dict.fromkeys(i for i in sections.get(key) or [] if isinstance(i, str)))       # a model repeats itself
         lines += ["", f"{heading}:"] + ([f"- {i}" for i in items] or ["- nothing"])
     if inc.not_done:
         lines += ["", "Suggested, not done:"]

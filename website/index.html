@@ -3,19 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>swirlgate — a firewall your own local model can watch and, if you allow it, defend</title>
-<meta name="description" content="swirlgate is an open-source, Debian-based firewall for x86 boxes: one config file, a console for you, optional read-only MCP for agents and an optional brain that runs on your hardware — a local model that watches the firewall and, if you allow it, defends within limits you set.">
+<title>Swirlgate — a firewall your own local model can watch and, if you allow it, defend</title>
+<meta name="description" content="Swirlgate is an open-source, Debian-based firewall for x86 boxes: one config file, a console for you, optional read-only MCP for agents and an optional brain that runs on your hardware — a local model that watches the firewall and, if you allow it, defends within limits you set.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="swirlgate">
 <meta property="og:url" content="https://swirlgate.org/">
-<meta property="og:title" content="swirlgate — a firewall your own local model can watch and, if you allow it, defend">
+<meta property="og:title" content="Swirlgate — a firewall your own local model can watch and, if you allow it, defend">
 <meta property="og:description" content="Open-source, Debian-based firewall for x86 boxes: one config file, a console for you, optional read-only MCP for agents and an optional brain that runs a local model on your own hardware.">
 <meta property="og:image" content="https://swirlgate.org/assets/og-cover.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="SwirlGate, open-source firewall: a firewall your own local model can watch — and, if you allow it, defend.">
+<meta property="og:image:alt" content="Swirlgate, open-source firewall: a firewall your own local model can watch — and, if you allow it, defend.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="swirlgate — a firewall your own local model can watch and, if you allow it, defend">
+<meta name="twitter:title" content="Swirlgate — a firewall your own local model can watch and, if you allow it, defend">
 <meta name="twitter:description" content="Open-source, Debian-based firewall for x86 boxes: one config file, a console for you, optional read-only MCP for agents and an optional brain that runs a local model on your own hardware.">
 <meta name="twitter:image" content="https://swirlgate.org/assets/og-cover.png">
 <meta name="color-scheme" content="dark">
@@ -69,8 +69,8 @@
 
   <div class="ticker reveal d5" aria-label="What swirlgate is built on">
     <div class="ticker-track">
-      <span><b>Debian 13</b> stable</span><span><b>nftables</b> zones and rules</span><span><b>Suricata</b> IDS / IPS</span><span><b>Zeek</b> connection logs</span><span><b>CrowdSec</b> shared ban lists</span><span><b>WireGuard</b> · OpenVPN · IPsec</span><span><b>btrfs</b> snapshots</span><span><b>Secure Boot</b> stays on</span><span><b>MCP</b> read-only, a token per client</span><span><b>SQM</b> cake</span>
-      <span aria-hidden="true"><b>Debian 13</b> stable</span><span aria-hidden="true"><b>nftables</b> zones and rules</span><span aria-hidden="true"><b>Suricata</b> IDS / IPS</span><span aria-hidden="true"><b>Zeek</b> connection logs</span><span aria-hidden="true"><b>CrowdSec</b> shared ban lists</span><span aria-hidden="true"><b>WireGuard</b> · OpenVPN · IPsec</span><span aria-hidden="true"><b>btrfs</b> snapshots</span><span aria-hidden="true"><b>Secure Boot</b> stays on</span><span aria-hidden="true"><b>MCP</b> read-only, a token per client</span><span aria-hidden="true"><b>SQM</b> cake</span>
+      <span><b>Debian 13</b> stable</span><span><b>nftables</b> zones and rules</span><span><b>Suricata</b> IDS / IPS</span><span><b>Zeek</b> connection logs</span><span><b>CrowdSec</b> shared ban lists</span><span><b>WireGuard</b> · OpenVPN · IPsec</span><span><b>btrfs</b> snapshots</span><span><b>Secure Boot</b> stays on</span><span><b>MCP</b> read-only, a token per client</span><span><b>SQM</b> cake</span><span><b>Multi-WAN</b> balance or failover</span><span><b>Unbound</b> DNSSEC from the root</span><span><b>Prometheus</b> metrics</span><span><b>UPS</b> shuts down in time</span><span><b>Signed</b> releases</span><span><b>The brain</b> an agent on the box</span>
+      <span aria-hidden="true"><b>Debian 13</b> stable</span><span aria-hidden="true"><b>nftables</b> zones and rules</span><span aria-hidden="true"><b>Suricata</b> IDS / IPS</span><span aria-hidden="true"><b>Zeek</b> connection logs</span><span aria-hidden="true"><b>CrowdSec</b> shared ban lists</span><span aria-hidden="true"><b>WireGuard</b> · OpenVPN · IPsec</span><span aria-hidden="true"><b>btrfs</b> snapshots</span><span aria-hidden="true"><b>Secure Boot</b> stays on</span><span aria-hidden="true"><b>MCP</b> read-only, a token per client</span><span aria-hidden="true"><b>SQM</b> cake</span><span aria-hidden="true"><b>Multi-WAN</b> balance or failover</span><span aria-hidden="true"><b>Unbound</b> DNSSEC from the root</span><span aria-hidden="true"><b>Prometheus</b> metrics</span><span aria-hidden="true"><b>UPS</b> shuts down in time</span><span aria-hidden="true"><b>Signed</b> releases</span><span aria-hidden="true"><b>The brain</b> an agent on the box</span>
     </div>
   </div>
 
@@ -96,7 +96,7 @@
       </a>
       <a class="card big reveal d1" href="docs/guides/brain-overview/">
         <h3>The brain, if you want one</h3>
-        <p>A second box runs a model you choose. It reads the firewall's evidence and acts only within the limits you set.</p>
+        <p>An agent on the firewall reads its evidence with a model you choose, and acts only within the limits you set.</p>
         <span class="more">How the brain works</span>
         <div class="shot crop-l"><img src="assets/console/brain-dark.png" alt="" loading="lazy"></div>
       </a>
@@ -154,12 +154,12 @@
       <div class="head">
         <p class="eyebrow reveal">The brain · optional</p>
         <h2 class="reveal d1">It tells you what it sees. It acts only if you allow it.</h2>
-        <p class="reveal d2">A second box runs swirlgate's agent with a model you choose. Every limit is enforced by the firewall, not by the agent.</p>
+        <p class="reveal d2">The agent runs on the firewall itself, the model you choose somewhere else: on another machine of yours, or hosted. Every limit is enforced by the firewall, not by the agent.</p>
       </div>
       <ul>
         <li class="reveal"><b>It watches</b><span>Alerts, connections, devices and your rules, read together through the firewall's MCP endpoint.</span></li>
         <li class="reveal d1"><b>It acts within limits</b><span>You set how far it may go. Every action ends by itself; protected devices are never touched.</span></li>
-        <li class="reveal d2"><b>Your model, where you put it</b><span>swirlgate ships no model. Run one on your LAN and what the brain sees stays there.</span></li>
+        <li class="reveal d2"><b>Your model, where you put it</b><span>Swirlgate ships no model. Run one on your LAN and what the brain sees stays there.</span></li>
       </ul>
       <p class="note reveal">Any model and agent harness can connect. Inference on the same LAN is recommended: the defence should not depend on the internet being up.</p>
       <div class="row-cta reveal tight"><a class="pill ghost" href="docs/guides/brain-overview/">The brain guide</a></div>
@@ -189,7 +189,7 @@
       <div>
         <p class="eyebrow">Free software</p>
         <h2>Yours to run, read and change</h2>
-        <p>swirlgate is free software under the GPL-3.0-or-later. No account and no licence key: download it and install it.</p>
+        <p>Swirlgate is free software under the GPL-3.0-or-later. No account and no licence key: download it and install it.</p>
         <p>Before you trust it: <a href="docs/explanation/how-it-is-built/">how it is built and tested</a>, the <a href="docs/explanation/threat-model/">threat model</a>, how it <a href="docs/explanation/compared/">compares with OPNsense, VyOS and OpenWrt</a>, and <a href="https://github.com/swirlgate/swirlgate/blob/main/GOVERNANCE.md">who decides</a>. Built and maintained by <a href="https://github.com/orkun-soylu">Orkun Soylu</a>.</p>
         <div class="row-cta tight">
           <a class="pill" href="https://github.com/swirlgate/swirlgate/releases/latest">Download the ISO</a>
@@ -214,12 +214,12 @@
       <h2 class="reveal d1">Before you install</h2>
     </div>
     <div class="faq reveal">
-      <details><summary>Do I need the brain, or a GPU?</summary><p>No. The firewall is complete without it: routing, rules, DNS, VPN and the add-ons work on their own. The brain is a second box you add when you want one.</p></details>
+      <details><summary>Do I need the brain, or a GPU?</summary><p>No. The firewall is complete without it: routing, rules, DNS, VPN and the add-ons work on their own. The brain is an add-on you switch on when you want one. Its model runs on another machine, so the firewall needs no GPU.</p></details>
       <details><summary>What hardware does it run on?</summary><p>The firewall runs on any x86-64 machine with two or more wired ports, or in a virtual machine. There are no ARM builds of the firewall.</p></details>
-      <details><summary>What does the brain need?</summary><p>A small machine for the agent and a model you choose. The agent is one package for Debian, Ubuntu and Raspberry Pi OS, on x86-64 or ARM: a Raspberry Pi 4 is enough. The model can be on that machine, on an inference server you already run, or hosted. With a hosted model, what the brain reads leaves your network; the console shows you what before you confirm.</p></details>
+      <details><summary>What does the brain need?</summary><p>A model you choose. The agent is a small add-on on the firewall itself and needs no machine of its own. The model never runs on the firewall: it can be on another machine of your network, such as an inference server you already run, or hosted. With a hosted model, what the brain reads leaves your network; the console shows you what before you confirm.</p></details>
       <details><summary>What if a change locks me out?</summary><p>A change is applied and then waits for your confirm. Without one within 90 seconds it rolls itself back, so the box returns to the settings that let you in.</p></details>
       <details><summary>What can an agent do through MCP?</summary><p>Read. Each client has its own token, and no tool of the MCP server changes the box. Only a paired brain can act, and only within the limits you set.</p></details>
-      <details><summary>Does anything leave my network?</summary><p>swirlgate ships no model and calls none. The brain uses the model you point it at; run it on your LAN and what it reads stays there.</p></details>
+      <details><summary>Does anything leave my network?</summary><p>Swirlgate ships no model and calls none. The brain uses the model you point it at; run it on your LAN and what it reads stays there.</p></details>
       <details><summary>Can I install it on a Debian I already run?</summary><p>Yes, on Debian 13. The install guide has the steps, next to the ISO route.</p></details>
       <details><summary>How do upgrades work, and can I go back?</summary><p>Security updates install by themselves. On a box installed from the ISO, a btrfs snapshot is taken around every upgrade, and the box can boot back to the one before.</p></details>
     </div>
@@ -240,7 +240,7 @@
         <a href="https://github.com/swirlgate/swirlgate/blob/main/SECURITY.md">Security</a>
       </nav>
     </div>
-    <p class="fine">Debian is a registered trademark of Software in the Public Interest, Inc. swirlgate is not affiliated with or endorsed by the Debian project.</p>
+    <p class="fine">Debian is a registered trademark of Software in the Public Interest, Inc. Swirlgate is not affiliated with or endorsed by the Debian project.</p>
   </div>
 </footer>
 

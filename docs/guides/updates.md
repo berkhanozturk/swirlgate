@@ -264,8 +264,10 @@ lists the ones that started over.
 The page and `swirlgate updates` show the last automatic run that has an outcome, read from
 `/var/log/unattended-upgrades/unattended-upgrades.log`: its start time, then what it installed, that it found nothing
 to do, or the error it logged. The log has no time zone, so the start time is the box's local time. The file is read
-from its last 256 KiB. When it holds no run with an outcome (just after logrotate moved it, once a month), the newest
-rotated file, `unattended-upgrades.log.1.gz`, is read the same way.
+from its last 256 KiB. When it holds no run with an outcome (just after logrotate moved it, once a month), the rotated
+files, `unattended-upgrades.log.1.gz` and the older ones, are read the same way, the newest first. Debian's two daily
+apt services write the log in English whatever the language of the box: swirlgate sets that for them (a run you start by
+hand in a shell of another language is not recognised).
 
 A run that has no outcome line is skipped. The script may be running right now, may have been stopped, or may have
 ended early before it looked for packages (the log then stops after "Initial whitelist"). The page shows the newest
@@ -397,6 +399,9 @@ know. Such a file is refused, as every change that names an unknown setting is.
 swirlgate-pppoe.service` (`swirlgate-pppoe@<network>.service` for each with several). The session that is up keeps the
 limits it was started with, and the older version's hooks cannot work inside them. Until the restart, a redial
 does not change `/etc/resolv.conf`, does not restart the port-mapping engine and does not tell chrony; traffic passes as before.
+The same command is needed after installing any older version that runs `pppd` as root, and the package says so while the
+older version is installed: that version believes only root's notes, so after the next redial of the session that is up the
+box would not know the provider's DNS servers.
 
 **Going back to 0.0.60 needs one step first.** 0.0.60 has no fallback: it refuses a config that names a setting it does
 not know, renders nothing at the boot, and the box comes up **without a network** (reachable only from its own console).

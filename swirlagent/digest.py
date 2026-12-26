@@ -248,7 +248,8 @@ TOLD_WITHIN_S = 24 * 3600
 
 def told_incidents(now: float, book=None) -> list[dict]:
     """The incidents of the last day the owner has already heard of (a verdict that was told, the
-    no-verdict notice, a rule's message, an action), newest first: {incident, host}. `now`: the box's clock, as in all of
+    no-verdict notice, a rule's message, an action), newest first: {incident, host}; one with `held` or `not_told` had no
+    message (`with_told` keeps those apart). `now`: the box's clock, as in all of
     this module; the book's times are on the agent's (boxclock.py)."""
     from . import incidents
     book, now = incidents.Book.load() if book is None else book, boxclock.CLOCK.from_wall(now)
@@ -272,6 +273,8 @@ def told_incidents(now: float, book=None) -> list[dict]:
                 # Its messages were held back because another's isolation held the device: not "heard", held (its timeline says
                 # who held it). A held refusal puts `urgent_told` back and sets no `told`, so the latches say what was delivered.
                 row["held"] = said[-1].removesuffix(HELD_TAIL)
+            elif inc.untold and not (inc.urgent_told or inc.told or inc.acted):
+                row["not_told"] = True
             out.append(row)
     return out[:TOLD_MAX]
 
@@ -377,20 +380,24 @@ def accepted_warnings(channel) -> list[dict]:
 
 
 def with_told(packet: dict, now: float) -> list[dict]:
-    """The incidents of the last day the owner has heard of, in the packet: `already_told` (a message went out) and
-    `held` (a running isolation held the device and nothing went out), each row with the ruling's `evidence_of` when
-    there is one. Returns every row (the catch-up's news check reads the hosts). A book that cannot be read leaves
-    the packet as it was."""
+    """The incidents of the last day the owner has heard of, in the packet: `already_told` (a message went out),
+    `held` (a running isolation held the device and nothing went out) and `not_told` (the firewall did not take the
+    message), each row with the ruling's `evidence_of` when there is one. Returns the rows of the first two (the
+    catch-up's news check reads the hosts: one nobody was told of is news). A book that cannot be read leaves the packet
+    as it was."""
     try:
         told = told_incidents(now)
     except Exception as e:                  # noqa: BLE001 — the digest goes without the rows
         log.event("digest_told_unread", error=type(e).__name__)
         return []
+    lost_rows, told = [r for r in told if "not_told" in r], [r for r in told if "not_told" not in r]
     sent_rows, held_rows = [r for r in told if "held" not in r], [r for r in told if "held" in r]
     if sent_rows:
         packet["already_told"] = sent_rows
     if held_rows:
         packet["held"] = held_rows
+    if lost_rows:
+        packet["not_told"] = [{k: v for k, v in r.items() if k != "not_told"} for r in lost_rows]
     return told
 
 

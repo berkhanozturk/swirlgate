@@ -3,7 +3,7 @@
 How the project's packages get from a build to `apt.swirlgate.org`, who holds what, and what to do when it
 goes wrong. The tool: `tools/apt-repo.sh`
 (`tools/apt-repo.sh` with no verb prints its usage). User-facing text: `docs/guides/updates.md`,
-`docs/install.md`, `docs/guides/brain-install.md`.
+`docs/install.md`.
 
 ## Two machines
 
@@ -55,7 +55,7 @@ every write verb pulls first, and `upload` refuses when the bucket changed under
 - `packaging/apt/swirlgate.gpg` is the trust anchor: binary, exactly one key. The script signs only when
   `SWIRLGATE_APT_KEY` is that key (primary or a subkey of it) and keeps a signature only when `gpgv` checks it
   against that file alone. A subkey the file does not carry is refused.
-- The fingerprint is published in `docs/install.md`, `docs/guides/brain-install.md`, `SECURITY.md`, every
+- The fingerprint is published in `docs/install.md`, `docs/guides/updates.md`, `SECURITY.md`, every
   release's notes, and one of the maintainer's public profiles.
 
 ## Maintainer steps
@@ -110,6 +110,10 @@ bring the signing machine's copy of the repository up to that commit before the 
 7. R2 → Manage API tokens → Create: **Object Read & Write**, this bucket only. On the signing machine:
    `rclone config create swirlgate-apt s3 provider Cloudflare access_key_id <id> secret_access_key <secret>
    endpoint https://<account id>.r2.cloudflarestorage.com` (stays in `~/.config/rclone/rclone.conf`).
+   `upload` passes `--s3-no-head`: Debian 13's rclone (1.60.1) asks R2 after every PUT for the version it was told, R2 has no
+   versions and answers 501, and each stage's first attempt then ends in `Failed to copy: NotImplemented` with the file
+   already there. rclone 1.61 stopped asking (https://rclone.org/changelog/#v1-61-0-2022-12-20). Each file still goes out with its
+   MD5, which R2 checks. A copy by hand with this rclone needs the same flag.
 
 **O3. A release candidate into `testing`** (~30 min; again for every candidate):
 ```
@@ -230,7 +234,7 @@ not touch `/dists/` or `/pool/`.
 9. The release page `v0.0.60` public, with both `.deb`s, the ISO and its `.sha256` (and, for a release that is
    signed, `SHA256SUMS` and `SHA256SUMS.asc`: `RELEASE-SIGNING.md`).
 10. A box on `stable`: switching the brain on installs the `swirlagent` that `stable` offers.
-11. `swirlgate.org/docs`: the brain and updates guides show `apt.swirlgate.org` and the fingerprint.
+11. `swirlgate.org/docs`: the install and updates guides show `apt.swirlgate.org` and the fingerprint.
 
 ## Rollback
 

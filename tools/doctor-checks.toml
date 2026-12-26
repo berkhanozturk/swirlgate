@@ -74,8 +74,8 @@ why = "Programs that ship an AppArmor profile run confined by it; with AppArmor 
 fix = "Remove `apparmor=0` from the kernel command line."
 
 [sudo]
-what = "No passwordless sudo rule is left on the box."
-why = "A NOPASSWD rule makes any login as that user a root login."
+what = "No passwordless sudo rule is left on the box. A rule for named commands only (`NOPASSWD: /usr/bin/swirlgate doctor`) is a warning too, and the check lists the commands; a rule with `ALL`, an alias, or a pattern or a directory in place of a command counts as one for everything."
+why = "`NOPASSWD: ALL` makes any login as that user a root login. A rule that names commands lets such a login run exactly those as root, which is as safe as they are: an editor or an interpreter among them is a root login again."
 fix = "Delete the named file under `/etc/sudoers.d/`. The console reaches root through its own helper socket, not sudo."
 
 [listen]
@@ -141,7 +141,7 @@ fix = "Delete old snapshots on the Snapshots page, or free space."
 [private-files]
 what = "The configuration (`/etc/swirlgate/swirlgate.toml`), its history, `state.json`, the records and caches that hold a feed's address, and the login screen's text are not readable by every user of the box."
 why = "An address in the configuration may carry a token (a block list, a DNS feed, a webhook), and the login screen's text holds the setup code until the first account exists. A service that was broken into could read them and go on from there."
-fix = "`sudo python3 -I -m swirlgate.private_files` gives each its owner and mode. A boot, an upgrade and `swirlgate backup --after-restore` do the same; a file that was made anew by hand (a copy, some editors) is the usual cause."
+fix = "`sudo python3 -I -m swirlgate.private_files` gives each its owner and mode and says how many it changed (`--verbose` names them). A boot, an upgrade and `swirlgate backup --after-restore` do the same; a file that was made anew by hand (a copy, some editors) is the usual cause."
 
 [user-names]
 what = "No console user has a name the firewall writes for itself: `swirlgate` (its own clocks, such as the end of defense), `brain`, `root`, `cli`, `console` and `sshd` (in the audit trail). Such a name cannot be created; a user made by an older version keeps signing in, and this check warns."
@@ -234,7 +234,7 @@ why = "A stopped engine answers no device, and mappings made behind an address t
 fix = "`journalctl -u swirlgate-upnp`; check that `/usr/sbin/miniupnpd` is there (the package `miniupnpd-nftables`, a dependency of swirlgate); put a modem that does its own NAT in bridge mode."
 
 [multiwan]
-what = "With `[multiwan]` applied: each uplink on its own, from the service's state. A failure when no uplink answers; a warning naming each uplink that is down and why, when the service is not running or its state is old, when the shaper (SQM) covers some uplinks and not others, when a `[[multiwan.rule]]` has refused its connections for more than five minutes, names domains but holds no address after ten, or can never match because an earlier rule catches everything it would, and when the box's own lookups do not go to its own resolver (`/etc/resolv.conf` names a provider's server, which does not answer a query that leaves by another provider's uplink). Quiet without `[multiwan]`."
+what = "With `[multiwan]` applied: each uplink on its own, from the service's state. A failure when no uplink answers; a warning naming each uplink that is down and why, when the service is not running or its state is old (for the first seconds after it starts: that the state is not known yet), when the shaper (SQM) covers some uplinks and not others, when a `[[multiwan.rule]]` has refused its connections for more than five minutes, names domains but holds no address after ten, or can never match because an earlier rule catches everything it would, and when the box's own lookups do not go to its own resolver (`/etc/resolv.conf` names a provider's server, which does not answer a query that leaves by another provider's uplink). Quiet without `[multiwan]`."
 why = "With several uplinks one can fail and the box still looks online: new connections quietly use the other, so the day the second one fails too is the first the owner hears of it. A service that has stopped leaves the balancing as it was and does not notice an uplink that stops answering."
 fix = "`swirlgate uplinks` shows the state and the last probe of each; `journalctl -u swirlgate-multiwan`. Check the cable and the modem of the uplink that is down. For the shaper, add the other uplink's rates under `[sqm]`, or accept the warning."
 
@@ -242,6 +242,16 @@ fix = "`swirlgate uplinks` shows the state and the last probe of each; `journalc
 what = "Each running service that reads what the network sends (PPPoE, DNS and DHCP, the DNS policy instances, flow export, the mDNS reflector, CrowdSec and its firewall bouncer, Suricata, Unbound, every process of Zeek, the two Prometheus exporters), and the brain's agent, which reads text a device chooses and acts on a model's answer, holds no more capabilities than swirlgate gives it, cannot gain new ones, has its system call filter, and is not root where it should not be. Read from the live process; a service that is not running is not a finding. The short jobs that read what those services wrote (the log trim, the add-on counters, the console's read-only requests, the Suricata rule update, the exporter's figures, the nightly backup) are over too soon for that: their limits are read from systemd, drop-ins included. For the nightly backup these are also the read-only file system, the system call filter, and no network and no devices but for the kind of place `[backup]` names."
 why = "These are the programs an attacker on the wire talks to. One that runs with everything root can do turns a bug in it into the whole box."
 fix = "`systemctl cat <unit>` shows the drop-ins: one under `/etc/systemd/system/<unit>.d/` that widens swirlgate's unit is the usual cause. Remove it, then `sudo systemctl daemon-reload` and `sudo systemctl restart <unit>`. After an upgrade a PPPoE session shows here until it is restarted or the box reboots: the upgrade does not restart it, because that drops the internet connection for a few seconds."
+
+[ppp-hooks]
+what = "With a PPPoE uplink: `pppd`, which runs as the user `swirlgate-ppp` and not as root, can run the scripts you or a package keep in `/etc/ppp` (`ip-up.d`, `ip-down.d`, `ip-pre-up.d`, `ipv6-up.d`, `ipv6-down.d`, `ip-up.local` and its like, `ip-up` and its like themselves) and read `/etc/ppp/options`. A script nobody may run is switched off on purpose and is no finding; a file with an access list is not judged."
+why = "`pppd` passes over what it may not run or read, mostly without a word. The session comes up all the same, but the script did not run, the option (an MTU, a name) is not in effect, and without `ip-up` or `ip-up.d` the box does not learn the provider's DNS servers."
+fix = "`sudo chmod 755 <script>` or `sudo chmod 644 <file>`, after a look that no password is in it. A script that needs root belongs in a path unit ([how](../guides/uplink.md#something-of-your-own-when-the-session-comes-up))."
+
+[uplink-address]
+what = "With an uplink that takes its address by DHCP: the address did not come from the box's own DHCP server (a failure: the uplink is plugged into the box's own LAN) and does not lie in one of the box's own networks (a warning: the network in front of the box uses the same range)."
+why = "An uplink whose cable ended up in the inside switch looks healthy: it is up and has an address, a gateway and a DNS server. All three are the box itself, and nothing reaches the internet."
+fix = "Put the uplink's cable into the modem or the provider's box. When the network in front of the box really uses the range of an inside network, give the inside network another one (Network, Interfaces)."
 
 [dns-servers]
 what = "The box's DNS forwarder has somewhere to ask: `[dns] upstream`, DoH servers, Unbound, or the servers the uplink learnt (DHCP or PPPoE); with several uplinks, every uplink has learnt its own. With DoH, the proxy's own log must not say that it reaches none of its servers; some reachable is green and counted."

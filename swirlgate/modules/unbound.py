@@ -81,12 +81,15 @@ def own_addresses(cfg: Config) -> list[str]:
     return out
 
 
-def _port_holders(cfg: Config) -> list[str]:
+def port_holders(cfg: Config, port: int) -> list[str]:
+    """The VPN servers of the configuration that listen on `port`. Each binds it on every address, the loopback
+    included, so a resolver of the box's own at 127.0.0.1 cannot have it too: WireGuard and OpenVPN over UDP take the UDP
+    port, OpenVPN over TCP the TCP port, and a resolver needs both. The [openvpn] section is read as it is written: it
+    may be one that its module refuses."""
     from swirlgate.modules import openvpn
-    out = [f"[[wireguard]] '{w.name}' (listen_port {PORT})" for w in cfg.wireguard if w.listen_port == PORT]
-    server = openvpn.settings(cfg)
-    if server is not None and server.port == PORT:
-        out.append(f"[openvpn] (port {PORT})")
+    out = [f"[[wireguard]] '{w.name}' (listen_port {port})" for w in cfg.wireguard if w.listen_port == port]
+    if (openvpn.section(cfg) or {}).get("port") == port:
+        out.append(f"[openvpn] (port {port})")
     return out
 
 
@@ -112,8 +115,8 @@ class Unbound:
                     e.append(ConfigError("unbound.enabled", f"[ntp] servers names '{name}', a single label, and Unbound does "
                                                             "not validate what is below a time server's name: write the "
                                                             "server's full name or its address, or switch Unbound off"))
-            # Either would hold the port on every address, the loopback included: whichever starts second does not start.
-            for what in _port_holders(cfg):
+            # Whichever starts second does not start.
+            for what in port_holders(cfg, PORT):
                 e.append(ConfigError("unbound.enabled", f"Unbound listens on port {PORT} inside the box and {what} wants it "
                                                         "too: give that server another port, or switch Unbound off"))
         return e
