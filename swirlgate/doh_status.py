@@ -91,7 +91,7 @@ def live_servers(run: Callable[[list[str]], subprocess.CompletedProcess]) -> int
             live, late = 0, set()
         elif READY in line:
             tail = line.split(READY, 1)[1].strip().split()
-            if tail and tail[0].isdigit():
+            if tail and re.fullmatch(r"[0-9]{1,9}", tail[0]):
                 live, late = int(tail[0]), None
         elif late is not None:
             m = REACHED.search(line)

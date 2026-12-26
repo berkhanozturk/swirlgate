@@ -176,3 +176,16 @@ def test_the_file_keeps_its_mode(box):
     apply.apply(GOOD, p, run, modules=[FakeModule()])
     apply.confirm(p, run)
     assert lease_file.stat().st_mode & 0o777 == 0o640
+
+
+def test_a_name_that_is_no_text_neither_hides_the_leases_nor_changes_when_the_file_is_edited(tmp_path):
+    path = tmp_path / status.LEASE_FILE
+    path.parent.mkdir(parents=True)
+    kept, gone = (b"1893456000 02:aa:00:00:00:0%d %s caf\xe9 *\r\n" % x for x in ((1, b"192.168.10.50"), (2, b"192.168.20.60")))
+    path.write_bytes(kept + gone)
+    cfg = cfg_of(GOOD)
+    assert [lease.ip for lease in status.leases(tmp_path, cfg)] == ["192.168.10.50", "192.168.20.60"]
+    dropped, failed = leases.prune(cfg, tmp_path, Runner())
+    assert failed == [] and path.read_bytes() == kept
+    [line] = dropped
+    assert line.encode() and "192.168.20.60" in line            # it is printed: no half characters in it

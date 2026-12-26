@@ -24,11 +24,11 @@ DEFAULT_PATH = Path("/etc/swirlgate/swirlgate.toml")
 NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,9}\Z")       # fits IFNAMSIZ with a "br-" prefix
 MAC_RE = re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}\Z")
 HOSTNAME_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\Z")
-PORTSPEC_RE = re.compile(r"^\d{1,5}(-\d{1,5})?(,\d{1,5}(-\d{1,5})?)*\Z")
+PORTSPEC_RE = re.compile(r"^\d{1,5}(-\d{1,5})?(,\d{1,5}(-\d{1,5})?)*\Z", re.ASCII)       # nft reads no other digits
 RULE_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,32}\Z")   # lands in nft comments: no quotes
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d\Z", re.ASCII)       # systemd reads no other digits
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
-PORTRANGE_RE = re.compile(r"^\d{1,5}(-\d{1,5})?\Z")
+PORTRANGE_RE = re.compile(r"^\d{1,5}(-\d{1,5})?\Z", re.ASCII)
 ZERO_LED_PORT_RE = re.compile(r"(?<![0-9])0[0-9]")
 ZERO_LED_PORT = 'write a port without a leading zero ("443", not "0443"): nft reads a number that starts with 0 as octal'
 
@@ -98,7 +98,7 @@ BLOCK_NAME_RE = re.compile(rf"^(?:{_BLOCK_LABEL}\.)+[a-z][a-z0-9-]{{0,62}}\Z")
 NEVER_BLOCK = frozenset({"localhost", "localhost.localdomain", "local", "broadcasthost", "ip6-localhost",
                          "ip6-loopback"})
 ENDPOINT_RE = re.compile(r"^[A-Za-z0-9.-]{1,253}:\d{1,5}\Z")
-LEASE_RE = re.compile(r"^(?:\d+[mhd]|infinite)\Z")
+LEASE_RE = re.compile(r"^(?:\d+[mhd]|infinite)\Z", re.ASCII)       # nor does dnsmasq
 # The export feeds' collector: an IPv4 address or a DNS name, and a port. An address keeps working
 # when DNS does not; a name follows the collector when its address changes. pmacctd resolves a name
 # when it starts, systemd-journal-upload at each connect.
@@ -210,11 +210,18 @@ class Network:
 
     @property
     def interface(self) -> ipaddress.IPv4Interface | None:
-        return ipaddress.IPv4Interface(self.address) if self.address else None
+        """None without an address, and for one that is none: `validate` names that one and has to get past it."""
+        try:
+            return ipaddress.IPv4Interface(self.address) if self.address else None
+        except ValueError:
+            return None
 
     @property
     def interface6(self) -> ipaddress.IPv6Interface | None:
-        return ipaddress.IPv6Interface(self.address6) if self.address6 else None
+        try:
+            return ipaddress.IPv6Interface(self.address6) if self.address6 else None
+        except ValueError:
+            return None
 
     @property
     def v6_uplink(self) -> bool:
@@ -1262,6 +1269,37 @@ def duplicate_errors(cfg: "Config", running: "Config | None" = None) -> list["Co
             for (iface, name), n in sorted(now.items(), key=str) if n > 1 and n > had.get((iface, name), 0)]
 
 
+def unreachable(url) -> bool:
+    """A URL whose host or port no connection can be made to, though it has the shape `validate` asks for: brackets
+    without an IPv6 address in them, a port that is not 1-65535, or one in other digits than 0-9."""
+    m = re.match(r"https?://(?P<host>[^/\[\]:]*|\[[^\]]*\])(?::(?P<port>[^/]*))?(?:/|\Z)", url if isinstance(url, str) else "")
+    if m is None:
+        return False
+    if m["host"].startswith("[") and _ip(m["host"][1:-1], (6,)) is None:
+        return True
+    return m["port"] is not None and not (re.fullmatch(r"[0-9]{1,5}", m["port"]) and 1 <= int(m["port"]) <= 65535)
+
+
+def unreachable_errors(cfg: "Config", running: "Config | None" = None) -> list["ConfigError"]:
+    """The URLs the box connects to and the export feeds' collectors that `unreachable` is true for. Checked for a new
+    config only, with the other new-config checks and never in `validate`, which also runs at boot: a box whose feed
+    never worked keeps booting."""
+    def urls(c):
+        if c is None:
+            return []
+        out = [(f"notify[{i}].url", n.url) for i, n in enumerate(c.notify)]
+        out += [(f"block_feed[{i}].url", f.url) for i, f in enumerate(c.block_feeds)]
+        out += [(f"dns.feed[{i}].url", f.url) for i, f in enumerate(c.dns.feed)]
+        if c.journal_export is not None:
+            out.append(("journal_export.url", c.journal_export.url))
+        if c.netflow is not None and isinstance(c.netflow.collector, str):
+            out.append(("netflow.collector", f"http://{c.netflow.collector}"))
+        return out
+    had = {u for _, u in urls(running)}
+    return [ConfigError(path, "nothing can be reached there: an IPv6 address in brackets, a port from 1 to 65535")
+            for path, u in urls(cfg) if u not in had and unreachable(u)]
+
+
 def wake_network(cfg: "Config") -> "Network | None":
     """The network the model's machine is in, where a Wake-on-LAN packet for it goes out: the one of the box's own
     networks (with a fixed IPv4 address) that holds the address in `[brain.model] url`. None when there is no model, its
@@ -1598,8 +1636,31 @@ def _parse(data: dict) -> tuple[Config, list[ConfigError]]:
     return cfg, errors
 
 
+DEPTH_MAX = 32               # tables and lists inside one another; the deepest key of the config is a few levels down
+
+
+def document(text: str) -> dict:
+    """The TOML document in `text`. Raises tomllib.TOMLDecodeError for every text that is none. The library lets the
+    errors of Python itself out for a number too long to convert and for lists nested past the stack, and it takes a
+    dotted key of any length, which nests deeper than what walks the document can follow."""
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        raise
+    except RecursionError:
+        raise tomllib.TOMLDecodeError("nested too deeply") from None
+    except ValueError:
+        raise tomllib.TOMLDecodeError("a number with too many digits") from None
+    level: list = [data]
+    for _ in range(DEPTH_MAX):
+        level = [v for x in level for v in (x.values() if isinstance(x, dict) else x) if isinstance(v, (dict, list))]
+        if not level:
+            return data
+    raise tomllib.TOMLDecodeError("nested too deeply")
+
+
 def loads(text: str) -> tuple[Config, list[ConfigError]]:
-    return parse(tomllib.loads(text))
+    return parse(document(text))
 
 
 _AT_RE = re.compile(r"\s*\(at line (\d+), column (\d+)\)\s*$")

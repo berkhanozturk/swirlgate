@@ -1,0 +1,5 @@
+/mcp
+Content-Type: application/json
+Authorization: Bearer none
+
+{"a": ";"}

@@ -1,0 +1,19 @@
+# The names the target host_header.py expects the console to answer to.
+[system]
+hostname = "fw"
+
+[console]
+name = "console.example.org"
+allowed_hosts = ["alias.example.org"]
+
+[[dns_record]]
+name = "nas.example.org"
+ip = "192.0.2.10"
+
+[[dns_record]]
+name = "wild.example.org"
+ip = "192.0.2.11"
+subdomains = true
+
+[dns]
+rebind_domains = ["inside.example.org"]

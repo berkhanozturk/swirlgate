@@ -52,7 +52,8 @@ def split(text: str, cfg: Config) -> tuple[str, list[str]]:
     keep, dropped = [], []
     for line in text.splitlines(keepends=True):
         (dropped if _stale(line, nets) else keep).append(line)
-    return "".join(keep), [d.strip() for d in dropped]
+    # The dropped lines are for a message: a byte that is no text would break whoever prints it.
+    return "".join(keep), [d.strip().encode(errors="surrogateescape").decode(errors="replace") for d in dropped]
 
 
 def prune(cfg: Config, root: Path, run: Callable) -> tuple[list[str], list[str]]:
@@ -61,7 +62,7 @@ def prune(cfg: Config, root: Path, run: Callable) -> tuple[list[str], list[str]]
     old table back)."""
     path = root / status.LEASE_FILE
     try:
-        text = path.read_text()
+        text = path.read_bytes().decode(errors="surrogateescape")     # the lines that stay keep their bytes, whatever they are
     except OSError:
         return [], []
     new, dropped = split(text, cfg)
@@ -81,7 +82,7 @@ def prune(cfg: Config, root: Path, run: Callable) -> tuple[list[str], list[str]]
                 os.chown(tmp, st.st_uid, st.st_gid)
             except OSError:
                 pass                                 # not root (a test), or the file's owner is already ours
-        fsio.atomic_write(path, new, mode=st.st_mode & 0o777, prepare=own)
+        fsio.atomic_write(path, new.encode(errors="surrogateescape"), mode=st.st_mode & 0o777, prepare=own)
     except OSError as e:
         failures.append(f"the leases of a removed network could not be dropped: {e.strerror or e}")
         dropped = []
