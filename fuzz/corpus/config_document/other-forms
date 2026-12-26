@@ -1,0 +1,8 @@
+[sqm]
+download = 100.0
+upload = 1e3
+network = "wan\n"
+[[quarantine]]
+mac = "02:00:00:00:00:09"
+note = "a\tb"
+name = "x"

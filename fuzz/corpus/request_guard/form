@@ -1,0 +1,6 @@
+/login
+Host: 192.0.2.1:8443
+Content-Type: application/x-www-form-urlencoded
+Content-Length: 29
+
+username=admin&password=b%3Bc

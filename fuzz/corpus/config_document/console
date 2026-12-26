@@ -1,0 +1,6 @@
+[console]
+name = "console.example.org"
+allowed_hosts = ["alias.example.org"]
+
+[backup]
+dir = "/mnt/backup"

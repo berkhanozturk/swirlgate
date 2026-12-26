@@ -1,0 +1,1 @@
+{"timestamp":"2023-11-14T23:12:20.123456+0100","event_type":"alert","src_ip":"2001:db8::9","src_port":4444,"dest_ip":"2001:db8::10","dest_port":443,"proto":"TCP","alert":{"action":"allowed","signature_id":2000003,"signature":"EXAMPLE scan","category":"Misc activity","severity":1}}

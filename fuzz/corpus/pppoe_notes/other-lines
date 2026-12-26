@@ -1,0 +1,2 @@
+search example.org
+nameserver 198.51.100.1;reboot
