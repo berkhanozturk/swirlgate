@@ -34,15 +34,14 @@ a console page. "Add-on" is an optional Debian package installed from the consol
 Suricata or Zeek. "Testing" is work on how the project is checked and changes nothing on a box. Every item
 comes in its narrowest form first.
 
-0.0.65 is for hardening and optimisation of what is there. It carries one change of shape, for the same reason: the
-brain's agent runs on the firewall box as an add-on, and the second machine it needed is gone
-([release note](../docs/releases/0.0.65.md)). Its rows below are what is still open. The feature list is held where
-it is for now: the rows marked "later" wait, and have no release yet.
+0.0.65 and 0.0.66 are for hardening and optimisation of what is there. 0.0.65 carried one change of shape, for the same
+reason: the brain's agent runs on the firewall box as an add-on, and the second machine it needed is gone
+([release note](../docs/releases/0.0.65.md)). 0.0.66 closed what was known to be wrong or unfinished, moved the PPPoE
+program off root and started fuzzing ([release note](../docs/releases/0.0.66.md)). The feature list is held where it is
+for now: the rows marked "later" wait, and have no release yet.
 
 | Release | Item | Kind | Narrowest form |
 |---|---|---|---|
-| 0.0.65 | **pppd without what uid 0 gives** | built in | A taken-over pppd keeps the network and nothing else: it cannot start an installed unit, read root's files, or use a socket that trusts uid 0 |
-| 0.0.65 | **Fuzzing** | testing | Fuzz targets for the code that reads what the network or an administrator sends: the console's request-body guard and its reading of headers, the config's checks of addresses, URLs and host names, the reader of dnsmasq's query log, the host names of DHCP clients. Run in CI, briefly on every pull request and longer on a schedule; a crash or a hang is a finding |
 | later | **Line quality** | built in | Continuous latency and loss to a few targets through each uplink, a 24-hour graph on Status, a doctor warning and a notification past a threshold. Evidence for SQM tuning and for the ISP; it tells the brain "the line is bad" apart from "an attack" |
 | later | **Adaptive SQM** | built in | The shaper's rate follows the line instead of one fixed number: on a line whose real rate moves (a provider whose upload limit comes and goes, LTE, a satellite link) a fixed rate either wastes capacity or stops shaping. The box already measures latency through each uplink (line quality above, and the probes of several uplinks); when latency rises under load the rate of that direction's cake steps down, and it climbs back slowly while the line is calm, between a floor and a ceiling the admin sets (`[sqm]` `download`/`upload` stay the ceiling; a new minimum and a target latency). One loop per uplink and direction, runtime state outside Apply and rollback, the current rate shown on the SQM page and in `swirlgate uplinks`. Works on a single uplink too. To settle by measurement before building: the step sizes and the damping, so the rate does not saw up and down |
 | later | **Tailscale** | add-on | For an uplink behind CGNAT, where nothing reaches WireGuard from outside. Subnet router and exit node, from the vendor's apt repository as Zeek is; the tailnet interface is a firewall zone like any VPN |
