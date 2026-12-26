@@ -57,6 +57,10 @@ install -d "$ROOT/usr/lib/systemd/system/systemd-journal-upload.service.d"
 install -m 644 packaging/systemd/systemd-journal-upload.service.d/swirlgate.conf \
     "$ROOT/usr/lib/systemd/system/systemd-journal-upload.service.d/"
 # networkd-wait-online: one uplink up is online (modules/network.py, _online)
+for u in apt-daily apt-daily-upgrade; do
+    install -d "$ROOT/usr/lib/systemd/system/$u.service.d"
+    install -m 644 "packaging/systemd/$u.service.d/50-swirlgate.conf" "$ROOT/usr/lib/systemd/system/$u.service.d/"
+done
 install -d "$ROOT/usr/lib/systemd/system/systemd-networkd-wait-online.service.d"
 install -m 644 packaging/systemd/systemd-networkd-wait-online.service.d/50-swirlgate.conf \
     "$ROOT/usr/lib/systemd/system/systemd-networkd-wait-online.service.d/"
