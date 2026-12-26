@@ -393,7 +393,8 @@ def check_packages(root: Path, run: Run, is_root: bool = False) -> Check:
 
 # The timers the package enables by itself (the list of its postinst): they carry the daily and hourly upkeep.
 PACKAGE_TIMERS = ("swirlgate-blocklist.timer", "swirlgate-addon-keys.timer", "swirlgate-backup.timer",
-                  "swirlgate-blockfeed.timer", "swirlgate-logtrim.timer", "swirlgate-addon-summary.timer",
+                  "swirlgate-blockfeed.timer", "swirlgate-uplink-dns-look.timer",
+                  "swirlgate-logtrim.timer", "swirlgate-addon-summary.timer",
                   "swirlgate-notify.timer", "swirlgate-watch.timer", "swirlgate-brain-watch.timer",
                   "swirlgate-cert.timer", "swirlgate-actions-look.timer", "swirlgate-ddns.timer",
                   "swirlgate-canary.timer", "swirlgate-brain-model.timer")
@@ -2200,6 +2201,11 @@ def check_dns_servers(root: Path, run: Run | None = None) -> Check:
     found = [ln.split()[1] for ln in text.splitlines() if ln.startswith("nameserver ")]
     if found:
         return Check("dns-servers", "ok", "learnt from the uplink: " + " ".join(found))
+    if held := uplink_dns.servers(root):
+        return Check("dns-servers", "warn", f"the resolver was not given the servers the uplink learnt ({' '.join(held)}): the "
+                                            f"file it reads ({uplink_dns.OUT}) is older, and names outside the box do not resolve",
+                     "it is written again within a minute (swirlgate-uplink-dns-look.timer), or at once by "
+                     "python3 -m swirlgate.uplink_dns (as root)")
     return Check("dns-servers", "warn", "[dns] upstream is empty and the uplink has learnt no DNS server: "
                                         "names outside the box do not resolve",
                  "set [dns] upstream (the DNS page), or bring the uplink up: networkctl status, "

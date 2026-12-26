@@ -13,7 +13,8 @@ With no `[dns] upstream`, no `[[dns.doh]]` and no `[unbound]`, dnsmasq reads its
   ip-down, and its note is then stale until the next ip-up of that device.
 
 swirlgate-uplink-dns.path starts swirlgate-uplink-dns.service whenever either changes; that service runs ppp_state, which
-calls `step` here and does the rest a session needs. swirlgate-dnsmasq.service also runs this module before dnsmasq
+calls `step` here and does the rest a session needs. The path unit is deaf for the moment in which that service ends, so
+swirlgate-uplink-dns-look.timer runs this module every minute as well. swirlgate-dnsmasq.service also runs this module before dnsmasq
 starts, so the file always exists. The file is rewritten only when the list changes: dnsmasq re-reads it when its mtime
 moves. Nothing here needs the config: a box with `[dns] upstream` keeps the file too, dnsmasq just ignores it."""
 from __future__ import annotations
