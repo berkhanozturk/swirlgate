@@ -15,7 +15,9 @@ privately, not in a public issue.
 Supported: the latest release only (the project is pre-1.0).
 
 The website carries the same contacts for tools to read, in
-[`/.well-known/security.txt`](https://swirlgate.org/.well-known/security.txt) (RFC 9116).
+[`/.well-known/security.txt`](https://swirlgate.org/.well-known/security.txt) (RFC 9116). How the project
+handles security as a whole is in [`security-insights.yml`](security-insights.yml), in the form of OpenSSF's
+Security Insights.
 
 ## The apt repository's signing key
 

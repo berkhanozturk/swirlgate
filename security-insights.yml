@@ -1,0 +1,112 @@
+# OpenSSF Security Insights: how this project handles security, for tools to read. The fields are those of
+# https://github.com/ossf/security-insights/blob/v2.2.0/spec/schema.cue. When something here stops being true, change it
+# and `last-updated`; after reading the whole file against the repository, change `last-reviewed`. The test that reads
+# this file (tests/test_security_insights.py) knows plain keys, lists and values on one line, with every text in quotes.
+header:
+  schema-version: "2.2.0"
+  last-updated: "2026-12-27"
+  last-reviewed: "2026-12-27"
+  url: "https://raw.githubusercontent.com/swirlgate/swirlgate/main/security-insights.yml"
+
+project:
+  name: "swirlgate"
+  homepage: "https://swirlgate.org"
+  roadmap: "https://github.com/swirlgate/swirlgate/blob/main/dev/ROADMAP.md"
+  administrators:
+    - name: "Orkun Soylu"
+      primary: true
+  repositories:
+    - name: "swirlgate"
+      url: "https://github.com/swirlgate/swirlgate"
+      comment: "The firewall, its console, the add-ons, the brain's agent, the installer and the documentation."
+  vulnerability-reporting:
+    reports-accepted: true
+    bug-bounty-available: false
+    policy: "https://github.com/swirlgate/swirlgate/blob/main/SECURITY.md"
+    contact:
+      name: "Swirlgate security reports"
+      email: "security@swirlgate.org"
+      primary: true
+    comment: "Preferred: GitHub's private vulnerability reporting, https://github.com/swirlgate/swirlgate/security/advisories/new. The e-mail address is for when that is not possible. The latest release only is supported."
+  documentation:
+    quickstart-guide: "https://swirlgate.org/docs/install-quick/"
+    detailed-guide: "https://swirlgate.org/docs/"
+    design: "https://swirlgate.org/docs/explanation/how-it-works/"
+    code-of-conduct: "https://github.com/swirlgate/swirlgate/blob/main/CODE_OF_CONDUCT.md"
+    support-policy: "https://github.com/swirlgate/swirlgate/blob/main/SECURITY.md"
+    signature-verification: "https://github.com/swirlgate/swirlgate/blob/main/SECURITY.md#the-release-signing-key"
+
+repository:
+  url: "https://github.com/swirlgate/swirlgate"
+  status: "active"
+  accepts-change-request: true
+  accepts-automated-change-request: true
+  bug-fixes-only: false
+  no-third-party-packages: false
+  core-team:
+    - name: "Orkun Soylu"
+      primary: true
+  license:
+    url: "https://github.com/swirlgate/swirlgate/blob/main/LICENSE"
+    expression: "GPL-3.0-or-later"
+  documentation:
+    contributing-guide: "https://github.com/swirlgate/swirlgate/blob/main/CONTRIBUTING.md"
+    review-policy: "https://github.com/swirlgate/swirlgate/blob/main/CONTRIBUTING.md#review"
+    dependency-management-policy: "https://github.com/swirlgate/swirlgate/blob/main/SECURITY.md#dependencies-and-their-version-numbers"
+    governance: "https://github.com/swirlgate/swirlgate/blob/main/GOVERNANCE.md"
+    security-policy: "https://github.com/swirlgate/swirlgate/blob/main/SECURITY.md"
+  release:
+    automated-pipeline: false
+    changelog: "https://github.com/swirlgate/swirlgate/blob/main/docs/releases/{version}.md"
+    distribution-points:
+      - uri: "https://github.com/swirlgate/swirlgate/releases"
+        comment: "The installer ISO, its source archive and both .deb packages, with SHA256SUMS and a signature over it by the release key. The release's tag is signed with the same key. Releases older than 0.0.64 have no signed list."
+      - uri: "https://apt.swirlgate.org"
+        comment: "The apt repository, signed with a key of its own. SECURITY.md has both fingerprints."
+  security:
+    assessments:
+      self:
+        name: "Attack tests from the LAN"
+        evidence: "https://swirlgate.org/docs/explanation/hardening/#testing"
+        comment: "The maintainer's own tests, not an independent audit: language models attacked builds from inside their LAN, and each round has a page with its findings and what was done about them. The project's own answers for the OpenSSF Best Practices badge are at https://www.bestpractices.dev/projects/18716."
+    tools:
+      - name: "CodeQL"
+        type: "SAST"
+        rulesets:
+          - "default"
+        integration:
+          adhoc: true
+          ci: true
+          release: false
+        results: {}
+        comment: "Python, the console's JavaScript and the workflows, on every pull request, on main and weekly (.github/workflows/codeql.yml). The alerts are open to the repository's maintainers only."
+      - name: "Atheris"
+        type: "fuzzing"
+        rulesets:
+          - "default"
+        integration:
+          adhoc: true
+          ci: true
+          release: false
+        results: {}
+        comment: "The code that reads what the network or an administrator sends: briefly on every pull request, longer every week (.github/workflows/fuzz.yml, fuzz/README.md)."
+      - name: "OpenSSF Scorecard"
+        type: "other"
+        rulesets:
+          - "default"
+        integration:
+          adhoc: true
+          ci: true
+          release: false
+        results: {}
+        comment: "How the repository is kept, on every change to main and weekly (.github/workflows/scorecard.yml). The result is public: https://scorecard.dev/viewer/?uri=github.com/swirlgate/swirlgate"
+      - name: "Dependabot"
+        type: "other"
+        rulesets:
+          - "default"
+        integration:
+          adhoc: true
+          ci: false
+          release: false
+        results: {}
+        comment: "Weekly pull requests with the next versions of the workflows' actions and of the linter and the fuzzer, which are pinned (.github/dependabot.yml). The libraries a box runs are Debian's packages, and Debian's security updates mend those."
