@@ -371,7 +371,8 @@ do not wait for it: while a model call runs, the brain keeps polling the firewal
 attack that the [fallback rule](brain-defense.md#when-the-model-does-not-answer) or the rule for attacks on protected hosts covers
 gets that rule at once, as with no model verdict (the message says the model was busy with which incident); the
 model still looks at it afterwards; when its verdict comes, the message starts with what the rule already did
-(*Done: isolated … by the rule while the model was answering*), since the model read the firewall before that, and
+(*Done: isolated … by the rule while the model was answering*), since the model read the firewall before that
+(an action is listed once, also when the verdict asks for the same one), and
 the *no model verdict* warning that a hung call would add after the rule's urgent message is not sent (the report
 still says it). Nor is it sent after a rule's urgent *NOT isolated …* when the rule could do nothing (shadow mode,
 the model off): that message already says no model looked.
@@ -391,7 +392,7 @@ its words go to its report, not a second urgent).
 Where the mode grants no `isolate`
 (`management`, and `monitoring` with the grants the page proposes) a verdict cannot isolate anyway, so the rule for
 attacks on protected hosts does not wait for one at all: it raises defense and isolates before the model is asked,
-and the model's verdict follows (*Done: isolated … by the rule while the model was answering*).
+and the model's verdict follows (*Done: isolated … by the rule before the model was asked*).
 
 The rules decide on
 the mode the firewall holds when they act, not the one the round began with: when a person lowers the mode while a
