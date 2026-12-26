@@ -24,7 +24,8 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
-from swirlgate import addon_summary, config, mounts, ppp_files, private_files, safefs, snapshots, status, updates
+from swirlgate import (addon_summary, config, mounts, ppp_files, private_files, safefs, snapshots, status, sysinfo,
+                       updates)
 from swirlgate.modules import suricata
 
 SYSCTL_FILE = "usr/lib/sysctl.d/90-swirlgate.conf"
@@ -2037,6 +2038,14 @@ def check_upnp_engine(root: Path, run: Run) -> Check:
     return Check("upnp-engine", "ok", f"{upnp.UNIT} is active and the uplink has the public address {addr}")
 
 
+def _multiwan_began(root: Path, run: Run) -> int | None:
+    """How many seconds ago swirlgate-multiwan.service started, or None when that cannot be told."""
+    from swirlgate import multiwan
+    r = _run(run, ["systemctl", "show", "-p", "ActiveEnterTimestampMonotonic", "--value", multiwan.UNIT])
+    up, at = sysinfo.uptime(root), (r.stdout.strip() if r is not None and r.returncode == 0 else "")
+    return max(0, up - int(at) // 1_000_000) if up is not None and at.isdigit() and int(at) else None
+
+
 def check_multiwan(root: Path, run: Run | None = None, now: float | None = None) -> Check:
     """With `[multiwan]` applied: each uplink judged on its own, from the service's state (swirlgate/multiwan.py).
     A warning names every uplink that is down and why; a failure when none is up; a warning when the service is not
@@ -2056,7 +2065,11 @@ def check_multiwan(root: Path, run: Run | None = None, now: float | None = None)
     ups = st.get("uplinks") or []
     problems: list[str] = []
     fixes: list[str] = []
-    if not st["enabled"] or not ups:
+    if st.get("running") and not ups and (began := _multiwan_began(root, run)) is not None and began < multiwan_status.FRESH_MIN:
+        problems.append(f"not known yet: the service started {began} s ago and has not written the state of the uplinks; it does "
+                        "after its first round of probes")
+        fixes.append("look again in half a minute; if it still says so: journalctl -u swirlgate-multiwan")
+    elif not st["enabled"] or not ups:
         problems.append("the service has not written the state of the uplinks")
         fixes.append("systemctl status swirlgate-multiwan; journalctl -u swirlgate-multiwan")
     elif st.get("running") is False or st["stale"]:
