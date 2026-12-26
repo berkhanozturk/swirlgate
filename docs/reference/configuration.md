@@ -292,7 +292,7 @@ A block list the resolver uses: hosts, domain or `||adblock^` format. The last g
 
 ## <a id="dns-doh"></a>`[[dns.doh]]`
 
-A DNS-over-HTTPS server the box sends its own queries to (dnscrypt-proxy) instead of plain upstream DNS.
+A DNS-over-HTTPS server the box sends its own queries to (dnscrypt-proxy) instead of plain upstream DNS. The proxy listens on the box itself, port 5053 of `127.0.0.1`; a WireGuard or OpenVPN server on that port is refused next to it.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
@@ -372,7 +372,7 @@ A WireGuard interface. Its private key is made on the first apply and lives in
 | `name` | string | required | The interface, `wg0` to `wg9999`. |
 | `address` | string | required | The box's address and prefix on the tunnel, such as `10.8.0.1/24`. |
 | `zone` | string | required | The firewall zone the interface is in. |
-| `listen_port` | integer | — | The UDP port it listens on; unset means it only dials out. |
+| `listen_port` | integer | — | The UDP port it listens on; unset means it only dials out. 5053 is refused next to `[[dns.doh]]`, whose proxy listens there. |
 | `address6` | string | — | An optional IPv6 address on the tunnel. |
 
 ## <a id="wireguard-peer"></a>`[[wireguard_peer]]`
@@ -631,7 +631,7 @@ The OpenVPN server for remote devices (add-on). Its tunnel interface is always `
 |---|---|---|---|
 | `zone` | string | required | An existing zone the tunnel is in. |
 | `network` | string | required | The client pool, `/16` to `/29`; the box takes `.1`. |
-| `port` | integer | `1194` | The port it listens on. |
+| `port` | integer | `1194` | The port it listens on. 5053 is refused next to `[[dns.doh]]`, whose proxy listens there. |
 | `proto` | string | `"udp"` | `udp`, or `tcp` for networks that only let 443 through. |
 | `dns` | boolean | `true` | Clients use the box for DNS. |
 | `routes` | list of strings | `[]` | Networks the clients get a route to; `[]` is the box only. |

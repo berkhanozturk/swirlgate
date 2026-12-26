@@ -193,7 +193,7 @@ url = "Where the list comes from (`https://`). Never the box itself (the loopbac
 enabled = "`false` keeps the feed but stops using it."
 
 ["dns.doh"]
-_ = "A DNS-over-HTTPS server the box sends its own queries to (dnscrypt-proxy) instead of plain upstream DNS."
+_ = "A DNS-over-HTTPS server the box sends its own queries to (dnscrypt-proxy) instead of plain upstream DNS. The proxy listens on the box itself, port 5053 of `127.0.0.1`; a WireGuard or OpenVPN server on that port is refused next to it."
 name = "The server's name."
 url = "`https://<host>[:port]/<path>`; the certificate is checked against the host."
 ip = "The server's IPv4 address, so reaching it needs no DNS first."
@@ -243,7 +243,7 @@ _ = """A WireGuard interface. Its private key is made on the first apply and liv
 name = "The interface, `wg0` to `wg9999`."
 address = "The box's address and prefix on the tunnel, such as `10.8.0.1/24`."
 zone = "The firewall zone the interface is in."
-listen_port = "The UDP port it listens on; unset means it only dials out."
+listen_port = "The UDP port it listens on; unset means it only dials out. 5053 is refused next to `[[dns.doh]]`, whose proxy listens there."
 address6 = "An optional IPv6 address on the tunnel."
 
 [wireguard_peer]
@@ -436,7 +436,7 @@ dns_queries_per_round = "Names one client asked within one poll round, which mus
 _ = "The OpenVPN server for remote devices (add-on). Its tunnel interface is always `ovpn0`."
 zone = { text = "An existing zone the tunnel is in.", type = "string", default = "required" }
 network = { text = "The client pool, `/16` to `/29`; the box takes `.1`.", type = "string", default = "required" }
-port = { text = "The port it listens on.", type = "integer", default = "`1194`" }
+port = { text = "The port it listens on. 5053 is refused next to `[[dns.doh]]`, whose proxy listens there.", type = "integer", default = "`1194`" }
 proto = { text = "`udp`, or `tcp` for networks that only let 443 through.", type = "string", default = "`\"udp\"`" }
 dns = { text = "Clients use the box for DNS.", type = "boolean", default = "`true`" }
 routes = { text = "Networks the clients get a route to; `[]` is the box only.", type = "list of strings", default = "`[]`" }
