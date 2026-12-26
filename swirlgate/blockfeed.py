@@ -33,6 +33,11 @@ STATE = STATE_DIR / "state.json"
 MAX_BYTES = 20 * 1024 * 1024
 MAX_ENTRIES = 1_000_000
 CHUNK = 5000
+# One run starts no new download after this many seconds; what is left is due at the next run, a minute later. A server that
+# takes the connection and says nothing costs a minute each, and systemd ends a run after TimeoutStartSec=.
+BUDGET_S = 240
+# The refill meets an apply that has written the new feed list and not loaded the ruleset with its sets yet: tried again.
+LOAD_TRIES, LOAD_WAIT_S = 4, 5
 FEED_NAME = config.FEED_NAME_RE
 MAC_RE = re.compile(r"^([0-9a-f]{2})([:-][0-9a-f]{2}){5}\Z")
 ZERO8 = ipaddress.ip_network("0.0.0.0/8")
@@ -218,10 +223,17 @@ def load(rendered: Path = RENDERED, run: Callable = subprocess.run, cache: Path 
 
 
 def update(cfg: config.Config, get: Callable[[str], str] = fetch, now: float | None = None,
-           cache: Path = CACHE_DIR, state: Path = STATE, force: bool = False) -> dict:
-    """Fetch the feeds that are due; returns the new state."""
+           cache: Path = CACHE_DIR, state: Path = STATE, force: bool = False,
+           clock: Callable[[], float] = time.monotonic) -> dict:
+    """Fetch the feeds that are due; returns the new state. The state is written before and after each download, so a run
+    that is cut off neither loses what it fetched nor starts with the same silent server again at the next run."""
     now = time.time() if now is None else now
-    st = read_state(state)
+    began = clock()
+    names = {f.name for f in cfg.block_feeds}
+    st = {k: v for k, v in read_state(state).items() if k in names}
+
+    def save() -> None:
+        private_files.write_root(state, json.dumps(st))     # the feeds' addresses; the console asks the root helper
     own = own_networks(cfg)
     for f in cfg.block_feeds:
         if not f.enabled:
@@ -233,9 +245,12 @@ def update(cfg: config.Config, get: Callable[[str], str] = fetch, now: float | N
         rec.update(source)
         st[f.name] = rec
         due = force or "tried" not in rec or now - rec["tried"] >= (config.every_seconds(f.every) or 86400)
-        if not due:
+        if not due or clock() - began > BUDGET_S:
             continue
-        rec["tried"] = int(now)
+        rec["tried"], before = int(now), rec.get("error")
+        rec["error"] = "the download did not end: the run was cut off"
+        save()
+        rec["error"] = before
         try:
             text = get(f.url)
             if f.kind == "mac":
@@ -249,9 +264,20 @@ def update(cfg: config.Config, get: Callable[[str], str] = fetch, now: float | N
             rec.update(ok=int(now), entries=len(entries), error=None)
         except Exception as e:                    # noqa: BLE001 — any failure keeps the cache
             rec["error"] = urltext.reason(e, f.url)[:200]
-    st = {k: v for k, v in st.items() if k in {f.name for f in cfg.block_feeds}}
-    private_files.write_root(state, json.dumps(st))     # the feeds' addresses; the console asks the root helper
+        save()
+    save()
     return st
+
+
+def load_settled(tries: int = LOAD_TRIES, wait: Callable[[float], object] = time.sleep) -> bool:
+    """`load`, tried again while an apply or a rollback is between the feed list and the ruleset it belongs to. The unit
+    must not end as failed for that: when the feeds are taken out next, no run comes that would clear it."""
+    for left in reversed(range(tries)):
+        if load():
+            return True
+        if left:
+            wait(LOAD_WAIT_S)
+    return False
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -264,12 +290,13 @@ def main(argv: list[str] | None = None) -> int:
         if errors:
             print("config has errors; nothing fetched", file=sys.stderr)
             return 2
+        began = time.monotonic()
         update(cfg, force="--force" in argv)
-        if cfg.geoip is not None:
+        if cfg.geoip is not None and time.monotonic() - began <= BUDGET_S:
             # The country file rides this timer too (its own `every` decides what downloads).
             from swirlgate import geoip
             geoip.update(cfg, force="--force" in argv)
-    return 0 if load() else 1
+    return 0 if (load_settled() if argv[0] == "update" else load()) else 1
 
 
 if __name__ == "__main__":

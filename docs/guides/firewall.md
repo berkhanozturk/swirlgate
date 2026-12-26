@@ -189,6 +189,9 @@ stands and may rename it, staged like any other change. A renamed feed, like a n
 has been fetched. A feed whose URL or kind changed is fetched within a minute of the Apply, whatever its `every`
 says; if that download fails, a changed URL keeps the old list and the page shows the error. A name another feed already has is refused, and so is a save from a form that is out of date.
 
+A feed server that takes the connection and does not answer costs a minute, no more: the other feeds are fetched in the
+same run or a minute later, and the silent one is asked again when its `every` has passed. The page shows its error.
+
 An apply that replaces the ruleset refills the feed and country sets from the copies the box keeps on disk, in
 the same step (a download that fails keeps the last good copy). Unlike the timed actions (below), nothing of the
 kernel's earlier content is carried over: a feed whose copy on disk cannot be read at that moment comes back

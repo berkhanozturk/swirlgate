@@ -55,4 +55,10 @@ def send(channel, args: dict, refused: str, *, about: dict | None = None, routin
         return False
 
 
+def lost(refusal: str | None) -> bool:
+    """Did a message the firewall refused with these words leave the owner without the news? Not when the refusal is its
+    dedupe ("has had its message", "has had its action"): that device's message went out, or an action holds it."""
+    return bool(refusal) and "has had" not in refusal
+
+
 LAST_REFUSAL = [None]          # the text of the last refused send (verdicts.with_verdict reads it at once)

@@ -133,7 +133,7 @@ AUTO_OK_RES = (re.compile(r"^All upgrades installed$"),
 AUTO_NONE_RE = re.compile(r"^No packages found that can be upgraded unattended")
 AUTO_ERR_LEVELS = frozenset({"ERROR", "CRITICAL"})
 AUTO_ERR_DETAIL_RE = re.compile(r"^error message: ", re.I)       # the line that says why ("Installing the upgrades failed!" does not)
-AUTO_LOG_ROTATED = AUTO_LOG + ".1.gz"
+AUTO_LOG_ROTATED = [f"{AUTO_LOG}.{n}.gz" for n in range(1, 7)]       # newest first; Debian's logrotate keeps six
 AUTO_READ_MAX = 256 * 1024
 
 
@@ -196,9 +196,10 @@ def parse_auto_log(text: str) -> dict | None:
 
 
 def read_auto(root: Path) -> dict | None:
-    """The newest automatic run with an outcome: the current log's tail, else the newest rotated log's (logrotate
-    keeps `unattended-upgrades.log.1.gz`, monthly, compressed), so the first days of a month do not say "no run found".
-    Reads at most AUTO_READ_MAX bytes of the current file and AUTO_READ_MAX decompressed bytes of the rotated one."""
+    """The newest automatic run with an outcome: the current log's tail, else the rotated logs, newest first (monthly,
+    compressed), so the first days of a month do not say "no run found". One rotated log is not enough: apt-daily.service's
+    own run (`unattended-upgrade --download-only`) logs a start and no outcome, and a file can hold nothing but those.
+    Reads at most AUTO_READ_MAX bytes of the current file and the last AUTO_READ_MAX decompressed bytes of a rotated one."""
     try:
         with open(root / AUTO_LOG.lstrip("/"), "rb") as f:
             f.seek(0, 2)
@@ -208,12 +209,15 @@ def read_auto(root: Path) -> dict | None:
         found = None
     if found:
         return found
-    try:
-        with gzip.open(root / AUTO_LOG_ROTATED.lstrip("/"), "rb") as f:
-            data = f.read(8 * AUTO_READ_MAX)
-    except (OSError, EOFError, zlib.error):
-        return None
-    return parse_auto_log(data[-AUTO_READ_MAX:].decode(errors="replace"))
+    for rotated in AUTO_LOG_ROTATED:
+        try:
+            with gzip.open(root / rotated.lstrip("/"), "rb") as f:
+                data = f.read(8 * AUTO_READ_MAX)
+        except (OSError, EOFError, zlib.error):
+            continue
+        if found := parse_auto_log(data[-AUTO_READ_MAX:].decode(errors="replace")):
+            return found
+    return None
 
 
 # Packages dpkg has not finished (fix: a postinst failed and left the package half-configured, and every later apt

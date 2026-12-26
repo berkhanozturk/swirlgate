@@ -264,8 +264,10 @@ lists the ones that started over.
 The page and `swirlgate updates` show the last automatic run that has an outcome, read from
 `/var/log/unattended-upgrades/unattended-upgrades.log`: its start time, then what it installed, that it found nothing
 to do, or the error it logged. The log has no time zone, so the start time is the box's local time. The file is read
-from its last 256 KiB. When it holds no run with an outcome (just after logrotate moved it, once a month), the newest
-rotated file, `unattended-upgrades.log.1.gz`, is read the same way.
+from its last 256 KiB. When it holds no run with an outcome (just after logrotate moved it, once a month), the rotated
+files, `unattended-upgrades.log.1.gz` and the older ones, are read the same way, the newest first. Debian's two daily
+apt services write the log in English whatever the language of the box: swirlgate sets that for them (a run you start by
+hand in a shell of another language is not recognised).
 
 A run that has no outcome line is skipped. The script may be running right now, may have been stopped, or may have
 ended early before it looked for packages (the log then stops after "Initial whitelist"). The page shows the newest

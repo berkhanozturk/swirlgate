@@ -273,7 +273,8 @@
 #                its main process, not tried. Needs the .deb and the console running, and the configuration in which
 #                [brain] has no link keys; purges the agent's package at the end (agent-sandbox-clean does that alone)
 #   bench.sh uplinkdns    no [dns] upstream → the DHCP lease's / PPPoE IPCP servers, a renewed lease
-#                followed without a dnsmasq restart, then back to no-resolv
+#                followed without a dnsmasq restart, then back to no-resolv; the uplink plugged into the box's own LAN
+#                takes a lease from the box itself, and doctor says so
 #   bench.sh mac          clone_mac on the uplink port: applied live, seen by the upstream, and gone again
 #   bench.sh dns-flood      one device floods the resolver with questions nobody answers; another device still resolves
 #   bench.sh console-names  the self-signed console certificate: after an apply that changes a LAN address it names the new
@@ -549,6 +550,11 @@ teardown() {
     # binary keeps its own name (pmacctd-cap) and would be missed.
     pkill pmacct 2>/dev/null
     rm -rf /var/tmp/jr /run/systemd/journal-upload.conf.d /run/systemd/system/systemd-journal-upload.service.d
+    # the feed list first: a minute run between the tables and the rm below finds no sets and stays a failed unit, as no later
+    # run (there is no list then) clears it
+    rm -f /run/swirlgate/blockfeed.json
+    # (a run cut off by this stop ends as failed: that is the stop's doing)
+    systemctl is-active -q swirlgate-blockfeed.service || [ "$(systemctl show -P ActiveState swirlgate-blockfeed.service)" = activating ] && { systemctl stop swirlgate-blockfeed.service; systemctl reset-failed swirlgate-blockfeed.service; } 2>/dev/null
     nft delete table inet swirlgate 2>/dev/null; nft delete table bridge swirlgate 2>/dev/null; nft delete table netdev swirlgate 2>/dev/null
     # The console's database outlives a suite, so the next suite would start with these rows:
     #  - the timed-action ledger (`actions`): a block left running is put back by the next apply, and the
@@ -3452,6 +3458,14 @@ PY
     cp $BENCH/resolv.conf.before /etc/resolv.conf 
     kill "$(cat $BENCH/up-dns2.pid)" 2>/dev/null
     sed -i '/# swirlgate-bench$/d' /etc/ppp/chap-secrets; rm -f /etc/swirlgate/pppoe.secret
+    echo "-- the uplink's cable in the box's own LAN (home's switch)"
+    uplink_check() { python3 -m swirlgate.cli doctor --json | python3 -c 'import json,sys; print(next(c["level"] + " " + c["detail"] for c in json.load(sys.stdin) if c["name"] == "uplink-address"))'; }
+    in_ up ip link set u0 netns c_home
+    in_ c_home sh -c 'ip link add sw type bridge; ip link set c0 master sw; ip link set u0 master sw; ip link set u0 up; ip link set sw up'
+    $CTL apply --window 300 $BENCH/updhcp.toml >/dev/null && $CTL confirm >/dev/null
+    ok "the uplink takes a lease from the box's own DHCP server" "wait_for 60 \"ip -4 addr show lan1 | grep -q 'inet 192.168.40.'\""
+    ok "doctor fails and names the uplink and the network it is plugged into" "uplink_check | grep -q \"^fail uplink wan got its address 192.168.40.*own DHCP server: lan1 is plugged into the box's own network home\""
+    teardown >/dev/null
     echo "passed $PASS, failed $FAILS"; [ $FAILS -eq 0 ]
 }
 
@@ -3884,9 +3898,10 @@ feeds_test() {   # [[block_feed]] ip + mac from an http server on the srv segmen
     systemctl start swirlgate-blockfeed.service
     ok "back to the first list" "nft list set inet swirlgate block_v4 | grep -qw 198.51.100.1"
     ip netns pids c_srv1 | xargs -r kill; sleep 1
-    systemctl start swirlgate-blockfeed.service; sleep 1
+    python3 -m swirlgate.blockfeed update --force; sleep 1       # (the lists are not due again within this minute)
     ok "with the server gone the last good list stays" "nft list set inet swirlgate block_v4 | grep -q 198.51.100.1"
-    ok "and the status says why" "swirlgate priv blockfeed-status | grep -q error"
+    ok "and the status says why" "swirlgate priv blockfeed-status | python3 -c 'import json,sys; sys.exit(not json.load(sys.stdin)[\"feeds\"][\"ips\"][\"error\"])'"
+    no "no run of it ended as failed" "systemctl is-failed swirlgate-blockfeed.service"
     $CTL apply --window 120 $BENCH/bench.toml >/dev/null && $CTL confirm >/dev/null
     no "without feeds the sets are gone" "nft list set inet swirlgate block_v4"
     ok "and home reaches the address again" "in_ c_home nc -z -w3 198.51.100.1 80"

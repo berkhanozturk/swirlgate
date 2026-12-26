@@ -8,7 +8,7 @@ not a verdict's "covered" test (`defense.decide`).
 """
 from __future__ import annotations
 
-from . import device, log, notices, triage
+from . import boxclock, device, log, notices, triage
 from .channel import ToolRefused
 from .device import NO_MAC_WHY, listed_to_act, neighbour_macs, norm_addr, norm_mac, norm_target, sees_now
 from .loop import when_text
@@ -94,6 +94,16 @@ def held_line(a: dict) -> str:
             + (f" (action {a['id']})" if a.get("id") is not None else "") + HELD_TAIL)
 
 
+def note_held_refusal(incident, m) -> None:
+    """The firewall refused a message about the incident's device as held (`m`: verdicts.HELD_RE's match): who holds it
+    goes in the incident's timeline, once per hold. The report and the digest then say that the device is held, where the
+    owner had no message."""
+    when = f"{m.group(4)} min left" if m.group(4) else f"until {m.group(3)}"
+    held = f"{m.group(1)} is already isolated (the firewall's {m.group(2)}, "
+    if not any(str(e.get("what") or "").startswith(held) for e in incident.log):
+        incident.note(boxclock.CLOCK.now(), f"{held}{when})" + HELD_TAIL)
+
+
 def untell_if_held(incident, urgent_told: bool | None = None) -> None:
     """The rule's message was refused because an isolation holds the device under the name the brain gave (the
     firewall decides where the brain cannot read the tie): the owner was not told, so its cause is not marked told; a
@@ -103,6 +113,7 @@ def untell_if_held(incident, urgent_told: bool | None = None) -> None:
     from . import verdicts      # here, not at the top: `verdicts` imports `defense`, which imports this module
     m = verdicts.HELD_RE.search(notices.LAST_REFUSAL[0] or "")
     if m:
+        note_held_refusal(incident, m)
         pending = getattr(incident, "rule_pending", None)
         if isinstance(pending, dict) and pending.get("told"):
             pending["told"] = []
@@ -143,9 +154,11 @@ def note_hold(incident, a: dict, now: float) -> str:
     return line
 
 
-def still_running(incident, now: float) -> set[str]:
-    """What this incident started and is not over yet (by its own clock)."""
-    return {a["target"] for a in incident.acted if not a["released"] and now < a["at"] + a["minutes"] * 60}
+def still_running(incident, now: float, blocks: bool = True) -> set[str]:
+    """What this incident started and is not over yet (by its own clock); `blocks` False: without the blocks (a block of
+    an address does not cover an isolation of its device)."""
+    return {a["target"] for a in incident.acted if not a["released"] and now < a["at"] + a["minutes"] * 60
+            and (blocks or a["kind"] != "block_ip")}
 
 
 def isolating(incident, now: float) -> bool:

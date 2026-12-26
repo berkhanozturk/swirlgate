@@ -24,7 +24,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
-from swirlgate import addon_summary, config, mounts, private_files, safefs, snapshots, updates
+from swirlgate import addon_summary, config, mounts, private_files, safefs, snapshots, status, updates
 from swirlgate.modules import suricata
 
 SYSCTL_FILE = "usr/lib/sysctl.d/90-swirlgate.conf"
@@ -393,7 +393,8 @@ def check_packages(root: Path, run: Run, is_root: bool = False) -> Check:
 
 # The timers the package enables by itself (the list of its postinst): they carry the daily and hourly upkeep.
 PACKAGE_TIMERS = ("swirlgate-blocklist.timer", "swirlgate-addon-keys.timer", "swirlgate-backup.timer",
-                  "swirlgate-blockfeed.timer", "swirlgate-logtrim.timer", "swirlgate-addon-summary.timer",
+                  "swirlgate-blockfeed.timer", "swirlgate-uplink-dns-look.timer",
+                  "swirlgate-logtrim.timer", "swirlgate-addon-summary.timer",
                   "swirlgate-notify.timer", "swirlgate-watch.timer", "swirlgate-brain-watch.timer",
                   "swirlgate-cert.timer", "swirlgate-actions-look.timer", "swirlgate-ddns.timer",
                   "swirlgate-canary.timer", "swirlgate-brain-model.timer")
@@ -1516,7 +1517,7 @@ def check_snapshots(root: Path, st: dict, is_root: bool = True) -> Check:
     snapper = st.get("snapper") or {}
     if not snapper.get("present"):
         return Check("snapshots", "warn", "apt upgrades are not snapshotted",
-                     "snapper create-config -f btrfs -c root /, and the apt hook that takes a "
+                     "snapper -c root create-config /, and the apt hook that takes a "
                      "snapshot before the transaction")
     snaps = st.get("snapshots") or []
     listed = next((e for e in st.get("errors") or [] if e.startswith("snapshots:")), None)
@@ -1570,7 +1571,7 @@ def check_snapshot_space(st: dict) -> Check:
         return Check("snapshot-space", "warn",
                      f"{pct * 100:.0f}% of the device free, under {FREE_WARN * 100:.0f}%"
                      f" ({snapshots.fmt_size(free)} of {snapshots.fmt_size(total)}){quotas}",
-                     "snapper -c root modify-config --set-number-limit NUMBER_LIMIT=5, or delete "
+                     "snapper -c root set-config NUMBER_LIMIT=10 (five pairs), or delete "
                      "a snapshot you do not need"
                      + ("; quotas are off, so snapper's SPACE_LIMIT cannot help you"
                         if not space.get("quotas") else ""))
@@ -2130,6 +2131,49 @@ def check_multiwan(root: Path, run: Run | None = None, now: float | None = None)
     return Check("multiwan", "ok", "; ".join(f"{u['name']} up, {u.get('share', 0)}%" for u in ups))
 
 
+def check_uplink_address(root: Path, run: Run) -> Check:
+    """A DHCP uplink takes the first lease it is offered. With its cable in the box's own LAN that is one from the box's
+    own DHCP server: the uplink is up, has an address, a gateway and a DNS server, all of them the box itself, and every
+    other check is content while nothing reaches the internet. The box's own lease file says it for certain: the lease on
+    the uplink is in it, under the uplink's own MAC. A network in front of the box with the range of an inside network
+    gives the same overlap with a lease the file does not have. The lease is not refused beforehand ([DHCPv4] DenyList=):
+    the uplink would then only have no address, with nothing to say why."""
+    try:
+        cfg, _ = config.load(root / CONFIG_FILE)
+    except (OSError, ValueError):
+        return Check("uplink-address", "skip", "no config on this box that parses")
+    ups = [n for n in config.uplinks(cfg) if n.proto == "dhcp"]
+    if not ups:
+        return Check("uplink-address", "skip", "no uplink takes its address by DHCP")
+    outside = {n.name for n in config.uplinks(cfg)}
+    inside = [n for n in cfg.networks if n.name not in outside and n.interface is not None]
+    given = {(lease.mac, lease.ip): lease.network for lease in status.leases(root, cfg)}
+    looped, shared, fine = [], [], []
+    for up in ups:
+        addr = _ipv4_of(run, up.device)
+        if addr is None:
+            continue
+        mac = (_read(root / "sys/class/net" / up.device / "address") or "").strip().lower()
+        same = next((n for n in inside if addr in n.interface.network), None)
+        if (mac, str(addr)) in given:
+            looped.append(f"uplink {up.name} got its address {addr} from this box's own DHCP server: "
+                          f"{up.device} is plugged into the box's own network {given[mac, str(addr)] or 'inside'}")
+        elif same is not None:
+            shared.append(f"uplink {up.name}'s address {addr} lies in the box's own network {same.name} "
+                          f"({same.interface.network})")
+        else:
+            fine.append(f"{up.name} {addr}")
+    if looped:
+        return Check("uplink-address", "fail", "; ".join(looped + shared),
+                     "put that cable into the modem or the provider's box, not into a switch or a port of the inside network")
+    if shared:
+        return Check("uplink-address", "warn", "; ".join(shared),
+                     "the network in front of the box uses the same range, so part of it cannot be reached: give the inside "
+                     "network another one (Network, Interfaces); or the uplink's cable is in the inside network: put it into the modem")
+    return Check("uplink-address", "ok", "; ".join(fine) + ": outside the box's own networks" if fine
+                 else "no DHCP uplink has an address now")
+
+
 def check_dns_servers(root: Path, run: Run | None = None) -> Check:
     """With no [dns] upstream, no DoH and no Unbound, the box's DNS forwards to the servers the uplink learnt
     (swirlgate/uplink_dns.py). An uplink that is down, or a DHCP server or ISP that hands out none,
@@ -2157,6 +2201,11 @@ def check_dns_servers(root: Path, run: Run | None = None) -> Check:
     found = [ln.split()[1] for ln in text.splitlines() if ln.startswith("nameserver ")]
     if found:
         return Check("dns-servers", "ok", "learnt from the uplink: " + " ".join(found))
+    if held := uplink_dns.servers(root):
+        return Check("dns-servers", "warn", f"the resolver was not given the servers the uplink learnt ({' '.join(held)}): the "
+                                            f"file it reads ({uplink_dns.OUT}) is older, and names outside the box do not resolve",
+                     "it is written again within a minute (swirlgate-uplink-dns-look.timer), or at once by "
+                     "python3 -m swirlgate.uplink_dns (as root)")
     return Check("dns-servers", "warn", "[dns] upstream is empty and the uplink has learnt no DNS server: "
                                         "names outside the box do not resolve",
                  "set [dns] upstream (the DNS page), or bring the uplink up: networkctl status, "
@@ -2856,7 +2905,7 @@ def run_all(root: Path = Path("/"), run: Run | None = None, is_root: bool | None
     return [check_sysctl(root), check_mounts(root), check_modules(root), check_sshd(root, run, is_root), check_updates(root, run),
             check_reboot(root), check_watchdog(root, run), check_packages(root, run, is_root), check_units(run), check_cron(root, run), check_boot_config(root, run), check_secure_boot(root), check_boot_entries(root), check_apparmor(root), check_sudo(root),
             check_listen(run, is_root, root), check_netflow(root, run), check_sandbox(root, run), check_suricata_ips(root, run), check_suricata_drops(root),
-            check_geoip(root), check_dns_servers(root, run), check_dns_feeds(root), check_notify(root), check_private_files(root), check_user_names(root),
+            check_geoip(root), check_uplink_address(root, run), check_dns_servers(root, run), check_dns_feeds(root), check_notify(root), check_private_files(root), check_user_names(root),
             check_brain_model(root, run, is_root), check_brain_limits(root), check_brain_agent(root, run, is_root), check_squid(root),
             check_console_cert(root, run), check_console_name(root, run), check_ddns(root, run),
             check_suricata_sources(root),

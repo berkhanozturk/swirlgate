@@ -55,16 +55,10 @@ def test_a_persons_isolation_never_gets_a_second_isolate_nor_a_persons_job(path,
     assert not bad, f"{len(bad)}: {bad[:6]}"
 
 
-# A known defect, not fixed: the second look on entering defense for an incident that opened after the decision,
-# below defense, does not run for the attacker when its address is blocked (the multi-incident second_look cell):
-# 10 cells
-PRE_EXISTING = {c for c in BASE if c[1] == "opened_after" and c[6] == "second_look" and c[7] != "defense"}
-
-
 @pytest.mark.parametrize("path", tm.PATHS)
 def test_a_persons_block_holds_nothing(path, monkeypatch, tmp_path):
     bad = []
-    for cell in [c for c in BASE if c[6] == path and c not in PRE_EXISTING]:
+    for cell in [c for c in BASE if c[6] == path]:
         free = run(cell, None, monkeypatch, tmp_path)[0]
         blocked, msgs, _ = run(cell, "block", monkeypatch, tmp_path)
         if free != blocked:

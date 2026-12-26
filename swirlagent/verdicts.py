@@ -14,7 +14,7 @@ import re
 import threading
 from contextlib import contextmanager
 
-from . import boxclock, defense, log, notices, reports
+from . import defense, hold, log, notices, reports
 from .loop import quoted, shorten
 from .channel import ToolRefused
 
@@ -169,10 +169,7 @@ def tell_rest(channel, incident, refusal: str | None, undone: list, tail=()) -> 
         return []
     # The firewall's refusal names who holds it and until when, also where the brain cannot read the
     # ledger's tie (shadow management): the incident's report says so
-    when = f"{m.group(4)} min left" if m.group(4) else f"until {m.group(3)}"
-    line = f"{m.group(1)} is already isolated (the firewall's {m.group(2)}, {when})" + defense.HELD_TAIL
-    if not any(e.get("what") == line for e in incident.log):     # once per hold
-        incident.note(boxclock.CLOCK.now(), line)
+    hold.note_held_refusal(incident, m)
     gone = {defense.norm_target(m.group(1)), defense.norm_target((_isolate_about(undone) or {}).get("isolate"))}
     if defense.norm_target(incident.host) in gone:
         gone |= defense.device_names_of(incident)           # the host held: under every name the brain knows it
@@ -322,10 +319,14 @@ def with_verdict(channel, incident, answer: dict, current: str, action_lines: li
             "incident_notify_refused", about=_isolate_about(undone), plain_on_dup=True, device=_device(incident, undone))
         if tell and not quiet and not sent:
             # Refused because ONE device it names is held now: the others are told
-            rest = tell_rest(channel, incident, notices.LAST_REFUSAL[0], undone, done + facts + said)
+            refused = notices.LAST_REFUSAL[0]
+            rest = tell_rest(channel, incident, refused, undone, done + facts + said)
             if rest:
                 sent, undone = True, rest
+            else:
+                incident.untold = notices.lost(refused)
         if sent:
+            incident.untold = False
             incident.urgent_told = True
             defense.not_isolated_told(incident, undone, also=[incident.host] if tied else ())
     elif answer["verdict"] in ("real", "unclear") and answer["severity"] in ("warn", "urgent") \
@@ -344,13 +345,15 @@ def with_verdict(channel, incident, answer: dict, current: str, action_lines: li
             lines = heads + [ln for ln in lines if not defense.is_spared_line(ln) and not (
                 defense.protected_source_listed(incident) and ln.startswith("Suggested, not done: isolate_device")
                 and ln.endswith(", not defense"))]
-        if tell and notices.send(channel, {"severity": answer["severity"],
+        sent = tell and notices.send(channel, {"severity": answer["severity"],
                                            "title": _title(incident, heads[0]) if heads else verdict_title(incident, answer),
                                   "text": shorten("\n".join(heads + done + [ln for ln in lines if ln not in done
                                                                      and ln not in words and ln not in heads]
                                                           + [ln for ln in lines if ln in words]), NOTIFY_TEXT_MAX)},
-                        "incident_notify_refused", device=defense.norm_target(incident.host) if gated else None) \
-                and answer["severity"] == "urgent":
+                        "incident_notify_refused", device=defense.norm_target(incident.host) if gated else None)
+        if tell:
+            incident.untold = not sent and notices.lost(notices.LAST_REFUSAL[0])
+        if sent and answer["severity"] == "urgent":
             incident.urgent_told = True
     # A NOT-done urgent already says "Mode: wanted …"; and the agent's own hold is
     # said in the verdict's message, not in a warning of its own

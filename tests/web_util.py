@@ -124,7 +124,7 @@ class FakePriv:
         self.snap: dict = {"errors": [],
                            "root_fs": {"fstype": "btrfs", "source": "/dev/nvme0n1p2",
                                        "options": "rw,subvol=/@rootfs", "subvol": "/@rootfs"},
-                           "snapper": {"present": True, "config": {"NUMBER_LIMIT": "10",
+                           "snapper": {"present": True, "config": {"NUMBER_LIMIT": "20",
                                                                    "NUMBER_LIMIT_IMPORTANT": "5",
                                                                    "SPACE_LIMIT": "0.5",
                                                                    "FREE_LIMIT": "0.2",

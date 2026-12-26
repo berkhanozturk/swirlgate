@@ -916,3 +916,28 @@ def test_script_a_clean_run_does_not_run_dpkg_configure(tmp_path):
     assert doc["configure_tried"] is False and doc["left_unconfigured"] == []
     assert "--configure" not in (tmp_path / "calls.log").read_text()
 
+
+
+TWO_RUNS = (Path(__file__).parent / "fixtures" / "unattended-upgrades-debian13-two-runs.log").read_text()
+DOWNLOAD_ONLY = "".join(TWO_RUNS.splitlines(keepends=True)[:6])
+
+
+def test_a_run_that_only_removed_packages_is_a_run_and_the_download_before_it_is_none():
+    """A real log: apt-daily.service's download run, which logs no outcome, then the nightly one, whose list of packages
+    to upgrade is empty and which removed two."""
+    assert updates.parse_auto_log(TWO_RUNS) == {"started": "2026-12-06 06:25:52", "packages": [], "outcome": "ok", "error": None}
+    assert updates.parse_auto_log(DOWNLOAD_ONLY) is None
+
+
+def test_a_rotated_log_with_only_download_runs_does_not_hide_the_run_in_the_one_before_it(tmp_path):
+    put(tmp_path, LOG_PATH, DOWNLOAD_ONLY)
+    for n, text in ((1, DOWNLOAD_ONLY), (2, TWO_RUNS), (3, REAL_LOG)):
+        (tmp_path / f"{LOG_PATH}.{n}.gz").write_bytes(gzip.compress(text.encode()))
+    assert updates.read_auto(tmp_path)["started"] == "2026-12-06 06:25:52"
+
+
+def test_debians_daily_runs_write_their_log_in_english():
+    root = Path(__file__).resolve().parents[1] / "packaging"
+    for unit in ("apt-daily", "apt-daily-upgrade"):
+        assert "Environment=LC_ALL=C.UTF-8" in (root / f"systemd/{unit}.service.d/50-swirlgate.conf").read_text()
+        assert unit in (root / "build-deb.sh").read_text()

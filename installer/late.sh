@@ -50,8 +50,9 @@ if [ -n "$rootdev" ]; then
     umount /target/mnt/swirlgate-top
     rmdir /target/mnt/swirlgate-top
     chmod 750 /target/.snapshots
-    # Only apt's pre/post pairs (/etc/apt/apt.conf.d/80snapper), the last 10; no hourly or boot ones.
-    in-target snapper --no-dbus -c root set-config TIMELINE_CREATE=no NUMBER_LIMIT=10 NUMBER_LIMIT_IMPORTANT=5
+    # Only apt's pre/post pairs (/etc/apt/apt.conf.d/80snapper), the last 10; no hourly or boot ones. NUMBER_LIMIT counts
+    # snapshots, and a pair is two.
+    in-target snapper --no-dbus -c root set-config TIMELINE_CREATE=no NUMBER_LIMIT=20 NUMBER_LIMIT_IMPORTANT=5
     in-target systemctl disable snapper-timeline.timer snapper-boot.timer
 fi
 

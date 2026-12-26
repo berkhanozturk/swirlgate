@@ -1,0 +1,35 @@
+# The DNS servers the uplinks learnt, compared with the files dnsmasq reads (swirlgate/uplink_dns.py), every minute by
+# swirlgate-uplink-dns-look.timer. swirlgate-uplink-dns.path does not see what networkd writes in the moment the step it
+# started ends: a lease that landed there left dnsmasq without its servers until the lease was renewed, hours later.
+[Unit]
+Description=swirlgate: DNS servers learnt by the uplink, looked at again
+ConditionPathExists=/run/swirlgate
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -m swirlgate.uplink_dns
+TimeoutStartSec=60
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ReadOnlyPaths=/run
+ReadWritePaths=/run/swirlgate
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM

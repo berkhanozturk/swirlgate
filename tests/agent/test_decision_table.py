@@ -182,8 +182,8 @@ class ByHost(Scripted):
         self.mine, self.slow = mine, slow
 
     def chat(self, messages, tools, **kw):
-        self.answer = self.mine if f'"{SRC}"' in messages[1]["text"] and f'"host": "{OTHER}"' not in messages[1]["text"] \
-            else WARN
+        # The packet's own host, not its address anywhere in it: another host's packet names it too (a running block of it).
+        self.answer = self.mine if f'"host":"{SRC}"' in messages[1]["text"] else WARN
         if self.slow and "Task: triage" in messages[1]["text"]:
             _time.sleep(self.slow)
         return super().chat(messages, tools, **kw)

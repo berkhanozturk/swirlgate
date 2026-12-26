@@ -551,6 +551,10 @@ def add(conn: sqlite3.Connection, cfg: config.Config, kind: str, target, minutes
             # Best effort: the isolation is in force; a failed note never makes it an error.
             try:
                 from swirlgate import db
+                running = {f"isolate_addrs:{a.id}" for a in live(conn, now, mono, boot)}
+                for r in conn.execute("SELECT key FROM settings WHERE key LIKE 'isolate_addrs:%'").fetchall():
+                    if r["key"] not in running:         # the note of an isolation that ended says nothing any more
+                        conn.execute("DELETE FROM settings WHERE key = ?", (r["key"],))
                 db.set_setting(conn, f"isolate_addrs:{action_id}",
                                json.dumps(sorted({g.split(' on ')[0] for g in gone})))
             except Exception as e:         # noqa: BLE001 — "database is locked", say: no note
