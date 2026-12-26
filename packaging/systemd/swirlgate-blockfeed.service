@@ -7,5 +7,6 @@ ConditionPathExists=/run/swirlgate/blockfeed.json
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/python3 -m swirlgate.blockfeed update
-TimeoutStartSec=300
+# longer than one run takes at worst (BUDGET_S in swirlgate/blockfeed.py, then the last download)
+TimeoutStartSec=900
 Nice=10

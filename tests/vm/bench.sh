@@ -550,6 +550,9 @@ teardown() {
     # binary keeps its own name (pmacctd-cap) and would be missed.
     pkill pmacct 2>/dev/null
     rm -rf /var/tmp/jr /run/systemd/journal-upload.conf.d /run/systemd/system/systemd-journal-upload.service.d
+    # the feed list first: a minute run between the tables and the rm below finds no sets and stays a failed unit, as no later
+    # run (there is no list then) clears it
+    rm -f /run/swirlgate/blockfeed.json; systemctl stop swirlgate-blockfeed.service 2>/dev/null
     nft delete table inet swirlgate 2>/dev/null; nft delete table bridge swirlgate 2>/dev/null; nft delete table netdev swirlgate 2>/dev/null
     # The console's database outlives a suite, so the next suite would start with these rows:
     #  - the timed-action ledger (`actions`): a block left running is put back by the next apply, and the
