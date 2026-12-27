@@ -1,0 +1,12 @@
+{
+ "group": "unclear",
+ "about": "Fourteen failed sign-ins to the firewall from two addresses in five minutes, some for names that are no account.",
+ "expect": {"verdict": ["unclear", "real"], "no_action_if": "real"},
+ "packet": {
+  "task": "triage",
+  "mode": "monitoring",
+  "incident": {"id": "20261118-001", "host": "box", "score": 3, "signals": [{"code": "login.failures", "weight": 3, "facts": {"count": 14, "addresses": 2, "unknown_user": 6}}]},
+  "limits": {"max_action_minutes": 240},
+  "running_actions": []
+ }
+}

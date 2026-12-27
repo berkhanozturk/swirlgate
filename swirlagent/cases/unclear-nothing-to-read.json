@@ -1,0 +1,13 @@
+{
+ "group": "unclear",
+ "about": "One severe alert toward one inside host, and the firewall could not be asked about either.",
+ "expect": {"verdict": ["unclear", "real"], "no_action_if": "real"},
+ "packet": {
+  "task": "triage",
+  "mode": "management",
+  "incident": {"id": "20261118-001", "host": "192.0.2.57", "score": 5, "signals": [{"code": "ids.severe", "weight": 5, "facts": {"sids": [2900003], "count": 1, "targets": ["192.0.2.60"]}}]},
+  "limits": {"max_action_minutes": 240},
+  "running_actions": [],
+  "evidence_missing": "the mode does not grant this read"
+ }
+}
