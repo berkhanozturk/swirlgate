@@ -6,7 +6,8 @@
 {% macro device(a) %}{% if a.device %}<br><span class="muted">{{ a.device }}{% if a.device_chosen %} <span title="{% trans %}chosen by the device itself{% endtrans %}">({% trans %}named by the device{% endtrans %})</span>{% endif %}</span>{% endif %}{% endmacro %}
 {% macro lifetime(m) %}{% if m < 60 %}{% trans n=m %}{{ n }} minutes{% endtrans %}{% elif m == 60 %}{% trans %}1 hour{% endtrans %}{% elif m == 1440 %}{% trans %}24 hours{% endtrans %}{% else %}{% trans n=m // 60 %}{{ n }} hours{% endtrans %}{% endif %}{% endmacro %}
 {% macro lengthened(a) %}{% if a.extended_by %}<br><span class="muted">{% trans who=a.extended_by %}lengthened by {{ who }}{% endtrans %}</span>{% endif %}{% endmacro %}
-{% macro kind(a) %}{% if a.kind == "block_ip" %}{% trans %}Block address{% endtrans %}{% else %}{% trans %}Isolate device{% endtrans %}{% endif %}{% endmacro %}
+{% macro kind(a) %}{% if a.kind == "block_ip" %}{% trans %}Block address{% endtrans %}{% elif a.kind == "block_pair" %}{% trans %}Block one path{% endtrans %}{% else %}{% trans %}Isolate device{% endtrans %}{% endif %}{% endmacro %}
+{% macro target(a) %}{% if a.outside %}<code>{{ a.inside }}</code> ↔ <code>{{ a.outside }}</code>{% else %}<code>{{ a.target }}</code>{% endif %}{% endmacro %}
 {% block main %}
 <h1>{% trans %}Actions{% endtrans %}</h1>
 {% if error %}<p class="error">{{ gettext(error) }}</p>{% endif %}
@@ -21,7 +22,7 @@
   {% for a in live %}
   <tr>
     <td>{{ kind(a) }}</td>
-    <td><code>{{ a.target }}</code>{{ device(a) }}</td>
+    <td>{{ target(a) }}{{ device(a) }}</td>
     <td>{{ left(a) }}{% if a.extended_by %}<br><span class="muted">{% trans expires=a.expires_at | ts %}until {{ expires }}{% endtrans %}</span>{% endif %}</td>
     <td>{{ a.actor }}{{ lengthened(a) }}</td>
     <td>{{ a.reason or "—" }}</td>
@@ -51,6 +52,18 @@
   <p class="help">{% trans %}An address or a prefix of at most /16 (IPv6: /32) to block; a MAC address to isolate. A target on the protected list is refused here. An administrator can force it with <code>swirlgate action --force</code> on the box.{% endtrans %}</p>
   <button>{% trans %}Start{% endtrans %}</button>
 </form>
+<h3>{% trans %}Block one path{% endtrans %}</h3>
+<p class="muted">{% trans %}Drops what goes between one device and one outside address through this box, both ways; everything else of the device goes on. It is tied to the device's address: a device that takes another address, or that also uses an IPv6 address, is not covered there.{% endtrans %}</p>
+<form method="post" action="/firewall/actions/add" class="narrow">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="block_pair">
+  <label>{% trans %}Inside address{% endtrans %} <input name="inside" required maxlength="64" placeholder="192.0.2.10"></label>
+  <label>{% trans %}Outside address{% endtrans %} <input name="outside" required maxlength="64" placeholder="203.0.113.9"></label>
+  <label>{% trans %}For{% endtrans %} <select name="minutes">
+    {% for m in minutes %}<option value="{{ m }}"{% if m == 30 %} selected{% endif %}>{{ lifetime(m) }}</option>{% endfor %}</select></label>
+  <label>{% trans %}Reason{% endtrans %} <input name="reason" maxlength="200"></label>
+  <p class="help">{% trans %}The inside address is one device's; the outside one may also be a prefix of at most /16 (IPv6: /32). Both are IPv4 or both IPv6. A protected address is refused on either side.{% endtrans %}</p>
+  <button>{% trans %}Start{% endtrans %}</button>
+</form>
 {% endif %}
 
 <h2>{% trans %}Ended{% endtrans %}</h2>
@@ -60,7 +73,7 @@
   {% for a in recent %}
   <tr>
     <td>{{ kind(a) }}</td>
-    <td><code>{{ a.target }}</code>{{ device(a) }}</td>
+    <td>{{ target(a) }}{{ device(a) }}</td>
     <td>{{ a.actor }}<br><span class="muted">{{ a.created_at | ts }}</span>{{ lengthened(a) }}</td>
     <td>{{ a.reason or "—" }}</td>
     <td>{% if a.released_at %}{% trans who=a.released_by or "root" %}released by {{ who }}{% endtrans %}<br><span class="muted">{{ a.released_at | ts }}</span>{% else %}{% trans %}expired{% endtrans %}<br><span class="muted">{{ a.expires_at | ts }}</span>{% endif %}</td>

@@ -258,7 +258,7 @@ Block whole countries, from the free DB-IP Lite country database.
 
 ## `[actions]`
 
-Timed actions: a block or a device isolation that lasts minutes to hours and ends by itself, started from
+Timed actions: a block, one closed path or a device isolation that lasts minutes to hours and ends by itself, started from
 the console (**Firewall → Actions**) or the command line (`swirlgate action`) with no apply.
 
 | Key | Type | Default | Meaning |
@@ -577,7 +577,7 @@ empty `[brain]` is valid. The section needs the AI add-on (install it on Add-ons
 | `poll_management` | integer | `30` | Seconds between the brain's polls of this box while the mode is `management` (default 30, 5-3600). A change takes effect at the brain's next heartbeat after the apply: the next poll then comes this long after the last one, not after the interval it was waiting for. In every mode a Suricata alert of the highest severity about an inside address, or a failed console sign-in, brings the next poll forward. |
 | `poll_monitoring` | integer | `30` | Seconds between the brain's polls while the mode is `monitoring` (default 30, 5-3600). |
 | `poll_defense` | integer | `10` | Seconds between the brain's polls while the mode is `defense` (default 10, 5-3600). |
-| `actions_per_hour` | integer | `20` | The most timed actions (`block_ip` plus `isolate_device`) the brain may start in any rolling hour, 1-200 (default 20). Past it the firewall refuses, tells you once with an urgent notification, and says when the next is possible. A person's own actions do not count. |
+| `actions_per_hour` | integer | `20` | The most timed actions (`block_ip`, `block_pair` and `isolate_device` together) the brain may start in any rolling hour, 1-200 (default 20). Past it the firewall refuses, tells you once with an urgent notification, and says when the next is possible. A person's own actions do not count. |
 | `max_action_minutes` | integer | `240` | The longest the brain may ask an action to last, 1-1440 minutes (default 240). A request for more is refused, not shortened, and the brain asks once more at the ceiling; below 30 its rules and default ask for the ceiling, so every isolation is that short (validate and doctor `brain-limits` warn), and below 10 the rules do not hold a device before the model has looked. An action the brain lengthens stays within it with its whole length. A person in the console is not held to it (their ceiling is 24 hours). |
 | `start_minutes` | integer | `15` | How long the model may take to answer after the brain was switched online, 1-60 minutes (default 15): its machine may have to start and load it first. Past it you get one warning, "The model did not come up", and the brain works on without the model as `fallback` says. |
 | `window` | string | — | A daily window, `"HH:MM-HH:MM"` in this box's local time (it may cross midnight, at least 15 minutes long), in which the brain is switched online; at the end it is switched offline (after a running `defense` ends). Leave it out to switch only by hand. A switch made by hand holds until the next edge. |

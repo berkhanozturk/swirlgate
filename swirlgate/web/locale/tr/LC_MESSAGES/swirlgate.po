@@ -3728,6 +3728,21 @@ msgstr "%(n)s saat"
 msgid "An address or a prefix of at most /16 (IPv6: /32) to block; a MAC address to isolate. A target on the protected list is refused here. An administrator can force it with <code>swirlgate action --force</code> on the box."
 msgstr "Engellemek için bir adres ya da en çok /16 uzunluğunda bir aralık (IPv6: /32); yalıtmak için bir MAC adresi girilmeli. Korunan listedeki bir hedef burada reddedilir. Yönetici kutuda <code>swirlgate action --force</code> kullanarak engellemeyi zorlayabilir."
 
+msgid "Block one path"
+msgstr "Tek bir yolu engelle"
+
+msgid "Drops what goes between one device and one outside address through this box, both ways; everything else of the device goes on. It is tied to the device's address: a device that takes another address, or that also uses an IPv6 address, is not covered there."
+msgstr "Bir cihaz ile dışarıdaki bir adres arasında bu kutu üzerinden geçen trafiği iki yönde de engeller; cihazın diğer bütün trafiği devam eder. Engel cihazın adresine bağlıdır: cihaz başka bir adres alırsa ya da ayrıca bir IPv6 adresi kullanıyorsa o adresin trafiği engellenmez."
+
+msgid "Inside address"
+msgstr "İçerideki adres"
+
+msgid "Outside address"
+msgstr "Dışarıdaki adres"
+
+msgid "The inside address is one device's; the outside one may also be a prefix of at most /16 (IPv6: /32). Both are IPv4 or both IPv6. A protected address is refused on either side."
+msgstr "İçerideki adres tek bir cihazın adresidir; dışarıdaki, en çok /16 uzunluğunda bir aralık da olabilir (IPv6: /32). İkisi de IPv4 ya da ikisi de IPv6 olmalıdır. Korunan bir adres iki tarafta da reddedilir."
+
 msgid "Ended"
 msgstr "Bitti"
 
@@ -5066,8 +5081,11 @@ msgstr "Bu kutuda çalışan, seçtiğiniz modelle izleyen ve sınırlar içinde
 msgid "the VLAN id is a number, 1-4094"
 msgstr "VLAN id 1-4094 arasında bir sayı olmalıdır"
 
-msgid "pick what to do: block an address or isolate a device"
-msgstr "ne yapılacağını seçin: bir adresi engelle ya da bir cihazı yalıt"
+msgid "pick what to do: block an address, close one path or isolate a device"
+msgstr "ne yapılacağını seçin: bir adresi engelle, tek bir yolu kapat ya da bir cihazı yalıt"
+
+msgid "give both ends: an inside address and an outside address"
+msgstr "iki ucu da girin: içerideki bir adres ve dışarıdaki bir adres"
 
 msgid "pick one of the lifetimes in the list"
 msgstr "listedeki sürelerden birini seçin"

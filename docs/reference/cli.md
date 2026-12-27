@@ -282,13 +282,13 @@ swirlgate priv [-h] verb [ARG ...]
 
 ## `action`
 
-(root) Timed actions, no apply: list; block ADDRESS; isolate MAC; release ID. Block and isolate take --minutes (1-1440, default 30), --reason and --force (past [actions] protected)
+(root) Timed actions, no apply: list; block ADDRESS; pair INSIDE OUTSIDE; isolate MAC; release ID. Block, pair and isolate take --minutes (1-1440, default 30), --reason and --force (past [actions] protected)
 
 ```
-swirlgate action [-h] list|block|isolate|release ...
+swirlgate action [-h] list|block|pair|isolate|release ...
 ```
 
-- `verb`: list (what runs and what ended), block ADDRESS, isolate MAC, release ID
+- `verb`: list (what runs and what ended), block ADDRESS, pair INSIDE OUTSIDE, isolate MAC, release ID
 
 ## `updates`
 

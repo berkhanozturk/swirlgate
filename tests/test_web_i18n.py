@@ -782,6 +782,7 @@ def _tr_coverage_pages(client, csrf, stage, priv, running):
     post("/crowdsec/enroll", key="")
     # forms that come back with a sentence
     post("/firewall/actions/add", kind="", target="", minutes="5")
+    post("/firewall/actions/add", kind="block_pair", inside="192.0.2.9", outside="")
     post("/firewall/actions/add", kind="block_ip", target="192.0.2.9", minutes="0")
     post("/firewall/actions/protected", protected="\n".join(f"10.0.{n}.1" for n in range(65)))
     post("/adblock/feeds/add", name="", url="", preset="")

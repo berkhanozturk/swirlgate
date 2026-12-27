@@ -654,3 +654,14 @@ def test_a_console_that_outgrows_its_memory_is_ended_alone_and_started_again():
     unit = (Path(__file__).resolve().parent.parent / "packaging/systemd/swirlgate-web.service").read_text().splitlines()
     assert "MemoryMax=512M" in unit
     assert "Restart=on-failure" in unit     # a unit the kernel ended for memory counts as failed
+
+
+def test_a_pair_is_matched_both_ways_in_forward_before_established_connections(home):
+    text = firewall.MODULE.render(home)[NFT]
+    body = [line.strip() for line in chain_body(text, "forward").splitlines()]
+    rules = [line for line in body if "@act_pair_" in line]
+    assert rules == ['ip saddr . ip daddr @act_pair_v4 drop comment "action"', 'ip daddr . ip saddr @act_pair_v4 drop comment "action"',
+                     'ip6 saddr . ip6 daddr @act_pair_v6 drop comment "action"',
+                     'ip6 daddr . ip6 saddr @act_pair_v6 drop comment "action"']
+    assert body.index(rules[-1]) < body.index("ct state established,related accept")
+    assert "act_pair" not in chain_body(text, "input")

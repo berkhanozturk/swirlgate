@@ -1,6 +1,6 @@
 """Firewall → Actions: the page of timed actions. Routes:
   GET  /firewall/actions                running / add / ended
-  POST /firewall/actions/add            kind, target, minutes, reason, back
+  POST /firewall/actions/add            kind, target (of a pair: inside, outside), minutes, reason, back
   POST /firewall/actions/{id}/extend    minutes, from now: an action of one's own
   POST /firewall/actions/{id}/release
   POST /firewall/actions/protected      protected: one address, prefix or MAC per line (staged)
@@ -307,3 +307,40 @@ def test_a_viewer_sees_the_overview_line_too(viewer, tmp_path):
     client, csrf, stage = viewer
     _running_row(tmp_path, 1)
     assert "1 timed action running" in client.get("/").text
+
+
+def test_an_admin_closes_one_path_sees_it_and_releases_it(env, tmp_path):
+    client, csrf, stage, priv, _ = env
+    leases = tmp_path / "var/lib/swirlgate/dnsmasq.leases"
+    leases.parent.mkdir(parents=True)
+    leases.write_text("1795090000 02:00:00:00:00:aa 192.168.30.120 laptop *\n")
+    page = client.get("/firewall/actions").text
+    assert 'name="inside"' in page and 'name="outside"' in page and 'value="block_pair"' in page
+    r = add(client, csrf, kind="block_pair", target="", inside=" 192.168.30.120", outside="203.0.113.9 ")
+    assert r.status_code == 303
+    assert json.loads(priv.inputs[-1][1]) == {"kind": "block_pair", "target": "192.168.30.120,203.0.113.9", "minutes": 30,
+                                              "reason": "scanning me", "actor": "admin"}
+    assert not stage.staged_path.exists()
+    page = client.get("/firewall/actions").text
+    row = "<code>192.168.30.120</code> ↔ <code>203.0.113.9</code>"
+    assert row in page and "laptop" in page and page.count("Block one path") == 2
+    assert client.post("/firewall/actions/1/release", data={"csrf": csrf}, follow_redirects=False).status_code == 303
+    page = client.get("/firewall/actions").text
+    assert row in page and "released by admin" in page and "Nothing is running." in page
+
+
+def test_a_path_needs_both_ends_and_the_helpers_refusal_names_both(env):
+    client, csrf, _, priv, _ = env
+    for ends in ({"inside": "192.168.30.120"}, {"outside": "203.0.113.9"}, {"inside": " ", "outside": "203.0.113.9"}):
+        r = add(client, csrf, kind="block_pair", target="", **ends)
+        assert r.status_code == 400 and "give both ends" in r.text
+    assert not any(v == "action-add" for v, *_ in priv.inputs)
+    priv.act_refuse = ("the two ends are the wrong way round: 203.0.113.9, given as the inside address, is outside, and "
+                       "192.168.30.120, given as the outside address, is inside")
+    r = add(client, csrf, kind="block_pair", target="", inside="203.0.113.9", outside="192.168.30.120")
+    assert r.status_code == 400 and priv.act_refuse in r.text
+
+
+def test_a_viewer_has_no_form_for_a_path(viewer):
+    client, *_ = viewer
+    assert 'name="inside"' not in client.get("/firewall/actions").text

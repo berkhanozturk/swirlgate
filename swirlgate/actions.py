@@ -1,11 +1,14 @@
-"""Timed actions: block an address or isolate a device for a while, with no apply.
+"""Timed actions: block an address, close one path or isolate a device for a while, with no apply.
 
-An action goes straight into an nft set with a timeout (`act_block_v4`, `act_block_v6`, `act_isolate` of
-`table inet swirlgate`, declared by modules/firewall.py while zones exist), so the kernel removes it when
-the time is up even if every swirlgate process is dead. The config is never touched.
+An action goes straight into an nft set with a timeout (`act_block_v4`, `act_block_v6`, `act_pair_v4`, `act_pair_v6`,
+`act_isolate` of `table inet swirlgate`, declared by modules/firewall.py while zones exist), so the kernel removes it
+when the time is up even if every swirlgate process is dead. The config is never touched.
 
   block_ip         an IPv4/IPv6 address or prefix, dropped both ways in forward and as a source in input
                    (the same places as a [[block_feed]]'s set)
+  block_pair       one inside address and one outside address or prefix, written "<inside>,<outside>": what goes
+                   between the two is dropped both ways in forward, everything else of the device goes on. Tied to
+                   the inside address: a device that takes another one is no longer covered
   isolate_device   a MAC, treated like a [[quarantine]]: DHCP only
 
 The ledger (table `actions` of the console database) is the record, the set is the effect. The ledger is
@@ -42,8 +45,9 @@ from pathlib import Path
 from swirlgate import bootclock, config, netparse
 from swirlgate.blockfeed import ZERO8
 
-BLOCK, ISOLATE = "block_ip", "isolate_device"
-KINDS = (BLOCK, ISOLATE)
+BLOCK, ISOLATE, PAIR = "block_ip", "isolate_device", "block_pair"
+KINDS = (BLOCK, ISOLATE, PAIR)
+_KIND_WORDS = "block_ip, isolate_device or block_pair"
 MIN_MINUTES, MAX_MINUTES, DEFAULT_MINUTES = 1, 24 * 60, 30
 MAX_LIVE = 500
 MIN_LEFT = 5                    # seconds: an element about to expire is not worth putting back
@@ -55,7 +59,8 @@ RENDERED = Path("/run/swirlgate/nftables.nft")
 NFT_TABLE = "inet swirlgate"
 BRIDGE_TABLE = "bridge swirlgate"                # only while the ruleset has it (bridge_table())
 NETDEV_TABLE = "netdev swirlgate"                # only while the ruleset has it (netdev_table())
-SETS = ("act_block_v4", "act_block_v6", "act_isolate")
+PAIR_SETS = ("act_pair_v4", "act_pair_v6")       # only while the ruleset has them (pair_sets())
+SETS = ("act_block_v4", "act_block_v6", "act_isolate", *PAIR_SETS)
 
 # Run = what apply.system_run is, plus `input` for `nft -f -`
 Run = Callable[..., subprocess.CompletedProcess]
@@ -102,6 +107,8 @@ class Action:
                "extended_at": self.extended_at, "extended_by": self.extended_by}
         if self.ceiling:
             out["time_is_a_ceiling"] = True       # `seconds_left` is the most it can have left, not what it has
+        if self.kind == PAIR:
+            out["inside"], _, out["outside"] = self.target.partition(",")
         return out
 
 
@@ -137,10 +144,11 @@ def announcement(event: str, a: Action, peer: str | None = None, reason: str | N
     what, for how long, by whom and why. One place, so the console, the CLI and the brain produce the same message.
     `reason`: why it was lengthened (the row keeps the reason it was started for).
     `peer`: the other half of the device's identity, the address of an isolated MAC or the MAC of a blocked
-    address, from the leases and the static hosts (peer_of), so the owner knows which device."""
-    verb = "Blocked" if a.kind == BLOCK else "Isolated"
+    address or of a pair's inside address, from the leases and the static hosts (peer_of), so the owner knows which
+    device."""
+    verb = "Isolated" if a.kind == ISOLATE else "Blocked"
     why = a.reason or "no reason given"
-    shown = f"{a.target} ({peer})" if peer else a.target
+    shown = shown_target(a.kind, a.target, peer)
     if event == "action.add" and by_brain(a):
         # The one message the owner always gets about an action the brain took; its own notifications
         # have an hourly cap, this one is bounded by [brain] actions_per_hour. The decisive words come
@@ -166,10 +174,19 @@ def announcement(event: str, a: Action, peer: str | None = None, reason: str | N
             f"Reason: {why}.")
 
 
+def shown_target(kind: str, target: str, peer: str | None = None) -> str:
+    """A target in a message's sentence, with the other half of the device's identity (`peer_of`) when it is known."""
+    first, _, outside = target.partition(",") if kind == PAIR else (target, "", "")
+    first = f"{first} ({peer})" if peer else first
+    return f"traffic between {first} and {outside}" if kind == PAIR else first
+
+
 def peer_of(kind: str, target: str, cfg: config.Config, root: Path) -> str | None:
-    """The address(es) of an isolated MAC, or the MAC of a blocked single address, from the DHCP leases and
-    `[[host]]`; None when neither knows it. Never raises."""
+    """The address(es) of an isolated MAC, or the MAC of a blocked single address or of a pair's inside address, from
+    the DHCP leases and `[[host]]`; None when neither knows it. Never raises."""
     try:
+        if kind == PAIR:
+            target = target.partition(",")[0]
         from swirlgate import status
         pairs = [(lease.ip, lease.mac) for lease in status.leases(root, cfg)]
         pairs += [(h.ip, str(h.mac).lower()) for h in cfg.hosts if h.ip and h.mac]
@@ -266,12 +283,36 @@ def _parse_mac(target) -> str:
     return mac
 
 
+def parse_pair(target) -> tuple:
+    """(inside, outside) of a pair's written form, the one place that reads it: `<inside>,<outside>`, the inside end one
+    address, the outside end an address or a prefix, both IPv4 or both IPv6. Which end is where on the network is
+    `_refuse_pair`'s."""
+    ends = str(target).split(",")
+    if len(ends) != 2:
+        raise ActionError(f"{_shown(target)} is not a pair: one inside address and one outside address or prefix, "
+                          "with a comma between them")
+    inside, outside = (_parse_ip(end.strip()) for end in ends)
+    if inside.prefixlen != inside.max_prefixlen:
+        raise ActionError(f"{_text(inside)} is a prefix: the inside end of a pair is one address")
+    if inside.version != outside.version:
+        raise ActionError(f"{_text(inside)} and {_text(outside)} are not of one family: a pair is IPv4 on both ends or "
+                          "IPv6 on both")
+    return inside, outside
+
+
+def pair_text(inside, outside) -> str:
+    """The written form of two ends as they were given (`parse_pair` reads it). A comma inside an end is refused there."""
+    return f"{str(inside).strip()},{str(outside).strip()}"
+
+
 def normalise(kind: str, target) -> str:
     if kind == BLOCK:
         return _text(_parse_ip(target))
     if kind == ISOLATE:
         return _parse_mac(target)
-    raise ActionError(f"unknown kind {_shown(kind)} (block_ip or isolate_device)")
+    if kind == PAIR:
+        return pair_text(*(_text(end) for end in parse_pair(target)))
+    raise ActionError(f"unknown kind {_shown(kind)} ({_KIND_WORDS})")
 
 
 def _refuse_block(net, cfg: config.Config, run: Run) -> None:
@@ -289,6 +330,46 @@ def _refuse_block(net, cfg: config.Config, run: Run) -> None:
         if own.version == net.version and own in net:
             raise ActionError(f"{_text(net)} is, or contains, {own}, an address of this box: "
                               "blocking it would cut the box off")
+
+
+def inside_nets(cfg: config.Config, run: Run) -> list:
+    """The prefixes with this box's devices behind them: the networks that are not an uplink, by the config's addresses
+    and by the ones their devices hold now (a prefix delegated by the provider is in no config)."""
+    from swirlgate.addons import suricata_alerts
+    nets = suricata_alerts.inside_networks(cfg)
+    devices = {n.device for n in cfg.networks if n.proto not in ("dhcp", "pppoe") and not n.gateway and not n.v6_uplink}
+    try:
+        r = run(["ip", "-j", "addr", "show"])
+        links = json.loads(r.stdout or "[]") if r.returncode == 0 else []
+    except (OSError, subprocess.SubprocessError, ValueError):
+        links = []
+    for link in links if isinstance(links, list) else []:
+        for a in link.get("addr_info", []) if isinstance(link, dict) and link.get("ifname") in devices else []:
+            try:
+                net = netparse.parse_net(f"{a['local']}/{a['prefixlen']}")
+            except (KeyError, ValueError, TypeError):
+                continue
+            if not net.is_link_local:
+                nets.append(net)
+    return nets
+
+
+def _refuse_pair(inside, outside, cfg: config.Config, run: Run) -> None:
+    for end in (inside, outside):
+        _refuse_block(end, cfg, run)
+    nets = inside_nets(cfg, run)
+
+    def is_inside(net) -> bool:
+        return any(n.version == net.version and n.overlaps(net) for n in nets)
+    if not is_inside(inside):
+        if is_inside(outside):
+            raise ActionError(f"the two ends are the wrong way round: {_text(inside)}, given as the inside address, is "
+                              f"outside, and {_text(outside)}, given as the outside address, is inside")
+        raise ActionError(f"{_text(inside)}, given as the inside address, is in none of the networks behind this box "
+                          f"(the outside address given is {_text(outside)})")
+    if is_inside(outside):
+        raise ActionError(f"{_text(outside)}, given as the outside address, is, or contains, a part of a network behind "
+                          f"this box, as {_text(inside)} is: a pair closes the path to an address outside")
 
 
 def _refuse_isolate(mac: str, cfg: config.Config, root: Path, conn: sqlite3.Connection, run: Run) -> None:
@@ -335,7 +416,12 @@ def _refuse_protected(kind: str, target: str, cfg: config.Config, root: Path | N
     protected prefix or an address of a protected MAC. With address entries in the list, a MAC no table knows an
     address for cannot be shown to be outside them: it is refused too (fail closed), and the message says how
     to go on. `known_only` (the re-check of an action already running) refuses only what is shown to be protected:
-    a device whose address is not known right now stays isolated."""
+    a device whose address is not known right now stays isolated. A pair is judged by each of its ends, as a block of
+    that end is."""
+    if kind == PAIR:
+        for end in parse_pair(target):
+            _refuse_protected(BLOCK, _text(end), cfg, root, run, known_only)
+        return
     nets, macs = _protected(cfg)
     root = Path("/") if root is None else root
     run = nft_run if run is None else run
@@ -428,6 +514,8 @@ def is_running(conn: sqlite3.Connection, action_id: int, now: float) -> bool:
 def _set_of(kind: str, target: str) -> str:
     if kind == ISOLATE:
         return "act_isolate"
+    if kind == PAIR:
+        return PAIR_SETS[0] if parse_pair(target)[0].version == 4 else PAIR_SETS[1]
     return "act_block_v4" if ipaddress.ip_network(target).version == 4 else "act_block_v6"
 
 
@@ -436,6 +524,11 @@ def _element(kind: str, target) -> tuple[str, str]:
     nft text, whatever the database held."""
     t = normalise(kind, target)
     # the last gate before nft text, whatever came before it
+    if kind == PAIR:
+        try:
+            return _set_of(kind, t), " . ".join(netparse.element(end) for end in t.split(","))
+        except ValueError:
+            raise ActionError("not a safe nft element") from None
     safe = netparse.ELEMENT.fullmatch(t) if kind == BLOCK else netparse.MAC_ELEMENT.fullmatch(t)
     if safe is None:
         raise ActionError("not a safe nft element")
@@ -467,6 +560,15 @@ def netdev_table(rendered: Path | None = None) -> bool:
     return _has_table(NETDEV_TABLE, rendered)
 
 
+def pair_sets(rendered: Path | None = None) -> bool:
+    """Whether the loaded ruleset has the sets of the pairs. One rendered by an older version has not, and a script that
+    names a set the ruleset lacks fails as a whole: the blocks and isolations in it would not be put back either."""
+    try:
+        return f"\n\tset {PAIR_SETS[0]} {{\n" in (RENDERED if rendered is None else rendered).read_text()
+    except OSError:
+        return False
+
+
 def mac_tables(bridged: bool, netdev: bool = False) -> list[str]:
     return [NFT_TABLE] + ([BRIDGE_TABLE] if bridged else []) + ([NETDEV_TABLE] if netdev else [])
 
@@ -484,13 +586,66 @@ def _netdev(netdev: bool | None) -> bool:
     return netdev_table() if netdev is None else netdev
 
 
+def _pairs(pairs: bool | None) -> bool:
+    return pair_sets() if pairs is None else pairs
+
+
+def _covered_by(kind: str, target: str, a: Action, macs: set[str], flushed) -> str | None:
+    """Why the running action `a` stands in the way of a new one of `target`, as the refusal's sentence, or None. An
+    action of the same kind on the same target; a block that overlaps a running one; a pair that lies in a running
+    pair or overlaps it, or that a running block or isolation does already: `macs` are the MACs of the pair's inside
+    address, `flushed(a)` whether the start of `a` took that address out of the neighbour table."""
+    if a.kind == kind and a.target == target:
+        return (f"action {a.id} already covers {target} (until "
+                f"{time.strftime('%H:%M', time.localtime(a.expires_at))})")
+    try:
+        if kind == BLOCK and a.kind == BLOCK:
+            x, y = netparse.parse_net(a.target), ipaddress.ip_network(target)
+            if x.version == y.version and x.overlaps(y):
+                return f"{target} overlaps {a.target}, which action {a.id} already covers"
+        if kind != PAIR:
+            return None
+        inside, outside = parse_pair(target)
+        if a.kind == ISOLATE:
+            # Lease and neighbour table that name two devices do not say which one is on the address: not covered.
+            # The refusal names no MAC: a brain in a mode without `devices` must not learn whose address it is.
+            if macs == {a.target} or (not macs and flushed(a)):
+                return f"action {a.id} already covers {target}: it isolates the device that has {_text(inside)}"
+            return None
+        if a.kind == BLOCK:
+            net = netparse.parse_net(a.target)
+            for end in (inside, outside):
+                if net.version == end.version and end.subnet_of(net):
+                    return f"action {a.id} already covers {target}: it blocks {a.target}"
+            return None
+        other = parse_pair(a.target)
+        if other[0] == inside and other[1].overlaps(outside):
+            if outside.subnet_of(other[1]):
+                return f"action {a.id} already covers {target}: it blocks traffic between {_text(inside)} and {_text(other[1])}"
+            return f"{target} overlaps {a.target}, which action {a.id} already covers"
+    except (ActionError, ValueError):
+        return None                         # a ledger row that is no address: it cannot overlap anything
+    return None
+
+
+def _macs_of(address: str, cfg: config.Config, root: Path, run: Run) -> set[str]:
+    """The MACs the leases, the `[[host]]` entries and the neighbour table give an address. Never raises."""
+    macs = {n for n in device_names(address, cfg, root) if _mac_like(n)}
+    try:
+        from swirlgate import neighbours
+        macs |= {str(e["mac"]).lower() for e in neighbours.status(run)["neighbours"] if e["address"] == address}
+    except Exception:                      # noqa: BLE001 — a table that cannot be read adds nothing
+        pass
+    return macs
+
+
 
 def add(conn: sqlite3.Connection, cfg: config.Config, kind: str, target, minutes, *, actor: str, reason: str,
         run: Run = nft_run, force: bool = False, now: float | None = None, root: Path = Path("/"),
         bridged: bool | None = None, netdev: bool | None = None, mono: float | None = None,
-        boot: str | None = None, on_trial: config.Config | None = None) -> Action:
+        boot: str | None = None, on_trial: config.Config | None = None, pairs: bool | None = None) -> Action:
     """Validate, record, put the element in its set with a timeout (an isolate: in the bridge table's set too,
-    same transaction). nft failing takes the row back. `bridged` None: read from the rendered ruleset. `mono` and
+    same transaction). nft failing takes the row back. `bridged`, `netdev`, `pairs` None: read from the rendered ruleset. `mono` and
     `boot`: the monotonic clock and boot id the running actions are counted by (`remaining`), the box's own by default.
     `on_trial`: the config of a change that is applied and not yet confirmed. `[actions] protected` is read from it
     as well as from `cfg`: what it adds protects at once, and what it removes still protects until the confirm."""
@@ -498,7 +653,7 @@ def add(conn: sqlite3.Connection, cfg: config.Config, kind: str, target, minutes
     mono = _mono() if mono is None else mono
     boot = _boot_id() if boot is None else boot
     if kind not in KINDS:
-        raise ActionError(f"unknown kind '{str(kind)[:32]}' (block_ip or isolate_device)")
+        raise ActionError(f"unknown kind '{str(kind)[:32]}' ({_KIND_WORDS})")
     if isinstance(minutes, bool) or not isinstance(minutes, int) or not MIN_MINUTES <= minutes <= MAX_MINUTES:
         raise ActionError(f"minutes: {MIN_MINUTES} to {MAX_MINUTES} (24 hours); a permanent block is a "
                           "[[quarantine]] or a [[block_feed]] in the config")
@@ -507,8 +662,15 @@ def add(conn: sqlite3.Connection, cfg: config.Config, kind: str, target, minutes
     if not isinstance(actor, str) or not 1 <= len(actor) <= 64 or not actor.isprintable():
         raise ActionError("the actor: 1 to 64 printable characters")
     target = normalise(kind, target)
+    macs: set[str] = set()
     if kind == BLOCK:
         _refuse_block(ipaddress.ip_network(target), cfg, run)
+    elif kind == PAIR:
+        _refuse_pair(*parse_pair(target), cfg, run)
+        if not _pairs(pairs):
+            raise ActionError("the loaded ruleset has no set for a pair (an older version rendered it): apply the "
+                              "configuration once, then start it again. Nothing was started")
+        macs = _macs_of(target.partition(",")[0], cfg, root, run)
     else:
         _refuse_isolate(target, cfg, root, conn, run)
     if not force:
@@ -526,18 +688,9 @@ def add(conn: sqlite3.Connection, cfg: config.Config, kind: str, target, minutes
         if len(current) >= MAX_LIVE:
             raise ActionError(f"{MAX_LIVE} actions are running: release one first")
         for a in current:
-            if a.kind != kind:
-                continue
-            if a.target == target:
-                raise ActionError(f"action {a.id} already covers {target} (until "
-                                  f"{time.strftime('%H:%M', time.localtime(a.expires_at))})")
-            if kind == BLOCK:
-                try:
-                    x, y = netparse.parse_net(a.target), ipaddress.ip_network(target)
-                except ValueError:
-                    continue                # a ledger row that is no address: it cannot overlap anything
-                if x.version == y.version and x.overlaps(y):
-                    raise ActionError(f"{target} overlaps {a.target}, which action {a.id} already covers")
+            why = _covered_by(kind, target, a, macs, lambda a: target.partition(",")[0] in _flushed_by(conn, a.id))
+            if why is not None:
+                raise ActionError(why)
         cur = conn.execute("INSERT INTO actions (kind, target, created_at, expires_at, actor, reason) "
                            "VALUES (?, ?, ?, ?, ?, ?)", (kind, target, int(now), int(now) + minutes * 60,
                                                          actor[:64], reason))
@@ -646,18 +799,23 @@ def last_change(conn: sqlite3.Connection, targets, now: float) -> int:
     return best
 
 
+def _flushed_by(conn: sqlite3.Connection, action_id: int) -> list:
+    """The addresses whose neighbour entries the start of an isolation took out (`add` notes them)."""
+    from swirlgate import db
+    try:
+        noted = json.loads(db.get_setting(conn, f"isolate_addrs:{action_id}") or "[]")
+    except ValueError:                     # a damaged note: as no note
+        noted = []
+    return noted if isinstance(noted, list) else []
+
+
 def held_flushed(conn: sqlite3.Connection, address: str, now: float, newest: bool = False) -> Action | None:
     """A running isolation whose start flushed `address`'s neighbour entry (the device had it then): the
     address is held while it runs. Only for an address nothing else ties to a MAC (the caller's rule).
     `newest`: of several such isolations, the one that started last (else the first by id)."""
-    from swirlgate import db
     found = []
     for a in live(conn, now):
-        try:
-            noted = json.loads(db.get_setting(conn, f"isolate_addrs:{a.id}") or "[]")
-        except ValueError:                 # a damaged note: as no note
-            noted = []
-        if a.kind == ISOLATE and isinstance(noted, list) and address in noted:
+        if a.kind == ISOLATE and address in _flushed_by(conn, a.id):
             if not newest:
                 return a
             found.append(a)
@@ -1350,13 +1508,19 @@ def look_after_refill() -> bool:
         return False
 
 
+def _flushes(pairs: bool, bridged: bool, netdev: bool) -> list[str]:
+    """The first lines of a refill: every action set the ruleset has, emptied."""
+    return ([f"flush set {NFT_TABLE} {s}" for s in SETS if pairs or s not in PAIR_SETS]
+            + [f"flush set {t} act_isolate" for t in mac_tables(bridged, netdev)[1:]])
+
+
 def load_script(conn: sqlite3.Connection, now: float, bridged: bool = False, netdev: bool = False, *,
-                mono: float | None = None, boot: str | None = None) -> tuple[str, int]:
-    """The transaction that refills the three sets (and, `bridged`/`netdev`, the bridge and netdev tables'
-    act_isolate) from the ledger, and how many actions it carries. How long each has left comes from `remaining`,
-    not from the wall clock."""
-    lines = [f"flush set {NFT_TABLE} {s}" for s in SETS]
-    lines += [f"flush set {t} act_isolate" for t in mac_tables(bridged, netdev)[1:]]
+                mono: float | None = None, boot: str | None = None, pairs: bool | None = None) -> tuple[str, int]:
+    """The transaction that refills the action sets (and, `bridged`/`netdev`, the bridge and netdev tables'
+    act_isolate; `pairs`, the sets of the pairs) from the ledger, and how many actions it carries. How long each has
+    left comes from `remaining`, not from the wall clock."""
+    pairs = _pairs(pairs)
+    lines = _flushes(pairs, bridged, netdev)
     count = 0
     left_of = remaining(conn, now, mono, boot)
     tick = _tick(conn)
@@ -1376,6 +1540,10 @@ def load_script(conn: sqlite3.Connection, now: float, bridged: bool = False, net
         except ActionError:
             print(f"swirlgate actions: ledger row {a.id} is not an address or a MAC: not put back", file=sys.stderr)
             continue                        # a row that is not an address or a MAC is not put into nft
+        if a.kind == PAIR and not pairs:
+            print(f"swirlgate actions: the loaded ruleset has no set for a pair: action {a.id} is not put back until the "
+                  "configuration is applied", file=sys.stderr)
+            continue
         lines += [f"add element {t} {set_name} {{ {elem} timeout {left}s }}" for t in _tables(set_name, bridged, netdev)]
         count += 1
     return "\n".join(lines) + "\n", count
@@ -1410,14 +1578,14 @@ def release_protected(conn: sqlite3.Connection, cfg: config.Config, run: Run = n
 
 def load(conn: sqlite3.Connection, run: Run = nft_run, now: float | None = None,
          bridged: bool | None = None, netdev: bool | None = None, *, mono: float | None = None,
-         boot: str | None = None) -> int:
+         boot: str | None = None, pairs: bool | None = None) -> int:
     """Put every live action back with its remaining time (one transaction, sets flushed first; an isolate
     into every table the ruleset has: inet, bridge, netdev)."""
     # The write lock is held from the reading to the end of the nft call: an add that commits a row meanwhile waits,
     # so the flush in the script cannot take out the element of an action the script was not made from.
     with _write_lock(conn):
         script, count = load_script(conn, time.time() if now is None else now, _bridged(bridged), _netdev(netdev),
-                                    mono=mono, boot=boot)
+                                    mono=mono, boot=boot, pairs=pairs)
         _nft(run, script)
     return count
 
@@ -1466,6 +1634,9 @@ def current_script(now: float | None = None, *, tries: int = LEDGER_TRIES, pause
 def _elem_text(set_name: str, val) -> str | None:
     """A set element as `nft -j` lists it, in the ledger's form (re-parsed: nothing else reaches nft text)."""
     try:
+        if set_name in PAIR_SETS:
+            ends = [f"{e['prefix']['addr']}/{e['prefix']['len']}" if isinstance(e, dict) else e for e in val["concat"]]
+            return _element(PAIR, pair_text(*ends))[1]
         if isinstance(val, dict) and isinstance(val.get("prefix"), dict):
             val = f"{val['prefix']['addr']}/{val['prefix']['len']}"
         if not isinstance(val, str):
@@ -1476,12 +1647,16 @@ def _elem_text(set_name: str, val) -> str | None:
 
 
 def kernel_elements(run: Run = nft_run) -> dict[str, dict[str, int | None]] | None:
-    """The elements of the three action sets of `table inet swirlgate` in the kernel now: set -> element -> the
-    seconds it has left (None: no timeout). None when nft could not list a set (no ruleset loaded)."""
+    """The elements of the action sets of `table inet swirlgate` in the kernel now: set -> element -> the
+    seconds it has left (None: no timeout). None when nft could not list a set (no ruleset loaded). The pairs' sets
+    hold nothing where the loaded ruleset does not have them (`pair_sets`)."""
     out: dict[str, dict[str, int | None]] = {}
     for name in SETS:
         r = run(["nft", "-j", "list", "set", *NFT_TABLE.split(), name])
         if r.returncode != 0:
+            if name in PAIR_SETS and _gone(r):
+                out[name] = {}
+                continue
             return None
         try:
             items = json.loads(r.stdout)["nftables"]
@@ -1501,7 +1676,7 @@ def kernel_elements(run: Run = nft_run) -> dict[str, dict[str, int | None]] | No
 
 
 def carry_over(error: Exception, run: Run | None = None, bridged: bool | None = None,
-               netdev: bool | None = None) -> tuple[str, str]:
+               netdev: bool | None = None, pairs: bool | None = None) -> tuple[str, str]:
     """The refill for a reload whose ledger cannot be read: the elements the kernel's sets hold now,
     each with the time it has left, into the new ruleset's sets (inet, and bridge/netdev for an isolate) in the
     same transaction. Never an empty set while the old one held something. Returns (script, the problem's words);
@@ -1509,11 +1684,10 @@ def carry_over(error: Exception, run: Run | None = None, bridged: bool | None = 
     found = kernel_elements(nft_run if run is None else run)
     if found is None:
         raise ActionError("the kernel's action sets could not be listed")
-    b, n = _bridged(bridged), _netdev(netdev)
-    lines = [f"flush set {NFT_TABLE} {s}" for s in SETS]
-    lines += [f"flush set {t} act_isolate" for t in mac_tables(b, n)[1:]]
+    b, n, p = _bridged(bridged), _netdev(netdev), _pairs(pairs)
+    lines = _flushes(p, b, n)
     count = 0
-    for set_name in SETS:
+    for set_name in (s for s in SETS if p or s not in PAIR_SETS):
         for elem, left in sorted(found[set_name].items()):
             if left is not None and left < MIN_LEFT:
                 continue
