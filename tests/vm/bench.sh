@@ -141,7 +141,8 @@
 #                packet, and with start_minutes = 1 and no model "The model did not come up" is told once.
 #                The act tools (brain_act_test): defense mode with `block` granted and [brain] actions_per_hour = 2,
 #                [actions] protected = ["192.0.2.10"]. In management tools/list has no block_ip (and a call is refused);
-#                after mode_set defense it has block_ip and action_release, not isolate_device or maintain. block_ip on
+#                after mode_set defense it has block_ip and action_release, not isolate_device or maintain; block_pair and
+#                action_extend are listed and taken only while the last heartbeat named an agent that knows them. block_ip on
 #                192.0.2.77 for one minute is in act_block_v4 with the ledger actor brain:local and gone after 75 s; a
 #                protected address, 241 minutes, a `force` argument and a missing reason are refused and start nothing; a
 #                second block_ip works; action_release of a person's action is refused; the third and fourth block_ip are
