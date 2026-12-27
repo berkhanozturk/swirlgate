@@ -225,6 +225,15 @@ def test_action_isolate_and_force(monkeypatch, capsys):
     assert "force" not in json.loads(h.calls[1][1])
 
 
+def test_action_pair_sends_both_ends_as_one_target(monkeypatch, capsys):
+    pair = "192.0.2.10,203.0.113.7"
+    h = FakeHelper(monkeypatch, out=json.dumps({"action": {**ACTION, "kind": "block_pair", "target": pair}}))
+    assert cli.main(["action", "pair", "192.0.2.10", "203.0.113.7", "--minutes", "30", "--force"]) == 0
+    assert json.loads(h.calls[0][1]) == {"kind": "block_pair", "target": pair, "minutes": 30, "reason": "",
+                                         "actor": "root", "force": True}
+    assert f"action 4: {pair} blocked for 30 minutes" in capsys.readouterr().out
+
+
 def test_action_release_sends_the_id_and_the_actor(monkeypatch, capsys):
     h = FakeHelper(monkeypatch, out=json.dumps({"action": ACTION}))
     assert cli.main(["action", "release", "4"]) == 0

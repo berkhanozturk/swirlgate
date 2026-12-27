@@ -26,8 +26,9 @@
   swirlgate rollback N        (root) OS rollback to snapshot N; --cancel undoes a staged one, --yes
                              skips the question. A reboot finishes it; nothing here reboots.
   swirlgate addon-remove NAME   (root) remove an add-on; --delete-data also deletes its data (asks first, or --yes)
-  swirlgate action list|block|isolate|release   (root) timed actions: block an address or isolate a device for
-                             minutes to hours, with no apply; the kernel ends them (docs/reference/cli.md)
+  swirlgate action list|block|pair|isolate|release   (root) timed actions: block an address, close one path or
+                             isolate a device for minutes to hours, with no apply; the kernel ends them
+                             (docs/reference/cli.md)
   swirlgate brain online|offline|status   (root) switch the paired brain online or offline, or print its state
   swirlgate brain reports [--limit N] [--kind K] | report ID   (root) the brain's stored reports, one line each; one in full
   swirlgate backup [--out FILE] | --scheduled | --after-restore FILE   (root) the box's state in one tar.gz (docs/guides/backup.md)
@@ -203,7 +204,7 @@ def _openvpn_profile(name: str) -> int:
 
 
 def _action(args) -> int:
-    """`swirlgate action list|block|isolate|release`: the root helper's verbs, asked as root. The
+    """`swirlgate action list|block|pair|isolate|release`: the root helper's verbs, asked as root. The
     actor is `root`; --force is only here, never in the console."""
     from swirlgate import privsock
     if args.verb == "list":
@@ -211,7 +212,9 @@ def _action(args) -> int:
     elif args.verb == "release":
         code, out, err = privsock.request(["action-release", str(args.id)], input="root\n")
     else:
-        req = {"kind": "block_ip" if args.verb == "block" else "isolate_device", "target": args.target,
+        kind = {"block": "block_ip", "pair": "block_pair", "isolate": "isolate_device"}[args.verb]
+        target = f"{args.inside},{args.outside}" if args.verb == "pair" else args.target
+        req = {"kind": kind, "target": target,
                "minutes": args.minutes, "reason": args.reason, "actor": "root"}
         if args.force:
             req["force"] = True
@@ -245,7 +248,7 @@ def _action(args) -> int:
     if args.verb == "release":
         print(f"released action {a['id']}: {a['target']} is back")
     else:
-        what = "blocked" if args.verb == "block" else "isolated (DHCP only)"
+        what = "isolated (DHCP only)" if args.verb == "isolate" else "blocked"
         print(f"action {a['id']}: {a['target']} {what} for {max(1, round(a['seconds_left'] / 60))} minutes; "
               f"the kernel ends it, or `swirlgate action release {a['id']}`")
     if doc.get("audit"):
@@ -679,16 +682,24 @@ def build_parser() -> argparse.ArgumentParser:
     ap_priv = sub.add_parser("priv", help="ask the root helper what the console would ask (as root or swirlgate)")
     ap_priv.add_argument("verb")
     ap_priv.add_argument("args", nargs="*", metavar="ARG", help="the verb's arguments (journal takes three)")
-    ap_action = sub.add_parser("action", help="(root) timed actions, no apply: list; block ADDRESS; isolate MAC; "
-                                              "release ID. Block and isolate take --minutes (1-1440, default 30), "
+    ap_action = sub.add_parser("action", help="(root) timed actions, no apply: list; block ADDRESS; pair INSIDE OUTSIDE; "
+                                              "isolate MAC; release ID. Block, pair and isolate take --minutes (1-1440, default 30), "
                                               "--reason and --force (past [actions] protected)")
-    act = ap_action.add_subparsers(dest="verb", required=True, metavar="list|block|isolate|release",
-                                    help="list (what runs and what ended), block ADDRESS, isolate MAC, release ID")
+    act = ap_action.add_subparsers(dest="verb", required=True, metavar="list|block|pair|isolate|release",
+                                    help="list (what runs and what ended), block ADDRESS, pair INSIDE OUTSIDE, "
+                                         "isolate MAC, release ID")
     act.add_parser("list", help="the running actions with the time they have left, and the last ones that ended")
     for name, what in (("block", "an IP address or prefix, dropped both ways (never wider than /16, or /32 in IPv6)"),
+                       ("pair", "one inside address and one outside address or prefix: only the traffic between the two "
+                                "is dropped, both ways"),
                        ("isolate", "a MAC address: DHCP only, like a [[quarantine]]")):
         ap_add = act.add_parser(name, help=what)
-        ap_add.add_argument("target", metavar="ADDRESS" if name == "block" else "MAC")
+        if name == "pair":
+            ap_add.add_argument("inside", metavar="INSIDE", help="the device's address")
+            ap_add.add_argument("outside", metavar="OUTSIDE", help="an address outside, or a prefix (never wider than "
+                                                                   "/16, or /32 in IPv6)")
+        else:
+            ap_add.add_argument("target", metavar="ADDRESS" if name == "block" else "MAC")
         ap_add.add_argument("--minutes", type=int, default=30, help="how long, 1 to 1440 (default 30)")
         ap_add.add_argument("--reason", default="", help="a note for the audit log (200 characters)")
         ap_add.add_argument("--force", action="store_true", help="also a target in [actions] protected")

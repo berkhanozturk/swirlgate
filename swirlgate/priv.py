@@ -278,6 +278,7 @@ def _actions(verb: str, argv: list[str], paths: apply.Paths, run: apply.Run) -> 
     now = time.time()
     bridged = actions.bridge_table(paths.real(actions.RENDERED))  # isolates go into both tables then
     netdev = actions.netdev_table(paths.real(actions.RENDERED))   # and into the netdev one
+    pairs = actions.pair_sets(paths.real(actions.RENDERED))
 
     def refuse(msg: str) -> int:
         print(json.dumps({"error": msg}))
@@ -352,7 +353,7 @@ def _actions(verb: str, argv: list[str], paths: apply.Paths, run: apply.Run) -> 
             a = actions.add(conn, cfg, req["kind"], req["target"], req.get("minutes", actions.DEFAULT_MINUTES),
                             actor=textclean.clean(req.get("actor"), 64) or "root", reason=req.get("reason", ""), run=nft,
                             force=req.get("force", False), now=now, root=paths.root, bridged=bridged, netdev=netdev,
-                            on_trial=_config_on_trial(paths))
+                            on_trial=_config_on_trial(paths), pairs=pairs)
         except actions.ActionError as e:
             return refuse(str(e))
         out = {"action": a.as_dict(now)}

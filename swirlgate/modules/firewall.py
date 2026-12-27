@@ -45,6 +45,9 @@ Shape (OpenWrt fw4, simplified):
   act_block_v4/v6, act_isolate  timed actions (swirlgate/actions.py), always declared while zones
                              exist. Elements carry a timeout, so the kernel drops them; refilled from the
                              ledger after each nft -f. Matched next to block_* and quarantine
+  act_pair_v4/v6             the same for one path: an inside address and an outside address or prefix, matched
+                             in forward both ways (both ends as the device sees them: the translation of the source is
+                             later than forward, that of a port forwarding's destination earlier)
   brain agent                first in output, on the user id of the brain's agent on this box: TCP to the model's address
                              and port (a literal address, or the sets `agent_model_v4`/`_v6` that the box fills with
                              what the model's name answers), everything else rejected, the loopback included
@@ -358,6 +361,8 @@ class Firewall:
         L += ["\tset act_block_v4 {", "\t\ttype ipv4_addr", "\t\tflags interval, timeout", "\t}", "",
               "\tset act_block_v6 {", "\t\ttype ipv6_addr", "\t\tflags interval, timeout", "\t}", "",
               "\tset act_isolate {", "\t\ttype ether_addr", "\t\tflags timeout", "\t}", ""]
+        for v in (4, 6):        # inside . outside, in this order
+            L += [f"\tset act_pair_v{v} {{", f"\t\ttype ipv{v}_addr . ipv{v}_addr", "\t\tflags interval, timeout", "\t}", ""]
         # One element per address that has a connection to the console open; the kernel counts them and drops the
         # element with the last one.
         L += ["\tset console_conn_v4 {", "\t\ttype ipv4_addr", "\t\tsize 65535", "\t\tflags dynamic", "\t}", "",
@@ -412,6 +417,8 @@ class Firewall:
         block_in += ['ip saddr @act_block_v4 drop comment "action"', 'ip6 saddr @act_block_v6 drop comment "action"']
         block_fwd += ['ip saddr @act_block_v4 drop comment "action"', 'ip daddr @act_block_v4 drop comment "action"',
                       'ip6 saddr @act_block_v6 drop comment "action"', 'ip6 daddr @act_block_v6 drop comment "action"']
+        block_fwd += [f'{fam} {a} . {fam} {b} @act_pair_v{v} drop comment "action"' for v, fam in ((4, "ip"), (6, "ip6"))
+                      for a, b in (("saddr", "daddr"), ("daddr", "saddr"))]
         # The country sets. `in` drops what arrives from those countries (input and forward);
         # `both` adds what leaves for them (forward and output — output is swirlgate's own traffic).
         # Same place as the block feeds: before `ct state established`, so an open session dies too.

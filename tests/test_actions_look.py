@@ -123,7 +123,7 @@ def test_the_comparison_with_the_kernel_does_not_depend_on_the_wall_clock(conn):
     add(conn, 60, "203.0.113.9", mono=10.0)
     add(conn, 60, "203.0.113.7", mono=11.0)
     actions.look(conn, NOW + 600, mono=610.0, boot="boot-a")
-    kernel = {"act_block_v4": {"203.0.113.9": 3000}, "act_block_v6": {}, "act_isolate": {}}
+    kernel = {s: {} for s in actions.SETS} | {"act_block_v4": {"203.0.113.9": 3000}}
     import unittest.mock as mock
     with mock.patch.object(actions, "kernel_elements", lambda run: kernel), \
             mock.patch.object(actions, "_boot_id", lambda: "boot-a"), mock.patch.object(actions, "_mono", lambda: 612.0):
@@ -134,7 +134,7 @@ def test_the_comparison_with_the_kernel_does_not_depend_on_the_wall_clock(conn):
 
 # ------------------------------------------------ an action whose record of the clock is missing or unusable
 
-KERNEL_WITHOUT_IT = {"act_block_v4": {}, "act_block_v6": {}, "act_isolate": {}}
+KERNEL_WITHOUT_IT = {s: {} for s in actions.SETS}
 
 
 def _drift(conn, wall, boot="boot-b", mono=3.0):
