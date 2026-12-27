@@ -1,6 +1,7 @@
 """`swirlagent`: status / checkup / run.
 
-  swirlagent status       (group swirlagent) the service, the last heartbeat, the model and the firewall's mode
+  swirlagent status       (group swirlagent) the service, the last heartbeat, the model, the firewall's mode and the
+                          time from the first evidence to an action
   swirlagent checkup      (sudo, with the service running) the first-contact health check now; exit 0/1/2 by the
                           worst finding
   swirlagent run          what the systemd unit starts
@@ -23,7 +24,7 @@ import sys
 import time
 from collections.abc import Callable
 
-from . import __version__, boxclock, channel, loop, modelcfg, paths
+from . import __version__, boxclock, channel, loop, modelcfg, paths, timing
 from . import words as _words
 
 UNIT_CREDENTIALS = f"/run/credentials/{paths.UNIT}"      # where systemd keeps them while the unit runs
@@ -122,6 +123,12 @@ def cmd_status(args, term: Terminal, ctl: Callable) -> int:
     if st.get("last_error"):
         at = f" ({_ago(now - failed_at)})" if failed_at is not None else ""
         term.say(f"Last problem:    {loop.shorten(str(st['last_error']), 300)}{at}")
+    try:
+        took = timing.summary(now)
+    except OSError as e:
+        took = [f"unknown ({type(e).__name__} reading {timing.incidents_log()})"]
+    for n, line in enumerate(took):
+        term.say(f"{'' if n else 'Time to action:':<17}{line}")
     return 0
 
 
@@ -207,8 +214,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="swirlagent", description="the brain's agent for a swirlgate firewall")
     ap.add_argument("--version", action="version", version=f"swirlagent {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("status", help="the service, the last heartbeat, the model and the firewall's mode "
-                                  "(any user in the group swirlagent, or with sudo)")
+    sub.add_parser("status", help="the service, the last heartbeat, the model, the firewall's mode and the "
+                                  "time from the first evidence to an action (any user in the group swirlagent, or with sudo)")
     p = sub.add_parser("checkup", help="look the firewall over now, print what is found, tell the firewall (report and "
                                        "notification of what is new); exit 0 fine, 1 warnings, 2 urgent, 3 could not run")
     p.add_argument("--no-send", action="store_true", help="only print: no report, no notification, nothing remembered")

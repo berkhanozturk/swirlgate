@@ -37,7 +37,7 @@ TABLES = (
     "swirlagent.loop.DENY", "swirlagent.loop.TRIAGE_SCHEMA", "swirlagent.loop.SCHEMAS", "swirlagent.loop.TRIM",
     "swirlagent.loop.BUDGETS",
     "swirlagent.monitor.DEFAULTS", "swirlagent.words.RANK",
-    "swirlagent.calibration.NOBODY",
+    "swirlagent.calibration.NOBODY", "swirlagent.timing.NOUN", "swirlagent.timing.BY",
 )
 
 # Objects that hold state of their own and have a way to forget it; the value is that way.

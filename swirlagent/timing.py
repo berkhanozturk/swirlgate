@@ -21,7 +21,9 @@ address, MAC or name and no text of the model. An incident merged into the noise
 line. One below the triage score has none, as in the book, and neither has one without times."""
 from __future__ import annotations
 
+import json
 import math
+import statistics
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -34,6 +36,7 @@ NOUN = {"isolate_device": "isolation", "block_ip": "block"}
 BY = {"rule": "by the rule", "model": "by the model's verdict"}
 PARTS = ("seen", "triage", "verdict", "action")         # MOMENTS after the evidence, as `seconds` names them
 JITTER_S = 3            # the offset between the clocks is followed only from about this on (fwclock.py)
+WINDOWS = ((86400, "last 24 hours"), (7 * 86400, "last 7 days"))     # what `swirlagent status` sums up
 FUTURE_S = 300          # a stamp this far ahead of the firewall's clock is not believed (as incidents.Book.add)
 
 
@@ -152,3 +155,47 @@ def record(inc, *, wall: Callable[[], float] = time.time) -> None:
         "at": int(wall()), "incident": inc.id, "codes": sorted(inc.codes), "score": inc.score,
         "verdict": (inc.verdict or {}).get("verdict"), "acted_by": inc.times.get("acted_by"),
         "action": inc.times.get("acted_kind"), "seconds": seconds(inc.times)}, "incident_line_not_written")
+
+
+def _recorded() -> list[dict]:
+    """The lines of incidents.jsonl and of its rotated file, those that read as one. Raises OSError when a file that is
+    there cannot be read."""
+    out = []
+    path = incidents_log()
+    for p in (path.with_name(path.name + ".1"), path):
+        try:
+            text = p.read_text(errors="replace")
+        except FileNotFoundError:
+            continue
+        for line in text.splitlines():
+            try:
+                row = json.loads(line)
+            except (ValueError, RecursionError):
+                continue
+            if isinstance(row, dict) and _num(row.get("at")):
+                out.append(row)
+    return out
+
+
+def summary(now: float) -> list[str]:
+    """The lines of `swirlagent status` on the time to action: per window how many incidents ended with an action, and
+    the median and the longest time to it, apart for the rule and the model. Raises OSError as `_recorded`."""
+    rows = _recorded()
+    if not rows:
+        return ["no closed incident recorded yet"]
+    out = []
+    for window, name in WINDOWS:
+        mine = [r for r in rows if -FUTURE_S <= now - r["at"] <= window]
+        by = {who: [r for r in mine if r.get("acted_by") == who] for who in BY}
+        out.append(f"{name}: {sum(map(len, by.values()))} of {len(mine)} incidents ended with an action")
+        for who, acts in by.items():
+            if not acts:
+                continue
+            took = [s["action"] for s in (r.get("seconds") for r in acts)
+                    if isinstance(s, dict) and _num(s.get("action"))]
+            unknown = len(acts) - len(took)
+            out.append(f"  by the {who}: {len(acts)}"
+                       + (f", median {span(int(statistics.median(took)))}, longest {span(int(max(took)))}"
+                          if took else "")
+                       + (f" ({unknown} with no time known)" if unknown else ""))
+    return out
