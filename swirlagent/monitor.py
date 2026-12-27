@@ -40,12 +40,15 @@ import time
 from collections.abc import Callable
 
 from . import boxclock, log
-from .channel import NOT_GRANTED_IN, Channel, ToolRefused
+from .channel import NOT_GRANTED_IN, Channel, ChannelDown, ToolRefused
 from .daemon import Job
 from .signals import IDS_WINDOW, Poll
 
 DEFAULTS = {"management": 30, "monitoring": 30, "defense": 10}
 MIN_INTERVAL, MAX_INTERVAL = 5, 3600
+WAIT_S = 25                   # one `wait` asks for at most this long: the firewall's own limit
+WAIT_READ_S = 5               # ... and its answer may take this much longer
+WAIT_PAUSE_S = 60             # a `wait` that is not there, refused or failed is not asked for again before this
 DOCTOR_EVERY = 300
 REFUSED_KEEP_S = 3600         # a "not granted" refusal is kept in mind at most this long
 EXPIRE_EVERY_S = 310          # ... and at most one expires per this time: each re-ask is an audit row, and
@@ -222,6 +225,58 @@ def run_once(channel: Channel, poller: Poller, mode: str | None, now: float, hoo
     return cur
 
 
+class LongPoll:
+    """The time between two rounds, spent asking the firewall to say when something changed (its `wait` tool) instead of
+    sleeping. Called with the seconds left to the next round; one call asks once, for WAIT_S at most. True: something
+    changed, a round is worth it now. False: nothing did, ask again. None: there is nothing to ask, sleep.
+
+    A firewall that does not list the tool, or refuses it, or answers something else is not asked again for WAIT_PAUSE_S.
+    ChannelDown goes up, with the same pause. The counter starts at 0, which is seldom the firewall's: the first call then
+    says "changed", and one round more follows the first, which misses nothing that came in between."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep) -> None:
+        self.clock, self.sleep = clock, sleep
+        self.counter = 0
+        self._listed = False
+        self._paused_until = float("-inf")
+
+    def _pause(self) -> None:
+        self._listed = False                          # what the firewall lists may be another by then
+        self._paused_until = self.clock() + WAIT_PAUSE_S
+
+    def __call__(self, channel: Channel, left: float) -> bool | None:
+        seconds = min(WAIT_S, int(left))
+        if seconds < 1 or self.clock() < self._paused_until:
+            return None
+        try:
+            if not self._listed and not Poller._listed(channel, "wait"):
+                self._pause()
+                return None
+            self._listed = True
+            began = self.clock()
+            out = channel.call("wait", {"seconds": seconds, "after": self.counter}, read_timeout=seconds + WAIT_READ_S)
+        except ToolRefused as e:
+            log.event("wait_refused", reason=getattr(e, "reason", None) or "other", error=" ".join(str(e).split())[:100])
+            self._pause()
+            return None
+        except ChannelDown:
+            self._pause()
+            raise
+        counter = out.get("counter")
+        if not isinstance(counter, int) or isinstance(counter, bool) or counter < 0:
+            log.event("wait_refused", reason="other", error="no counter in the answer")
+            self._pause()
+            return None
+        self.counter = counter
+        if out.get("changed") is True:
+            return True
+        if self.clock() - began < seconds - 1:
+            # Ended early: the console is stopping, or the brain was switched offline. The next call meets that; it must
+            # not come at once, over and over
+            self.sleep(1)
+        return False
+
+
 def monitor_job(model, mode: Callable[[], str | None], *, poller: Poller | None = None,
                 wall: Callable[[], float] | None = None, hook: Callable | None = None,
                 seq: Callable[[], object] | None = None, own_refused: Callable[[], list] | None = None,
@@ -231,7 +286,8 @@ def monitor_job(model, mode: Callable[[], str | None], *, poller: Poller | None 
     poller's kept refusals depend on besides the mode: the online period and the configuration stamp of the last
     heartbeat. Runs after the first answered heartbeat, in its own thread,
     every `interval(mode)` seconds (read each time; a shorter one moves a pending round forward, daemon `_follow`); a round
-    that could not reach the firewall is tried again in 15 s. The rounds run on the agent's own clock (boxclock.py),
+    that could not reach the firewall is tried again in 15 s. Between two rounds it waits for the firewall's word that
+    something changed (LongPoll), and the next round then comes at once. The rounds run on the agent's own clock (boxclock.py),
     which a step of the box's clock does not move; `wall` replaces it (tests)."""
     poller = poller or Poller()
     clock = wall or boxclock.CLOCK.now
@@ -259,4 +315,4 @@ def monitor_job(model, mode: Callable[[], str | None], *, poller: Poller | None 
                 poller.poll_once(ch, mode() if mode() in DEFAULTS else "management", clock(), now_stamp()))
         run_once(channel, poller, mode(), clock(), hook or pipe[0].on_poll, now_stamp())
 
-    return Job("monitor", every, run, after_beat=True, retry=15, background=True)
+    return Job("monitor", every, run, after_beat=True, retry=15, background=True, wait=LongPoll())
