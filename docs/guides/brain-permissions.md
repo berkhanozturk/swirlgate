@@ -1,6 +1,8 @@
 # The brain: modes, permissions and limits
 
-What may the brain see and do, who changes its mode, and what can it never do? This page covers the groups and modes, the mode rules, the five tools that change something and their limits. The other pages are listed in [the map of the guide](brain.md#the-pages).
+What may the brain see and do, who changes its mode, and what can it never do? This page covers the groups and modes, the
+mode rules, the six tools that change something and their limits. The other pages are listed in [the map of the
+guide](brain.md#the-pages).
 
 ## Modes and permissions
 
@@ -8,7 +10,7 @@ What the brain may see and do is not up to the brain, and not up to what it is t
 you tick on **Add-ons → Brain → Permissions**: eleven **groups** of tools, in three **modes**. The mode the
 brain is in decides which groups it has. The firewall shows the brain only the tools of those groups
 (`tools/list`) and refuses a call to any other, so a model that was talked into something still finds
-no tool to do it with. Such a refusal is audited as `mcp.refused.<tool>`; for the five act tools it is
+no tool to do it with. Such a refusal is audited as `mcp.refused.<tool>`; for the six act tools it is
 `brain.refused` with the rule `group`. Either is one row a minute per tool, and the other refusals of that minute
 are one `× N more in that minute` row (see [What the brain can do](#what-the-brain-can-do-and-what-it-never-can)).
 
@@ -30,7 +32,7 @@ agent does not offer it to the model, and it is in no audit row.
 | `notify` | say | Send you a message through your [notification](notifications.md) channels | — |
 | `propose` | draft | Prepare a list of noisy Suricata rules when you ask for one ([Rules to silence](#rules-to-silence)). Off until you tick it | rule names and counts |
 | `maintain` | act | Refresh block lists, feeds and update lists | — |
-| `block` | act | Block an address for a limited time | — |
+| `block` | act | Block an address, or one path of a device, for a limited time | — |
 | `isolate` | act | Cut a device off the network for a limited time | — |
 
 *Read* groups look, *say* groups talk to you, the *draft* group prepares something you may apply, *act* groups change something. The three marked
@@ -419,7 +421,7 @@ Without the group in the current mode the two tools do not exist for the brain, 
 ## What the brain can do, and what it never can
 
 Without the `maintain`, `block` and `isolate` groups the brain only looks and talks. With them ticked for
-its current mode (see [Modes and permissions](#modes-and-permissions)) it gets five tools that change
+its current mode (see [Modes and permissions](#modes-and-permissions)) it gets six tools that change
 something. Each is only what a button in the console already does, and each is checked by the firewall
 exactly as it checks a person's request, with limits on top. A mode that lacks the group does not list
 the tool at all.
@@ -427,6 +429,7 @@ the tool at all.
 | Tool | Group | What it does |
 |---|---|---|
 | `block_ip` | `block` | Blocks one address for a number of minutes (default 30) with a reason of 1 to 200 characters. A [timed action](firewall.md#timed-actions): the kernel ends it, nobody has to remember. |
+| `block_pair` | `block` | Closes the path between one inside address and one outside address (or an outside prefix), both ways, for a number of minutes, with a reason; everything else of the device goes on. Tied to the address: a device that takes another one is not covered. Protected hosts and testers are refused as either end. The agent uses it only for a verdict of a model at the level `full` ([the three actions](brain-defense.md#the-three-actions)). |
 | `isolate_device` | `isolate` | Cuts one device (by MAC address) off the network for a number of minutes, with a reason, in both directions: also from the devices on the box's other bridged LAN ports, and from what the box routes or sends to it (not from those behind a separate switch; [Firewall](firewall.md#timed-actions)). It still gets an address by DHCP. |
 | `action_extend` | `block` or `isolate` | Lets a running action **the brain itself started** run longer, for a number of minutes from now, with a reason. Never shorter, and the action's whole length stays within `max_action_minutes`. This is how a verdict carries on the rules' [five-minute hold](brain-defense.md#the-five-minute-hold). |
 | `action_release` | `block` or `isolate` | Ends early an action **the brain itself started**, with a reason. An action a person started is refused. |
@@ -437,16 +440,17 @@ know them and would hand them to its model, so the firewall neither lists them t
 
 ### The limits
 
-- **A rate.** At most `actions_per_hour` (1-200, default 20) blocks and isolations in any rolling hour.
-  The count is the brain's own rows in the actions ledger (`brain:<name>`) from the last 3600 seconds; an
-  action it released early still counts, one a person started does not, and lengthening one is not a new action. Each action is placed on the box's own steady clock (the firewall writes down when each
-  started, in the same step that records the action), so a clock that is set a year ahead or back does not drop it from
-  the hour or keep it longer: it leaves the window an hour after it started. Over a reboot an action keeps the age it
-  had when the firewall last looked, and the time the box was off counts as nothing, so a clock that boots ahead does not
-  forget it; one the record does not name counts for an hour from the first time the firewall sees it. Past the limit the brain is told
-  when the next one is possible, and you get one urgent notification from the firewall, naming the device it
-  did not act on: *NOT isolated aa:b3:06:63:a0:c6 (address 192.0.2.180): the brain reached its action limit —
-  a person should isolate it* (for a block: *NOT blocked 203.0.113.77: … a person should block it*).
+- **A rate.** At most `actions_per_hour` (1-200, default 20) blocks and isolations in any rolling hour; a closed path counts
+  as a block. The count is the brain's own rows in the actions ledger (`brain:<name>`) from the last 3600 seconds; an action
+  it released early still counts, one a person started does not, and lengthening one is not a new action. Each action is
+  placed on the box's own steady clock (the firewall writes down when each started, in the same step that records the
+  action), so a clock that is set a year ahead or back does not drop it from the hour or keep it longer: it leaves the
+  window an hour after it started. Over a reboot an action keeps the age it had when the firewall last looked, and the time
+  the box was off counts as nothing, so a clock that boots ahead does not forget it; one the record does not name counts for
+  an hour from the first time the firewall sees it. Past the limit the brain is told when the next one is possible, and you
+  get one urgent notification from the firewall, naming the device it did not act on: *NOT isolated aa:b3:06:63:a0:c6
+  (address 192.0.2.180): the brain reached its action limit — a person should isolate it* (for a block: *NOT blocked
+  203.0.113.77: … a person should block it*).
 
     It comes once
   an hour per device (and again when an isolation or block of it has ended since; never while an isolation of its MAC
@@ -543,7 +547,7 @@ name and client id keep coming back on new MACs, isolate by hand and look for th
 - At the hourly limit, one urgent *NOT isolated …: the brain reached its action limit — a person should
   isolate it* through your [notification](notifications.md) channels for each device it did not act on (once
   an hour per device, at most 20 an hour for the box).
-- A refusal of one of the five tools is an audit row, `brain.refused`, with the actor `brain:<name>` and the
+- A refusal of one of the six tools is an audit row, `brain.refused`, with the actor `brain:<name>` and the
   detail `<tool>: <rule> — <what the brain was told>`. The same refusal (same tool and rule) is written once a
   minute; the ones after it in that minute are counted and written as one row, `× N more in that minute`, by the brain's
   first call after that minute or when the console stops (a brain that falls silent leaves it until then).

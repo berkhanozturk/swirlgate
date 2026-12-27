@@ -131,7 +131,8 @@
 #                missing). The agent runs on this machine: each suite switches the brain on through the root helper, as the
 #                console's button does, from a package source under $BENCH, and off again at its end. A scripted model runs
 #                on c_spare, 192.168.70.6 on lan6. Where a suite counts what the brain does, it stops the agent's service
-#                and asks the console in its place: on the agent's socket, as its user, with its token.
+#                and asks the console in its place: on the agent's socket, as its user, with its token. The agent also
+#                measures the scripted model by itself, soon after its start: about a hundred triage questions more.
 #   bench.sh brain        five parts (brain-pair, brain-act, brain-model, brain-host-view, brain-score run one alone), the first three about
 #                twenty-five minutes, the other two not timed yet. The
 #                pairing: the brain switched on, its token in no database column and no audit row, the message about it; a heartbeat; status allowed, config not; three reads

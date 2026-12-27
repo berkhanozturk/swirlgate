@@ -32,7 +32,7 @@ This page is the short version. The [full guide](brain.md) is a set of pages wit
 | It can, if you allow it | It never can, in any mode |
 |---|---|
 | Block an address for a limited time | Change, stage or apply the configuration |
-| Isolate a device for a limited time | Install updates or reboot the box |
+| Isolate a device for a limited time, or close only its path to one outside address | Install updates or reboot the box |
 | Lengthen or release an action it started itself | Touch users, tokens or notification channels |
 | Refresh block lists, feeds and update lists | Change its own permissions or limits |
 | Send you a message | Release an action a person started |
@@ -70,6 +70,9 @@ monitoring by itself unless it is renewed. A brain that was just switched on sta
 - **An attack only the model can judge** (no protected device involved, no spreading pattern): the brain waits
   for the model's verdict. The model starts with what the firewall knows about the device. It works on one thing at a time, so
   this **can take minutes** (1.5 to 3.5 in tests before the model was given that evidence; not measured since).
+- **How much the model may decide** depends on how it did on made-up incidents whose right answer is known. One that does
+  poorly only explains, and the rules act alone; only one that does well closes a single path instead of isolating a device
+  ([What the model may decide](brain-model.md#what-the-model-may-decide)).
 - **Every action is announced at once:** an urgent message says what was blocked or isolated, until when, why,
   and where to release it.
 - **When it could not act**, it says so first: *NOT isolated &lt;device&gt;: &lt;why&gt; — a person should

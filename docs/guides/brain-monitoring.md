@@ -411,11 +411,11 @@ incident, the verdict says it did not see it (*… this verdict did not see it*)
 the next poll (when that next look adds nothing of its own, because what it asks for already runs,
 its words go to its report, not a second urgent).
 
-The rules decide on
-the mode the firewall holds when they act, not the one the round began with: when a person lowers the mode while a
-round runs, the rule raises defense again itself (up to `may_enter`), and a verdict acts on the mode the firewall
-holds once it is answered. A `false_alarm` releases the model's own actions and a rule's
-[five-minute hold](brain-defense.md#the-five-minute-hold) (not when a protected host was the target), never another action of a rule.
+The rules decide on the mode the firewall holds when they act, not the one the round began with: when a person lowers the
+mode while a round runs, the rule raises defense again itself (up to `may_enter`), and a verdict acts on the mode the
+firewall holds once it is answered. A `false_alarm` releases the model's own actions and a rule's [five-minute
+hold](brain-defense.md#the-five-minute-hold) (not when a protected host was the target), never another action of a rule. At
+the model's level `explains` it releases nothing.
 
 The watching waits for no
 other model call either: a final report, a digest, the catch-up and a checkup run beside the
@@ -514,10 +514,12 @@ without) and answers in a fixed shape, the **verdict**:
 - `verdict`: `real`, `false_alarm` or `unclear`; `severity`: `info`, `warn` or `urgent`;
 - a `summary` (400 characters) and up to five `reasons`;
 - the `mode` it wants: `stay`, `management`, `monitoring` or `defense`;
-- up to three proposed `actions` (`block_ip`, `isolate_device`, with a target and minutes).
+- up to three proposed `actions` (`block_pair`, `block_ip`, `isolate_device`, with a target and minutes; a `block_pair` also
+  names the outside address).
 
 Outside defense, proposed actions are only recorded and shown in the report under *Suggested, not done*,
-with the reason. In defense, a `real` and `urgent` verdict's actions are carried out, within limits: see
+with the reason. In defense, a `real` and `urgent` verdict's actions are carried out, within limits and as far as the model's
+[level](brain-model.md#what-the-model-may-decide) goes: see
 [Defense](brain-defense.md#defense).
 
 ### Time to action
