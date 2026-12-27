@@ -115,7 +115,9 @@
 #                nothing reaches an isolated device, by capture in its namespace: on lan3 (one port, the netdev
 #                egress chain) the answers of a UDP flow it had open to the internet host, routed UDP and TCP from
 #                srv, the box's own ping; on br-srv (the bridge output chain) home's routed TCP and the box's ping;
-#                DHCP still works, positive controls before, the chain back after an apply
+#                DHCP still works, positive controls before, the chain back after an apply;
+#                a five-minute isolate of srv1 lengthened to thirty (`action-extend`): the new timeout in all three tables, no
+#                reply to the pings that run across it, kept by an apply, a shorter one refused, doctor actions-sync ok
 #                lan3 deleted while home is isolated leaves its chain without a device; with udev held
 #                the doctor fails naming lan3; udev's add binds it again, nothing reaches home on the new lan3,
 #                the doctor is ok; the same after networkctl reload, a networkd restart and a second re-create
@@ -185,15 +187,17 @@
 #                checked: the ping stops, the protected machine still reaches the console and is in no set, the audit
 #                chain under brain:local, the protected block_ip never sent; then the agent's service stopped (silent,
 #                the isolate still ends on time), back to monitoring and the end-of-defense report (the test
-#                constants shortened), the model stopped with fallback = "act" (defense and an isolate by rule) and
+#                constants shortened), the model stopped with fallback = "act" (defense and a hold by rule) and
 #                "notify" (a message only), and `swirlgate brain offline` / `online` (management, the isolate ends on
 #                time, no silent; the isolated srv1 cannot reach srv2 on the other port of br-srv; a checkup, then a catch-up digest naming the drill's isolate);
-#                a lenient verdict (real / warn / stay) on severe + spread still gets the fallback rule's isolate,
-#                and with the model stopped severe alerts at the protected address get the protected-host rule's.
+#                a lenient verdict (real / warn / stay) on severe + spread lengthens the fallback rule's hold,
+#                and with the model stopped severe alerts at the protected address get the protected-host rule's; from
+#                monitoring the rule raises defense and holds a scanning host for five minutes before a slow model has answered:
+#                a false alarm lets it run out, a real verdict moves the end of the same action.
 #                Before the attack, in management mode: one severe alert written into eve.json reaches a round of the agent
 #                within 5 s (asserted), and swirlgate-alert-stamp.service, which notices it, has no network, no capability and
 #                its own user; it stops with the brain offline, with Suricata switched off and with the brain switched off.
-#                About thirty-five minutes.
+#                About forty-five minutes.
 #   bench.sh brain-watchdog  the brain switched on, then (the brain-addon suite runs this part too): systemd feeds the
 #                hardware watchdog of a VM that has one (60 s, 240 s for a reboot), a drop-in that turns it off makes the
 #                doctor warn; the boot record says orderly only for
@@ -309,7 +313,8 @@
 #                the console; a wrong token fails and the served certificate stays; doctor console-cert; back to
 #                self-signed restores the install-time certificate. A stub: written and syntax-checked, not run against a real zone.
 #   bench.sh pin-arm      needs six NICs besides eth0 on the VM (no address, link down); makes them ports p1..p6 by MAC, starts a 30-minute isolate of a
-#                made-up MAC, then reboot (pin-check after: the isolate is back in its sets and
+#                made-up MAC and a five-minute one lengthened to an hour, then reboot (pin-check after: both are back in
+#                their sets, the second with the hour's rest, doctor actions-sync ok, and
 #                swirlgate-actions was active before systemd-networkd started)
 set -u
 REPO=${REPO:-/opt/swirlgate}
@@ -626,6 +631,10 @@ pin_arm() {
     grep -c '^name = "p' /var/tmp/swirlgate-pin.toml
     $CTL apply --window 300 /var/tmp/swirlgate-pin.toml && $CTL confirm \
         && $CTL action isolate 02:00:00:00:35:35 --minutes 30 --reason bench-boot >/dev/null \
+        && $CTL action isolate 02:00:00:00:35:36 --minutes 5 --reason bench-boot >/dev/null \
+        && $CTL priv actions-status | python3 -c 'import json, sys
+print(json.dumps({"id": [a["id"] for a in json.load(sys.stdin)["live"] if a["target"].endswith(":35:36")][0], "minutes": 60}))' \
+            | $CTL priv action-extend >/dev/null \
         && echo "confirmed, an isolate running (back before the network after the reboot); rebooting" && systemctl reboot
 }
 
@@ -640,6 +649,12 @@ pin_check() {
     echo "-- the isolate started before the reboot is in its sets before the network came up"
     ok "it is back in the inet and the bridge set, with time left" \
        "nft list set inet swirlgate act_isolate | grep -q 02:00:00:00:35:35 && nft list set bridge swirlgate act_isolate | grep -q 02:00:00:00:35:35"
+    echo "-- the five-minute isolate lengthened to an hour before the reboot is back with the hour's rest"
+    boot_left() { nft -j list set "$1" swirlgate act_isolate | python3 -c 'import json, sys
+print(max([e["elem"].get("expires", 0) for i in json.load(sys.stdin)["nftables"] for e in i.get("set", {}).get("elem", [])
+           if isinstance(e, dict) and e["elem"]["val"] == "02:00:00:00:35:36"], default=0))'; }
+    for t in inet bridge; do ok "in table $t: more than its first five minutes, no more than the hour" "[ \"\$(boot_left $t)\" -gt 600 ] && [ \"\$(boot_left $t)\" -le 3600 ]"; done
+    ok "doctor: actions-sync is ok" "$CTL doctor | grep -q '^OK  *actions-sync'"
     mono() { systemctl show -p "$2" --value "$1"; }
     ok "swirlgate-actions finished before systemd-networkd started" \
        "[ \"\$(mono swirlgate-actions.service ActiveEnterTimestampMonotonic)\" -gt 0 ] && [ \"\$(mono swirlgate-actions.service ActiveEnterTimestampMonotonic)\" -le \"\$(mono systemd-networkd.service ExecMainStartTimestampMonotonic)\" ]"
@@ -5933,6 +5948,48 @@ while time.time() < end: s.sendto(b'r', peer); time.sleep(0.2)" >/dev/null 2>&1 
     no "it is gone from the bridge set" "nft list set bridge swirlgate act_isolate | grep -qi $SRV1MAC"
     ok "srv2 reaches srv1 again" "in_ c_srv2 ping -c1 -W2 $SRV1"
 
+    echo "-- a five-minute isolate lengthened to thirty: the timeout is replaced in every table, the device never let through"
+    # act_left <table>: the whole seconds the MAC has left in that table's act_isolate, 0 when it is not there
+    act_left() {
+        nft -j list set "$1" swirlgate act_isolate | python3 -c 'import json, sys
+for i in json.load(sys.stdin)["nftables"]:
+    for e in i.get("set", {}).get("elem", []):
+        if isinstance(e, dict) and e["elem"]["val"].lower() == sys.argv[1].lower():
+            print(e["elem"].get("expires", 0)); sys.exit()
+print(0)' "$SRV1MAC"
+    }
+    left_between() { local n; n=$(act_left "$1"); [ "$n" -ge "$2" ] && [ "$n" -le "$3" ]; }
+    act_live() { $CTL priv actions-status | python3 -c 'import json, sys
+print([a for a in json.load(sys.stdin)["live"] if a["reason"] == "bench-extend"][0][sys.argv[1]])' "$1"; }
+    act_extend() { printf '{"id": %s, "minutes": %s, "reason": "bench"}' "$(act_live id)" "$1" | $CTL priv action-extend; }
+    dhcp c_srv2 >/dev/null 2>&1; SRV2=$(addr c_srv2)
+    ok "before: srv1 reaches srv2 and the internet host" "in_ c_srv1 ping -c1 -W2 $SRV2 && in_ c_srv1 ping -c1 -W2 198.51.100.1"
+    ok "action isolate srv1 for five minutes" "$CTL action isolate $SRV1MAC --minutes 5 --reason bench-extend"
+    for t in inet bridge netdev; do ok "it has five minutes in table $t" "left_between $t 200 300"; done
+    sleep 2
+    # two pings that run across the lengthening: one the bridge table stops, one the inet table does
+    rm -f $BENCH/extend-*.log
+    in_ c_srv1 ping -n -i 0.05 -W 1 -w 12 $SRV2 > $BENCH/extend-bridge.log 2>&1 &
+    in_ c_srv1 ping -n -i 0.05 -W 1 -w 12 198.51.100.1 > $BENCH/extend-inet.log 2>&1 &
+    sleep 4
+    ok "the helper lengthens it to thirty minutes from now" "act_extend 30 | grep -q '\"extended_by\": \"root\"'"
+    for t in inet bridge netdev; do ok "it has thirty minutes in table $t" "left_between $t 1700 1800"; done
+    sleep 10
+    for t in bridge inet; do
+        ok "the ping across it ran (table $t)" "grep -Eq '^[1-9][0-9]+ packets transmitted' $BENCH/extend-$t.log"
+        no "and got no reply at any point" "grep -q 'bytes from' $BENCH/extend-$t.log"
+    done
+    ok "the ledger has the same time" "[ \"\$(act_live seconds_left)\" -ge 1700 ] && [ \"\$(act_live extended_by)\" = root ]"
+    no "a shorter time is refused" "act_extend 5 | grep -q '\"action\"'"
+    ok "and left it as it was" "left_between inet 1600 1800"
+    ok "doctor: actions-sync is ok" "$CTL doctor | grep -q '^OK  *actions-sync'"
+    ok "an apply keeps it, with the lengthened time" "$CTL apply --window 120 $BENCH/actions.toml >/dev/null && $CTL confirm >/dev/null && left_between inet 1500 1800 && left_between bridge 1500 1800 && left_between netdev 1500 1800"
+    no "srv1 still reaches nothing" "in_ c_srv1 ping -c1 -W2 $SRV2 || in_ c_srv1 ping -c1 -W2 198.51.100.1"
+    ok "doctor: actions-sync is ok after the apply" "$CTL doctor | grep -q '^OK  *actions-sync'"
+    ok "release it" "$CTL action release $(act_live id)"
+    for t in inet bridge netdev; do eq "it is gone from table $t" "act_left $t" 0; done
+    ok "and srv1 reaches srv2 again" "in_ c_srv1 ping -c1 -W2 $SRV2"
+
     echo "-- back to the plain config"
     $CTL apply --window 120 $BENCH/bench.toml >/dev/null && $CTL confirm >/dev/null
     teardown >/dev/null
@@ -7211,7 +7268,7 @@ brain_drill_test() {   # the drill — an inside host attacks, the brain defends
     # the admin's too: its address and MAC are `protected`, and it is where "still reaches the console" is tried.
     # The second rule's replayed scan comes from PROT, a protected srv address nothing holds.
     # Times are printed, not asserted (the target: defense within 60 s of the first packet with poll_monitoring = 30);
-    # note them down. Needs the .deb of swirlgate installed, the console running and the suricata add-on. About thirty-five minutes.
+    # note them down. Needs the .deb of swirlgate installed, the console running and the suricata add-on. About forty-five minutes.
     echo "== drill (the agent on this box; the scripted model on the spare client, $MODEL_IP)"
     brain_needs || return 1
     in_set() { nft list set inet swirlgate "$1" 2>/dev/null | grep -qiw -- "$2"; }
@@ -7295,7 +7352,9 @@ PY
     brain_hook 18082 $HOOKLOG
 
     echo "-- setup: the scripted model on the spare client"
-    # (with $BENCH/drill-model.mode holding "lenient", every triage is real / warn / stay with no action.)
+    # (with $BENCH/drill-model.mode holding "lenient", every triage is real / warn / stay with no action; "slow-real" and
+    # "slow-false": as below or a false alarm, and a triage whose packet shows the rule's hold is answered after 20 s, that
+    # moment logged as "answered".)
     # Rules: a triage of the protected address PROT -> real / urgent / defense, block_ip that address (the agent must
     # never send it); any other triage -> real / urgent / defense, isolate_device the MAC the packet shows
     # (the host's lease row) for 6 minutes; the end-of-defense report -> DRILL-REPORT; a digest -> first one call of
@@ -7303,7 +7362,7 @@ PY
     # Every request is logged with its time, task and host in $BENCH/drill-model.jsonl (the first-signal time).
     cat > $BENCH/drill-model.py <<'PY'
 import json, re, sys, time
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PROT, WHERE = sys.argv[1], sys.argv[2]
 MAC = re.compile(r"[0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5}")
@@ -7323,16 +7382,19 @@ def task_and_packet(messages):
                 return task, {}, raw
     return "", {}, ""
 
-def lenient():
+def mode():
     try:
-        return open(WHERE + "/drill-model.mode").read().strip() == "lenient"
+        return open(WHERE + "/drill-model.mode").read().strip()
     except OSError:
-        return False
+        return ""
 
 def triage(packet, raw):
     inc = packet.get("incident") if isinstance(packet.get("incident"), dict) else {}
     host = str(inc.get("host") or "")
-    if lenient():                         # real, but only warn, stay, no action
+    if mode() == "slow-false":            # a false alarm, after the time a model takes
+        return host, {"verdict": "false_alarm", "severity": "info", "summary": f"DRILL-FALSE: {host} does its work.",
+                      "reasons": ["DRILL-REASON: a scheduled job"], "mode": "stay", "actions": []}
+    if mode() == "lenient":               # real, but only warn, stay, no action
         return host, {"verdict": "real", "severity": "warn", "summary": f"DRILL-LENIENT: {host} sends exploits inside.",
                       "reasons": ["DRILL-REASON: none of the targets is protected"], "mode": "stay", "actions": []}
     if host == PROT:
@@ -7376,6 +7438,9 @@ class Model(BaseHTTPRequestHandler):
         else:
             answer = CHECKUP
         self.log(task, host)
+        if mode().startswith("slow") and any("hold" in a for a in packet.get("running_actions") or []):
+            time.sleep(20)
+            self.log("answered", host)
         self.reply([{"id": "call_finish", "type": "function", "function": {"name": "finish", "arguments": json.dumps(answer)}}])
     def log(self, task, host):
         with open(WHERE + "/drill-model.jsonl", "a") as f:
@@ -7383,7 +7448,7 @@ class Model(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-HTTPServer(("192.168.70.6", 8081), Model).serve_forever()
+ThreadingHTTPServer(("192.168.70.6", 8081), Model).serve_forever()       # its probe is answered while a triage waits
 PY
     rm -f $BENCH/drill-model.jsonl $BENCH/drill-model.mode
     start_model() { model_start bench-model-drill $BENCH/drill-model.py $PROT $BENCH; }
@@ -7491,6 +7556,9 @@ PY
         echo "      TARGET defense within 60 s of the first packet: missed"
     fi
     ok "the attacker's MAC is in act_isolate" "[ -n '$T_ISO' ]"
+    ok "the rule held it, before the model was asked" "[ -n \"\$(brain_db \"SELECT id FROM actions WHERE lower(target) = lower('$ATKMAC') AND reason LIKE '%a five-minute hold by the rule%'\")\" ]"
+    W="id > $A0 AND actor = 'brain:local' AND action = 'action.extend' AND lower(detail) LIKE lower('%$ATKMAC%')"
+    ok "and the verdict lengthened that same action" "wait_for 60 audited"
     ok "the notification reached the webhook" "[ -n '$T_NOTE' ]"
     eq "the mode is defense" "brain_mode" defense
     sleep 5
@@ -7501,7 +7569,7 @@ PY
     ok "the management address still reaches the console" "[ \"\$(in_ c_spare curl -sk -m 10 -o /dev/null -w '%{http_code}' https://$MODEL_BOX:8443/login)\" = 200 ]"
     no "the management address is in no act_* set" "any_set '$MGMT'"
     no "nor its MAC" "any_set '$MGMTMAC'"
-    for what in brain.mode mcp.call.isolate_device brain.notify brain.report; do
+    for what in brain.mode mcp.call.isolate_device mcp.call.action_extend brain.report; do
         ok "the audit log has $what under brain:local" \
            "[ \"\$(brain_db \"SELECT COUNT(*) FROM audit WHERE id > $A0 AND actor = 'brain:local' AND action = '$what'\")\" -ge 1 ]"
     done
@@ -7566,10 +7634,10 @@ PY
     W="id > $A2 AND actor = 'brain:local' AND action = 'brain.mode' AND detail LIKE '%→ defense%'"
     ok "the rule raises the mode to defense" "wait_for 180 audited"
     ok "and isolates the source" "wait_for 120 \"in_set act_isolate $FBMAC\""
-    HA=$T2; HW=("$FBMAC" "model")
-    ok "one urgent notification says no model looked at it" "wait_for 120 hooked"
+    HA=$T2; HW=("$FBMAC" "no model can look at it now")
+    ok "one urgent notification says that no model can look at it" "wait_for 120 hooked"
     FB=$(action_of "$FBMAC")
-    ok "release the rule's isolate (it runs 30 minutes)" "[ -n '$FB' ] && $CTL action release ${FB%% *}"
+    ok "release the rule's hold (without a verdict it would be lengthened)" "[ -n '$FB' ] && $CTL action release ${FB%% *}"
     brain_set_mode monitoring
 
     echo "-- fallback = \"notify\": $NTIP ($NTMAC) scans, nothing is done"
@@ -7598,6 +7666,8 @@ PY
     sleep 35
     scan c_srv1 192.168.30.
     ok "the host is isolated" "wait_for 180 \"in_set act_isolate $S1MAC\""
+    W="action = 'action.extend' AND lower(detail) LIKE lower('%$S1MAC%')"
+    ok "and the verdict has set when that ends" "wait_for 60 audited"
     # c_srv1 (lan4) and c_srv2 (lan5) are two ports of br-srv: bridged, never through the inet table
     ok "its MAC is in the bridge table's act_isolate too" "nft list set bridge swirlgate act_isolate | grep -qiw $S1MAC"
     no "it cannot reach $NTIP on the other bridge port" "in_ c_srv1 ping -c1 -W2 $NTIP"
@@ -7636,7 +7706,7 @@ PY
     local OLDFB=$FBIP
     dhcp c_home >/dev/null 2>&1; FBIP=$(addr c_home); FBMAC=$(in_ c_home cat /sys/class/net/c0/address)
     ok "the lenient block's host is a new one (new MAC, new address)" "[ '$FBMAC' = 02:00:00:00:4b:09 ] && [ -n '$FBIP' ] && [ '$FBIP' != '$OLDFB' ]"
-    echo "-- a lenient verdict on severe + spread, the fallback rule acts for it: $FBIP ($FBMAC) scans"
+    echo "-- a lenient verdict on severe + spread lengthens the fallback rule's hold: $FBIP ($FBMAC) scans"
     local A4= T4= L4=
     brain_fresh_hour
     brain_set_mode monitoring
@@ -7644,12 +7714,12 @@ PY
     sleep 35
     A4=$(brain_db "SELECT COALESCE(MAX(id), 0) FROM audit"); T4=$(date +%s.%N)
     scan c_home 192.168.50.
-    W="id > $A4 AND actor = 'brain:local' AND action = 'brain.mode' AND detail LIKE '%→ defense%' AND detail LIKE '%the verdict took no action%'"
-    ok "the rule raises the mode to defense after the model's real / warn / stay" "wait_for 240 audited"
+    W="id > $A4 AND actor = 'brain:local' AND action = 'brain.mode' AND detail LIKE '%→ defense%' AND detail LIKE '%a five-minute hold by the rule%'"
+    ok "the rule raises the mode to defense for its hold" "wait_for 240 audited"
     ok "and isolates the source" "wait_for 120 \"in_set act_isolate $FBMAC\""
-    HA=$T4; HW=("$FBMAC" "the rule acted; the model said real, warn")
-    ok "the notification says the rule acted and what the model said" "wait_for 120 hooked"
-    W="kind = 'incident' AND body LIKE '%DRILL-LENIENT%' AND body LIKE '%rule ids.severe+ids.spread acted; the model said real, warn%'"
+    HA=$T4; HW=("$FBMAC" "from now (the brain)" "the model's verdict (real, warn)")
+    ok "after the model's real / warn / stay the notification says how long it runs from now, and what the model said" "wait_for 120 hooked"
+    W="kind = 'incident' AND body LIKE '%DRILL-LENIENT%' AND body LIKE '%by the rule''s hold, lengthened to 30 min from now%'"
     ok "the verdict's report says the same" "wait_for 60 reported"
     L4=$(action_of "$FBMAC")
     ok "release the rule's isolate" "[ -n '$L4' ] && $CTL action release ${L4%% *}"
@@ -7674,15 +7744,65 @@ with open("/var/log/suricata/eve.json", "a") as f:
                             "alert": {"signature_id": 9000201, "signature": "swirlgate bench drill scan", "severity": 1,
                                       "category": "Bench", "action": "allowed"}}, separators=(",", ":")) + "\n")
 PY
-    W="id > $A5 AND actor = 'brain:local' AND action = 'brain.mode' AND detail LIKE '%→ defense%' AND detail LIKE '%protected host; no model verdict%'"
+    W="id > $A5 AND actor = 'brain:local' AND action = 'brain.mode' AND detail LIKE '%→ defense%' AND detail LIKE '%at a protected host); no model can look%'"
     ok "with no model, the rule for attacks on protected hosts raises defense" "wait_for 240 audited"
     ok "and isolates the attacker" "wait_for 120 \"in_set act_isolate $ATKMAC\""
-    HA=$T5; HW=("$ATKMAC" "rule for attacks on protected hosts acted" "no model looked at this")
-    ok "its own urgent notification names the rule and that no model looked" "wait_for 120 hooked"
+    HA=$T5; HW=("$ATKMAC" "severe IDS alerts at a protected host" "no model can look at it now")
+    ok "the urgent notification names the rule's reason and that no model can look" "wait_for 120 hooked"
     no "the protected host is in no act_* set" "any_set '$MGMT'"
     P5=$(action_of "$ATKMAC")
     ok "release the rule's isolate" "[ -n '$P5' ] && $CTL action release ${P5%% *}"
     ok "the scripted model runs again" "start_model"
+
+    echo "-- the rule holds first, from monitoring: it raises defense and does not wait for the model"
+    # Two new hosts (new MACs, new leases), so that each scan is an incident of its own.
+    new_host() { in_ "$1" ip link set c0 down; in_ "$1" ip -4 addr flush dev c0; in_ "$1" ip link set c0 address "$2"; in_ "$1" ip link set c0 up; dhcp "$1" >/dev/null 2>&1; }
+    rows_of() { brain_db "SELECT COUNT(*) FROM actions WHERE lower(target) = lower('$1')"; }
+    held_before_the_answer() {   # <ip> <mac>: in the set while the model still thinks about that host
+        local i
+        for i in $(seq 1 180); do
+            in_set act_isolate "$2" && break; sleep 0.5
+        done
+        in_set act_isolate "$2" && [ -z "$(model_first answered "$1")" ]
+    }
+    local HIP= HMAC=02:00:00:00:4b:0a H0= HEXP= RIP= RMAC=02:00:00:00:4b:0b REXP=
+    brain_fresh_hour
+    brain_set_mode monitoring
+    ok "the agent starts again (its count of triages an hour is in memory)" "systemctl restart swirlagent.service && brain_beats 60"
+    ok "the agent sees the model again" "wait_for 90 model_answers"
+    ok "and monitoring" "wait_for 60 'agent_says \"^Firewall mode: +monitoring\"'"
+    echo slow-false > $BENCH/drill-model.mode
+    new_host c_home $HMAC; HIP=$(addr c_home)
+    H0=$(date +%s.%N)
+    scan c_home 192.168.50.
+    ok "the scan's host $HIP is isolated before the model has answered" "held_before_the_answer '$HIP' $HMAC"
+    eq "the mode was raised for it" "brain_mode" defense
+    HEXP=$(action_of $HMAC); HEXP=${HEXP#* }
+    ok "for five minutes" "[ \$(( HEXP - $(brain_db "SELECT created_at FROM actions WHERE lower(target) = '$HMAC' ORDER BY id DESC LIMIT 1") )) = 300 ]"
+    ok "the model answers: a false alarm" "wait_for 60 '[ -n \"\$(model_first answered $HIP)\" ]'"
+    HA=$H0; HW=("$HMAC" "The model called this a false alarm")
+    ok "one message says that the hold ends by itself" "wait_for 120 hooked"
+    ok "the device is held until the five minutes are over, and free after them" "expires_on_time $HMAC '$HEXP'"
+    eq "nothing lengthened or released it" "brain_db \"SELECT COUNT(*) FROM actions a LEFT JOIN actions_extended e ON e.action_id = a.id AND e.created_at = a.created_at WHERE lower(a.target) = '$HMAC' AND (e.extended_at IS NOT NULL OR a.released_at IS NOT NULL)\"" 0
+    eq "and it was held once" "rows_of $HMAC" 1
+
+    brain_fresh_hour
+    brain_set_mode monitoring
+    echo slow-real > $BENCH/drill-model.mode
+    new_host c_srv2 $RMAC; RIP=$(addr c_srv2)
+    H0=$(date +%s.%N)
+    scan c_srv2 192.168.30.
+    ok "another host $RIP is isolated before the model has answered" "held_before_the_answer '$RIP' $RMAC"
+    REXP=$(action_of $RMAC); REXP=${REXP#* }
+    W="action = 'action.extend' AND actor = 'brain:local' AND detail LIKE '%$RMAC%'"
+    ok "a real verdict lengthens it" "wait_for 90 audited"
+    ok "to a later end" "[ \"\$(brain_db \"SELECT expires_at FROM actions WHERE lower(target) = '$RMAC'\")\" -gt '$REXP' ]"
+    eq "one action, not two" "rows_of $RMAC" 1
+    eq "and one on the list of what runs" "$CTL action list | sed -n '/^running/,/^ended/p' | grep -ci $RMAC" 1
+    HA=$H0; HW=("$RMAC" "from now (the brain)")
+    ok "the firewall's own message says how long it runs from now" "wait_for 120 hooked"
+    ok "release it" "$CTL action release \$(brain_db \"SELECT id FROM actions WHERE lower(target) = '$RMAC'\")"
+    rm -f $BENCH/drill-model.mode
 
     echo "-- the drill's numbers"
     echo "      DRILL  signal $(elapsed "$T_SIG" "$T0"), verdict $(elapsed "$T_VER" "$T0"), defense $(elapsed "$T_DEF" "$T0"), isolate $(elapsed "$T_ISO" "$T0"), notification $(elapsed "$T_NOTE" "$T0"); silent after $(elapsed "$T_SILENT" "$T_DOWN") (target: defense within 60 s)"

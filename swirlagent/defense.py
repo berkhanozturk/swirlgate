@@ -45,6 +45,9 @@ model's own actions, and a verdict for that incident does not lower the mode). A
 rule: its incident is reported, nothing more. The notification says what happened to the model (`cause`), its
 title names the rule, and the incident counts as a defense incident only once defense was entered or an action ran.
 
+Where the firewall can lengthen a running action, both rules hold first: they isolate for HOLD_MINUTES before the model
+is asked, and the verdict decides how that ends (ruleshold.py).
+
 The clock constants can be shortened for tests through SWIRLAGENT_TEST_<NAME> (seconds), honoured only when
 SWIRLAGENT_TEST=1; otherwise they are refused with a log line, and the defaults hold.
 """
@@ -87,6 +90,9 @@ LIMIT_WHY = "the firewall's hourly action limit was reached: no more actions thi
 DEFENSE_SCORE = 5
 FALLBACK_CODES = calibration.FALLBACK_CODES
 FALLBACK_MINUTES = 30
+HOLD_MINUTES = 5                # what a rule isolates for before the model looks (ruleshold.py)
+HOLD_TOOLS = ("isolate_device", "action_extend")        # what a hold needs granted, in the order a refusal names them
+HOLD_HEAD = "a five-minute hold by the rule"    # how its reason begins; the ledger's row is recognised by it
 MODE_ORDER = ("management", "monitoring", "defense")
 # seconds; const() reads them, so tests can shorten them (SWIRLAGENT_TEST=1 only)
 DEFAULTS = {"RENEW_S": 15 * 60, "QUIET_S": 20 * 60, "REPORT_IDLE_S": 60 * 60}
@@ -495,6 +501,12 @@ def not_granted_why(kind: str) -> str:
     return f"{kind} {NOT_GRANTED_WHY}"
 
 
+def lacking(listed: set[str], hold) -> str | None:
+    """The tool a rule needs and the firewall does not list now, or None. A hold needs its lengthening too: without it
+    nothing is started that could not be carried on."""
+    return next((t for t in (HOLD_TOOLS if hold else HOLD_TOOLS[:1]) if t not in listed), None)
+
+
 def no_mac(incident, host: str, listed: set[str], minutes: int) -> dict:
     """The not-done entry for a host whose MAC nobody knows, so its message leads with "NOT isolated
     <address>: its MAC is not known (…)" and says plainly why, never "the rule … acted on" it."""
@@ -547,8 +559,25 @@ HELD_WHY = "held by the brain: "
 
 def rule_took(incident, kinds=("rule", "calibration")) -> bool:
     """Did a rule (the fallback's `rule`, the protected-host rule's `calibration`) start an action for this incident
-    that still counts (not one a person released before newer evidence came)?"""
-    return any(a["by"] in kinds and not a.get("rearmed") for a in incident.acted)
+    that still counts (not one a person released before newer evidence came, nor a hold that ended before it did)?"""
+    return any(a["by"] in kinds and not a.get("rearmed") and not (a.get("hold") and a.get("expiry_rearmed"))
+               for a in incident.acted)
+
+
+def hold_reason(what: str, model: bool) -> str:
+    """The reason of a rule's hold, which the firewall's own message shows the owner. `model`: one is there to ask."""
+    return f"{HOLD_HEAD} ({what}) while the model looks; its verdict follows and lengthens the hold or lets it run out" \
+        if model else f"{HOLD_HEAD} ({what}); no model can look at it now, and without a verdict the hold is lengthened"
+
+
+def longer_after_expiry(incident, kind: str, target: str, minutes: int, ceiling: int | None) -> int:
+    """After an expiry re-arm the same action is twice as long, up to the ceiling, and never past MAX_MINUTES."""
+    prev = [a["minutes"] for a in incident.acted if a.get("kind") == kind and a.get("expiry_rearmed")
+            and (norm_target(a.get("target")) or a.get("target")) == target]
+    if not prev:
+        return minutes
+    cap = min(ceiling, MAX_MINUTES) if isinstance(ceiling, int) and ceiling >= 1 else MAX_MINUTES
+    return min(max(minutes, 2 * max(prev)), cap)
 
 
 def rearm_after_expiry(incidents_, now: float, fw=lambda t: t, skip=()) -> list:
@@ -562,7 +591,9 @@ def rearm_after_expiry(incidents_, now: float, fw=lambda t: t, skip=()) -> list:
         if not inc.is_open(now):
             continue
         ended = [a for a in inc.acted if a.get("kind") in ("isolate_device", "block_ip") and not a.get("released")
-                 and now >= a["at"] + a["minutes"] * 60 and not a.get("expiry_rearmed")]
+                 and now >= a["at"] + a["minutes"] * 60 and not a.get("expiry_rearmed")
+                 # A hold the model called a false alarm: only once the incident's score has grown since that verdict.
+                 and not (a.get("hold") == "false_alarm" and inc.score <= a.get("score", 0))]
         if not ended:
             continue
         a = max(ended, key=lambda x: x["at"])
@@ -1529,9 +1560,11 @@ class Defense:
 
     def fallback(self, channel, incident, mode: str, setting: str | None, now: float,
                  owner: calibration.Owner | None = None, *, cause: str = "the model gave no verdict",
-                 said: str | None = None) -> str:
+                 said: str | None = None, hold: str | None = None) -> str:
         """No model verdict for this incident (`cause`: what happened). Returns the mode afterwards. `said`: there is a
-        verdict, and it took no action ("real, warn, no action"): the rule acts as it would without one, and says so."""
+        verdict, and it took no action ("real, warn, no action"): the rule acts as it would without one, and says so.
+        `hold`: the rule holds first (ruleshold.py): under the same conditions, with this reason, for HOLD_MINUTES, and
+        with no message of its own when it did (the firewall's says it)."""
         self.quiet = False
         if incident.fallback or incident.protected_rule or not fallback_applies(incident) or tried_now(incident, now):
             return mode                     # one rule per incident, also when the protected-host rule came first
@@ -1539,7 +1572,7 @@ class Defense:
             incident.note(now, "a declared tester, a protected host or a person's mode change: the rule did not act")
             return mode                     # known from the firewall's mark, without the leases
         owner = owner or calibration.NOBODY
-        why = "no model verdict" if said is None else f"the model said {said}"
+        why = "before the model looked" if hold else "no model verdict" if said is None else f"the model said {said}"
         if owner.testers or owner.protected:         # a protected source is spared like a tester
             spared = owner.spared(incident.host, host_tie(channel, incident.host) if owner.needs_leases() else None)
             if spared is not None:
@@ -1555,7 +1588,8 @@ class Defense:
         incident.rule_cause = None          # None = its effect is in force (notify: the message)
         host = incident.host
         head = f"No model looked at this: {cause}." if said is None else f"The rule acted; the model said {said}."
-        reason = fallback_reason(incident, said)
+        head = "The rule wanted to hold it before the model looks." if hold else head
+        reason = hold or fallback_reason(incident, said)
         name = rule_name(incident)
         if setting == "notify":
             incident.note(now, f"{why}: the rule only notified (fallback = notify)")
@@ -1636,13 +1670,13 @@ class Defense:
         mac = norm_mac(host)
         if spared_now is not None:
             pass
-        elif "isolate_device" not in listed:
+        elif lacks := lacking(listed, hold):
             incident.rule_cause = "not_granted"
-            steps.append("isolate_device is not granted, so nothing was isolated")
+            steps.append(f"{lacks} is not granted, so nothing was isolated")
             tie = norm_mac(host) or (lambda t: norm_mac(t.get("mac")) if isinstance(t, dict) else None)(host_tie(channel, host))
             if tie:
                 self.not_doing(incident, {"kind": "isolate_device", "target": tie, "minutes": rule_minutes(self.ceiling),
-                                          "why": not_granted_why("isolate_device")}, rule=True)
+                                          "why": not_granted_why(lacks)}, rule=True)
         else:
             if mac is None:                       # a static-address host is in the neighbour table
                 tie = host_tie(channel, host)
@@ -1677,8 +1711,9 @@ class Defense:
                 # A device a person released is the incident's permit's to hold (`_execute`), as for every other action: one
                 # guard.
                 minutes = rule_minutes(self.ceiling)
-                d = Decision(Proposal("isolate_device", mac, minutes, reason))
-                done = self._execute(channel, incident, d, now, by="rule") is not None
+                d = Decision(Proposal("isolate_device", mac, HOLD_MINUTES if hold else minutes, reason))
+                done = self._execute(channel, incident, d, now, by="rule",
+                                     held_first=(minutes, fallback_reason(incident), "rule") if hold else None) is not None
                 if done:
                     steps.append(f"isolated {mac} for {d.proposal.minutes} minutes")
                 elif (d.short or "").startswith("already covered"):
@@ -1701,7 +1736,7 @@ class Defense:
                                               "why": d.short or d.why}, rule=True)
                     steps.append(f"isolating {mac}: {d.why}")
         mark_told = settle_rule(incident, "fallback", now, self.fw(now))
-        if not mark_told or self.quiet:
+        if not mark_told or self.quiet or (hold and done):
             return mode                         # this cause was told already: no second urgent
         undone = [e for e in self.undone if person_should(e) or firewall_spared(e)]
         if done or not undone:
@@ -1831,9 +1866,12 @@ class Defense:
             lines.append(f"Released: {what} — it was a false alarm")
         return lines
 
-    def _execute(self, channel, incident, d: Decision, now: float, *, by: str) -> str | None:
+    def _execute(self, channel, incident, d: Decision, now: float, *, by: str,
+                 held_first: tuple[int, str, str] | None = None) -> str | None:
         """One tool call. Done: recorded, noted, notified (by="model"; the rule sends its own one notification),
-        and the report's line returned. Refused: `d.why` says so (the caller records it), None is returned."""
+        and the report's line returned. Refused: `d.why` says so (the caller records it), None is returned.
+        `held_first`: this is a rule's hold; (minutes, reason, by) is the rule's own action, which is what is tried again
+        when the hold is refused for a passing reason: the moment to hold first has gone by then."""
         p = d.proposal
         target = norm_mac(p.target) if p.kind == "isolate_device" else norm_addr(p.target)
         if by in ("rule", "calibration") and p.kind == "isolate_device" and target:
@@ -1850,12 +1888,8 @@ class Defense:
                       why=permit.status if permit is not None else "released")
             incident.note(now, f"{p.kind} {target}: {d.why}")
             return None
-        prev = [a["minutes"] for a in incident.acted if a.get("kind") == p.kind and a.get("expiry_rearmed")
-                and (norm_target(a.get("target")) or a.get("target")) == target]
-        if prev:
-            # After an expiry re-arm the same action is twice as long, up to the ceiling, and never past MAX_MINUTES.
-            cap = min(self.ceiling, MAX_MINUTES) if isinstance(self.ceiling, int) and self.ceiling >= 1 else MAX_MINUTES
-            longer = min(max(p.minutes, 2 * max(prev)), cap)
+        if held_first is None:
+            longer = longer_after_expiry(incident, p.kind, target, p.minutes, self.ceiling)
             if longer != p.minutes:
                 p = d.proposal = replace(p, minutes=longer)
         why = p.reason or "a real, urgent incident"
@@ -1911,8 +1945,9 @@ class Defense:
                     # One slot per incident: say which retry this refusal replaces.
                     log.event("rule_retry_dropped", incident=incident.id, why="replaced", target=entry["target"])
                 due = now + wait if tries <= RULE_RETRIES else max(now + wait, since + LIMIT_STOP_S)
-                self.retries[incident.id] = {"kind": p.kind, "target": target, "minutes": p.minutes,
-                                             "reason": p.reason, "by": by, "at": due, "tries": tries,
+                again = held_first or (p.minutes, p.reason, by)
+                self.retries[incident.id] = {"kind": p.kind, "target": target, "minutes": again[0],
+                                             "reason": again[1], "by": again[2], "at": due, "tries": tries,
                                              "refused_at": now, "since": since}
                 log.event("rule_retry_set", incident=incident.id, kind=p.kind, by=by, due_in=int(due - now),
                           tries=tries)
@@ -1939,11 +1974,12 @@ class Defense:
         aid = aid if isinstance(aid, int) and not isinstance(aid, bool) and aid >= 1 else None
         at = float(self.seen(now))
         incident.did({"id": aid, "kind": p.kind, "target": target, "minutes": p.minutes, "at": at, "by": by,
-                      "released": False})
+                      "released": False, **({"hold": "open"} if held_first else {})})
         timing.acted(incident, by, p.kind, timing.started_at(out, p.minutes))
         incident.defense = True
         what = f"{VERB[p.kind]} {target} for {p.minutes} min"
-        incident.note(at, what + (f" (action {aid})" if aid else "") + (" by the rule" if by != "model" else ""))
+        incident.note(at, what + (f" (action {aid})" if aid else "") + (" by the rule" if by != "model" else "")
+                      + (", a hold until the model's verdict" if held_first else ""))
         # The per-action urgent message is the firewall's own (it holds the kind, the target, the time and this reason,
         # and its budget is actions_per_hour): no copy from here.
         return (f"Done: {p.text()}" + (f" (action {aid})" if aid else "")

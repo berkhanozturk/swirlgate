@@ -145,15 +145,59 @@ def test_action_release_takes_the_actor_from_stdin_and_audits(box, capsys):
     assert code == 2 and "number" in out["error"]
 
 
+def test_action_extend_lengthens_audits_and_answers_the_new_end(box, capsys):
+    call(box, Nft(), "action-add", stdin=add_req(), capsys=capsys)
+    run = Nft()
+    code, out = call(box, run, "action-extend", capsys=capsys,
+                     stdin=json.dumps({"id": 1, "minutes": 60, "reason": "goes on", "actor": "alice"}))
+    assert code == 0 and out["action"]["seconds_left"] == 3600 and out["action"]["extended_by"] == "alice"
+    assert run.scripts == ["delete element inet swirlgate act_block_v4 { 203.0.113.7 }\n"
+                           "add element inet swirlgate act_block_v4 { 203.0.113.7 timeout 3600s }\n"]
+    actor, action, detail = audit_rows()[-1]
+    assert (actor, action) == ("alice", "action.extend")
+    assert detail.startswith("action 1: block_ip 203.0.113.7, end 20") and detail.endswith(" \u2014 goes on")
+    code, out = call(box, Nft(), "actions-status", capsys=capsys)
+    assert [(a["id"], a["extended_by"]) for a in out["live"]] == [(1, "alice")] and 3590 < out["live"][0]["seconds_left"] <= 3600
+
+
+def test_action_extend_checks_the_request_and_answers_the_engines_refusal(box, capsys):
+    call(box, Nft(), "action-add", stdin=add_req(), capsys=capsys)
+    run, rows = Nft(), audit_rows()
+    for bad in ("not json", "[]", "{}", json.dumps({"id": 1}), json.dumps({"id": True, "minutes": 30}),
+                json.dumps({"id": "1", "minutes": 30}), json.dumps({"id": 1, "minutes": 30, "force": True}),
+                json.dumps({"id": 1, "minutes": 30, "actor": 7})):
+        code, out = call(box, run, "action-extend", stdin=bad, capsys=capsys)
+        assert code == 2 and "error" in out, bad
+    for req, words in (({"id": 1, "minutes": 60, "actor": "bob"}, "was not started by bob"),
+                       ({"id": 1, "minutes": 5, "actor": "alice"}, "is not longer"),
+                       ({"id": 7, "minutes": 60, "actor": "alice"}, "there is no action 7"),
+                       ({"id": 1, "minutes": 60, "actor": "alice", "max_total_minutes": 30}, "above the ceiling of 30 min")):
+        code, out = call(box, run, "action-extend", stdin=json.dumps(req), capsys=capsys)
+        assert code == 2 and words in out["error"]
+    assert run.scripts == [] and audit_rows() == rows
+
+
+def test_a_persons_action_is_never_lengthened_past_a_day_in_all(box, capsys, monkeypatch):
+    at = [1000.0]
+    monkeypatch.setattr(actions, "_mono", lambda: at[0])
+    call(box, Nft(), "action-add", stdin=add_req(minutes=60), capsys=capsys)
+    at[0] += 1800
+    code, out = call(box, Nft(), "action-extend", stdin=json.dumps({"id": 1, "minutes": 1440, "actor": "alice"}), capsys=capsys)
+    assert code == 2 and "above the ceiling of 1440 min" in out["error"]
+    code, _ = call(box, Nft(), "action-extend", stdin=json.dumps({"id": 1, "minutes": 1410, "actor": "alice"}), capsys=capsys)
+    assert code == 0
+
+
 def test_the_verbs_have_the_right_arity(box, capsys):
     assert priv.main(["actions-status", "x"], box, Nft()) == 2
     assert priv.main(["action-add", "x"], box, Nft()) == 2
+    assert priv.main(["action-extend", "1"], box, Nft()) == 2
     assert priv.main(["action-release"], box, Nft()) == 2
     assert priv.main(["action-release", "1", "2"], box, Nft()) == 2
 
 
-def test_the_console_socket_knows_the_three_verbs_with_the_right_shape():
-    assert {"actions-status", "action-add"} <= privsock.SIMPLE_VERBS and "action-release" in privsock.NAMED_VERBS
+def test_the_console_socket_knows_the_verbs_with_the_right_shape():
+    assert {"actions-status", "action-add", "action-extend"} <= privsock.SIMPLE_VERBS and "action-release" in privsock.NAMED_VERBS
     assert privsock.check_request(b'{"argv": ["action-release", "12"], "input": "alice"}') == (["action-release", "12"], "alice")
     assert privsock.check_request(json.dumps({"argv": ["action-add"], "input": add_req()}).encode())[0] == ["action-add"]
     for bad in ({"argv": ["action-add", "x"]}, {"argv": ["action-release"]}, {"argv": ["action-release", "-1"]}):

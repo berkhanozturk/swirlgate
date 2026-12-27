@@ -27,6 +27,7 @@ class ModelState:
         self.owner = calibration.NOBODY         # brain_config's `actions`: protected hosts, declared testers
         self.owner_since: float | None = None     # when `owner` was fetched as it is now (boxclock)
         self.ceiling: int | None = None         # brain_config's `limits.max_action_minutes` (None: not sent)
+        self.extends = False                    # ... and `limits.extend_actions`: the firewall can lengthen an action
         self.model_ok: bool | None = None
         self.model_unlisted: str | None = None    # the endpoint answers but its list does not name this model
         self.digest_hour = 7
@@ -56,6 +57,7 @@ class ModelState:
         limits = cfg.get("limits") if isinstance(cfg.get("limits"), dict) else {}
         top = limits.get("max_action_minutes")
         self.ceiling = top if isinstance(top, int) and not isinstance(top, bool) and top >= 1 else None
+        self.extends = limits.get("extend_actions") is True
         self.thresholds = signals.Thresholds.from_config(cfg.get("thresholds"))
         poll = cfg.get("poll") if isinstance(cfg.get("poll"), dict) else {}
         self.poll_cfg = poll

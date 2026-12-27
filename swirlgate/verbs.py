@@ -27,7 +27,7 @@ from dataclasses import dataclass
 
 # What a verb reads from stdin.
 STDIN_SECRET = "secret"      # one line: a password, key or token. Never on argv, never printed back
-STDIN_REQUEST = "request"    # one JSON object (action-add, doctor-accept, doctor-withdraw)
+STDIN_REQUEST = "request"    # one JSON object (action-add, action-extend, doctor-accept, doctor-withdraw)
 STDIN_ACTOR = "actor"        # the name of whoever asked, for the audit line (none: root)
 STDIN_BASE = "base"        # apply: the fingerprint of the running config the staged copy was made from (none: not checked)
 STDIN_CURSOR = "cursor"      # an optional journal cursor (none: the last ten minutes)
@@ -227,6 +227,9 @@ _ALL = (
     _admin("backup-run", "start the nightly backup now, in its own service"),
     # one JSON request on stdin; the helper validates it again
     _admin("action-add", "start a timed action (one JSON object on STDIN; validated again here)", stdin=STDIN_REQUEST),
+    # the same: {id, minutes, reason, actor, max_total_minutes}
+    _admin("action-extend", "let a running timed action run longer (one JSON object on STDIN; validated again here)",
+           stdin=STDIN_REQUEST),
     # an action id; the actor on stdin
     _admin("action-release", "end a timed action now (the actor on STDIN)", "ID", stdin=STDIN_ACTOR),
 )

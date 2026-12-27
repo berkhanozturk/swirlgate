@@ -283,13 +283,18 @@ def _actions(verb: str, argv: list[str], paths: apply.Paths, run: apply.Run) -> 
         print(json.dumps({"error": msg}))
         return 2
 
-    def audit(name: str, a: actions.Action, out: dict, peer: str | None = None) -> None:
-        if not _audit(name, f"{a.kind} {a.target} {a.minutes} \u2014 {a.reason}", a.released_by or a.actor):
+    def audit(name: str, a: actions.Action, out: dict, peer: str | None = None, reason: str | None = None) -> None:
+        if name == "action.extend":
+            ends = " -> ".join(time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t)) for t in (a.end_before, a.expires_at))
+            detail, actor = f"action {a.id}: {a.kind} {a.target}, end {ends} \u2014 {reason}", a.extended_by
+        else:
+            detail, actor = f"{a.kind} {a.target} {a.minutes} \u2014 {a.reason}", a.released_by or a.actor
+        if not _audit(name, detail, actor):
             out["audit"] = "the audit line could not be written"
         # The same helper tells the owner, so the CLI, the console and the brain say the same thing.
         # An action that ran out says nothing (the helper is not running then). Never raises.
         # An action the brain started is the brain's news too: a channel that wants only `brain` gets it as well.
-        notify.emit("actions", actions.severity(name, a), *actions.announcement(name, a, peer),
+        notify.emit("actions", actions.severity(name, a), *actions.announcement(name, a, peer, reason),
                     also=("brain",) if actions.by_brain(a) else (),
                     source="actions", spool=paths.real(notify.SPOOL_DIR), state=paths.real(notify.STATE_PATH))
 
@@ -310,9 +315,28 @@ def _actions(verb: str, argv: list[str], paths: apply.Paths, run: apply.Run) -> 
                 print(json.dumps(out))
                 return 0
             try:
-                req = json.loads(_stdin("action-add", 4096))
+                req = json.loads(_stdin(verb, 4096))
             except ValueError:
                 return refuse("the request is not one JSON object")
+            if verb == "action-extend":
+                types = {"id": int, "minutes": int, "reason": str, "actor": str, "max_total_minutes": int}
+                if not isinstance(req, dict) or set(req) - set(types) or not {"id", "minutes"} <= set(req) \
+                        or any(not isinstance(v, types[k]) or isinstance(v, bool) for k, v in req.items()):
+                    return refuse("the request is {id, minutes, reason, actor, max_total_minutes} "
+                                  "(id and minutes required)")
+                a = actions.extend(conn, req["id"], req["minutes"], reason=req.get("reason", ""),
+                                   actor=textclean.clean(req.get("actor"), 64) or "root",
+                                   max_total_minutes=req.get("max_total_minutes", actions.MAX_MINUTES), run=nft,
+                                   now=now, bridged=bridged, netdev=netdev)
+                out = {"action": a.as_dict(now)}
+                try:                        # the device's address is for the message: without a config it goes without
+                    cfg = config.loads(paths.running.read_text())[0]
+                    peer = actions.peer_of(a.kind, a.target, cfg, paths.root)
+                except (OSError, ValueError):
+                    peer = None
+                audit("action.extend", a, out, peer, req.get("reason", ""))
+                print(json.dumps(out))
+                return 0
             types = {"kind": str, "target": str, "minutes": int, "reason": str, "actor": str, "force": bool}
             if not isinstance(req, dict) or set(req) - set(types) or not {"kind", "target"} <= set(req) \
                     or any(not isinstance(v, types[k]) or (k == "minutes" and isinstance(v, bool))
@@ -375,7 +399,7 @@ def main(argv: list[str] | None = None, paths: apply.Paths | None = None, run: a
         print(USAGE, file=sys.stderr)
         return 2
     verb = argv[0]
-    if verb in ("actions-status", "action-add", "action-release"):
+    if verb in ("actions-status", "action-add", "action-extend", "action-release"):
         return _actions(verb, argv, paths, run)
     if verb == "secrets-sweep":
         # After the console discarded its staged copy (and after a staged record was deleted): the secrets stored

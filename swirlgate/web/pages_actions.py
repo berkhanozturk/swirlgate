@@ -1,6 +1,6 @@
 """Firewall → Actions: timed actions, block an address or isolate a device for a while.
 
-An action is not config: it goes straight to the root helper (`action-add`, `action-release`, like Block
+An action is not config: it goes straight to the root helper (`action-add`, `action-extend`, `action-release`, like Block
 feeds' "Update now"), so nothing is staged and no apply is needed. The helper validates the request again
 (the box's own addresses, the protected list, the lifetime), writes the audit line and the notification,
 and the page shows its refusal as its own error. The actor is the signed-in user. A page cannot pass
@@ -90,6 +90,19 @@ def register(app: FastAPI) -> None:
         if code or not isinstance(out, dict) or "action" not in out:
             return refused(request, session, out)
         return h["back"](back if back in BACK else "/firewall/actions")
+
+    @app.post("/firewall/actions/{action_id}/extend", dependencies=[Depends(check_origin)])
+    def actions_extend(request: Request, action_id: RowId, csrf: str = Form(""), minutes: int = Form(0),
+                       session: users.Session = Depends(admin), conn: sqlite3.Connection = Depends(get_conn)):
+        """A person lengthens an action of their own: `minutes` from now (the engine refuses anyone else's)."""
+        check_csrf(session, csrf)
+        if minutes not in MINUTES:
+            return actions_page(request, session, 400, "pick one of the lifetimes in the list")
+        code, out = stage.priv("action-extend", input=json.dumps(
+            {"id": action_id, "minutes": minutes, "actor": session.user.username}))
+        if code or not isinstance(out, dict) or "action" not in out:
+            return refused(request, session, out)
+        return h["back"]("/firewall/actions")
 
     @app.post("/firewall/actions/{action_id}/release", dependencies=[Depends(check_origin)])
     def actions_release(request: Request, action_id: RowId, csrf: str = Form(""),

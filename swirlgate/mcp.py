@@ -1156,10 +1156,10 @@ def _unknown_names(ctx: Context, fails) -> set[int]:
 def _actions(ctx: Context, args: dict) -> dict:
     out = _helper(ctx, "actions-status")
     keys = ("id", "kind", "target", "seconds_left", "created_at", "expires_at", "actor", "reason",
-            "released_at", "released_by")
+            "released_at", "released_by", "extended_at", "extended_by")
     def row(a: dict) -> dict:
         out_ = {k: a.get(k) for k in keys}
-        for k in ("created_at", "expires_at", "released_at"):     # the box's local time, as text
+        for k in ("created_at", "expires_at", "released_at", "extended_at"):     # the box's local time, as text
             if (text := _local_text(a.get(k))) is not None:
                 out_[k.replace("_at", "_local")] = text
         return out_
@@ -1951,7 +1951,11 @@ def _brain_config(ctx: Context, args: dict) -> dict:
     owner = {"protected": list(a.protected) if a else [], "testers": list(a.testers) if a else []}
     # The limits, so the agent asks for what it may have (min(30, ceiling)) and the rules still act
     # under a short ceiling; the firewall still refuses anything above it.
-    limits = {"max_action_minutes": b.max_action_minutes, "actions_per_hour": b.actions_per_hour}
+    # `extend_actions`: this firewall can lengthen a running action (action_extend). It is no grant: the tool list shows
+    # that tool only in a mode that grants the action's kind, so in a lower mode the agent could not tell what it will
+    # find after a raise. An older firewall does not send it.
+    limits = {"max_action_minutes": b.max_action_minutes, "actions_per_hour": b.actions_per_hour,
+              "extend_actions": True}
     out = {"model": model, "fallback": b.fallback, "actions": owner, "limits": limits,
            "incident_reads": b.incident_reads,
            "poll": {"digest_hour": b.digest_hour, "poll_management": b.poll_management,
@@ -2004,6 +2008,10 @@ def _isolate_device(ctx: Context, args: dict) -> dict:
     return _start(ctx, brain_act.ISOLATE_DEVICE, args)
 
 
+def _action_extend(ctx: Context, args: dict) -> dict:
+    return _act(ctx, brain_act.extend, args)
+
+
 def _action_release(ctx: Context, args: dict) -> dict:
     return _act(ctx, brain_act.release, args)
 
@@ -2021,7 +2029,7 @@ class Tool:
     properties: dict | None = None
     writes: bool = False          # changes something (the audit and the readOnlyHint go by this, not by the group)
     required: tuple[str, ...] = ()    # arguments the tool cannot work without (the schema says so; the tool still checks)
-    also: tuple[str, ...] = ()    # other groups that grant it too (action_release: block or isolate)
+    also: tuple[str, ...] = ()    # other groups that grant it too (action_extend, action_release: block or isolate)
     act: bool = False             # a tool that changes the firewall for a while; its effects undo themselves
     incident: bool = False        # `[brain] incident_reads` gives it to the brain in every mode; the tool itself says for what
 
@@ -2211,6 +2219,17 @@ TOOLS = (
           "reason": {"type": "string", "minLength": 1, "maxLength": brain_act.REASON_MAX,
                      "description": "why, on one line; stored and shown to the owner as text"}},
          writes=True, act=True, required=("mac", "reason")),
+    Tool("action_extend", "block", "Let a running timed action THIS brain started (block_ip or isolate_device) run longer: "
+         "`minutes` from now, more than it has left. Neither `minutes` nor the action's whole length may exceed the "
+         "owner's ceiling for the brain. It is not a new action: it takes no place of the hourly limit. An action a person "
+         "started, one that has ended and a shorter time are refused (`action_release` ends one early). You need the group "
+         "of the action's kind (block or isolate) in the current mode.", _action_extend,
+         {"id": {"type": "integer", "minimum": 1, "description": "the action's id, from its answer or `actions`"},
+          "minutes": {"type": "integer", "minimum": brain_act.EXTEND_MIN, "maximum": 1440,
+                      "description": "how long it shall run from now; above the owner's ceiling it is refused, not shortened"},
+          "reason": {"type": "string", "minLength": 1, "maxLength": brain_act.REASON_MAX,
+                     "description": "why, on one line; shown to the owner as text"}},
+         writes=True, act=True, required=("id", "minutes", "reason"), also=("isolate",)),
     Tool("action_release", "block", "End early a timed action THIS brain started (block_ip or isolate_device), with a "
          "reason. An action a person started is not yours to release and is refused. You need the group of the "
          "action's kind (block or isolate) in the current mode.", _action_release,
@@ -2241,7 +2260,8 @@ TOOLS = (
          writes=True, required=("request",)),
     Tool("brain_config", "brain", "The owner's model for the brain (api, url, model, context_tokens, temperature when it is not 0.2, and for a model given "
          "by name the `addresses` this box resolved it to), what to do when the model does not answer ('fallback'), the owner's protected hosts and declared "
-         "testers ('actions'), the polling settings, the counts behind the scan, failed-sign-in, alert, refusal and DNS-burst signals ('thresholds', present only when one is not its default), and whether the owner shares a triggered device's logs in every mode ('incident_reads'). The model's API "
+         "testers ('actions'), the limits on actions ('limits'; `extend_actions`: this firewall has `action_extend`, in the modes "
+         "that grant it), the polling settings, the counts behind the scan, failed-sign-in, alert, refusal and DNS-burst signals ('thresholds', present only when one is not its default), and whether the owner shares a triggered device's logs in every mode ('incident_reads'). The model's API "
          "key is not here: the agent has it as a credential of its systemd unit.", _brain_config),
     Tool("mode_get", "brain", "The brain's current mode: since when, set by whom and why, the highest mode it may enter on "
          "its own, when defense runs out, the permission groups it has now, the mode before the last change ('from'), "

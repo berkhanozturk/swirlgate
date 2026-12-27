@@ -65,6 +65,9 @@ class EnginePriv:
                                 actor=req.get("actor", "root"), reason=req.get("reason", ""), run=self.nft,
                                 force=req.get("force", False), now=now)
                 return 0, {"action": a.as_dict(now)}
+            if verb == "action-extend":
+                a = actions.extend(self.conn, run=self.nft, now=now, **{"action_id": (r := json.loads(input)).pop("id")}, **r)
+                return 0, {"action": a.as_dict(now)}
             if verb == "action-release":
                 a = actions.release(self.conn, int(args[0]), actor=input.strip(), run=self.nft, now=now)
                 return 0, {"action": a.as_dict(now)}
@@ -500,6 +503,120 @@ def test_release_of_an_unknown_ended_or_released_action_is_refused(rig, conn):
     assert {d.split(" — ")[0] for _, d in refusals(conn)} == {"action_release: unknown", "action_release: engine"}
 
 
+def test_the_brain_lengthens_an_action_it_started(rig, conn):
+    cfg, clock, engine, ctx = rig
+    started = run_tool("isolate_device", ctx, mac="02:00:00:aa:bb:cc", minutes=5, reason="a hold")
+    clock.now += 60
+    out = run_tool("action_extend", ctx, id=started["id"], minutes=30, reason="the model's verdict")
+    assert out == {"extended": True, "id": started["id"], "kind": "isolate_device", "target": "02:00:00:aa:bb:cc",
+                   "minutes": 30, "expires_at": T0 + 60 + 1800, "actor": "brain:test"}
+    verb, args, stdin = engine.calls[-1]
+    assert (verb, args) == ("action-extend", ()) and json.loads(stdin) == {
+        "id": started["id"], "minutes": 30, "reason": "the model's verdict", "actor": "brain:test", "max_total_minutes": 240}
+    assert engine.nft.scripts[-1] == ("delete element inet swirlgate act_isolate { 02:00:00:aa:bb:cc }\n"
+                                      "add element inet swirlgate act_isolate { 02:00:00:aa:bb:cc timeout 1800s }\n")
+    assert len(ledger(conn)) == 1 and refusals(conn) == []
+
+
+def test_a_lengthening_takes_no_place_of_the_hourly_limit(conn):
+    cfg, clock = make_cfg("actions_per_hour = 1\n"), Clock()
+    ctx = make_ctx(conn, cfg, brain_client(cfg), EnginePriv(conn, cfg, clock), clock)
+    a = run_tool("isolate_device", ctx, mac="02:00:00:aa:bb:cc", minutes=5, reason="x")
+    for n in (10, 20, 30):
+        clock.now += 1
+        run_tool("action_extend", ctx, id=a["id"], minutes=n, reason="x")
+    assert brain_act.count_last_hour(conn, "brain:test", clock.now) == 1
+    with pytest.raises(mcp.ToolError, match="may start 1 actions an hour"):
+        run_tool("isolate_device", ctx, mac="02:00:00:aa:bb:cd", reason="x")
+
+
+def test_a_lengthening_stays_within_the_ceiling_and_is_never_cut_to_it(conn):
+    cfg, clock = make_cfg("max_action_minutes = 60\n"), Clock()
+    engine = EnginePriv(conn, cfg, clock)
+    ctx = make_ctx(conn, cfg, brain_client(cfg), engine, clock)
+    a = run_tool("isolate_device", ctx, mac="02:00:00:aa:bb:cc", minutes=5, reason="x")
+    clock.now += 120
+    with pytest.raises(mcp.ToolError, match=r"the ceiling for the brain is 60 \(\[brain\] max_action_minutes\); you asked for 61"):
+        run_tool("action_extend", ctx, id=a["id"], minutes=61, reason="x")
+    assert [c[0] for c in engine.calls] == ["action-add"]
+    with pytest.raises(mcp.ToolError, match="whole length would be above the ceiling of 60 min"):
+        run_tool("action_extend", ctx, id=a["id"], minutes=59, reason="x")
+    assert run_tool("action_extend", ctx, id=a["id"], minutes=58, reason="x")["minutes"] == 58
+    assert [d.split(" \u2014 ")[0] for _, d in refusals(conn)] == ["action_extend: lifetime", "action_extend: engine"]
+
+
+@pytest.mark.parametrize("args", [{"id": 0}, {"id": True}, {"id": "1"}, {"id": None}, {"minutes": 4}, {"minutes": None},
+                                  {"minutes": True}, {"minutes": "30"}, {"minutes": 30.0}, {"reason": ""},
+                                  {"reason": "a\nb"}, {"reason": "r" * 201}])
+def test_the_arguments_of_a_lengthening_are_checked(rig, conn, args):
+    _, _, engine, ctx = rig
+    a = run_tool("isolate_device", ctx, mac="02:00:00:aa:bb:cc", minutes=5, reason="x")
+    with pytest.raises(mcp.ToolError):
+        run_tool("action_extend", ctx, **({"id": a["id"], "minutes": 30, "reason": "ok"} | args))
+    assert len(engine.calls) == 1 and refusals(conn)[-1][1].startswith("action_extend: arguments")
+
+
+def test_what_the_brain_may_not_lengthen_is_refused_in_the_words_of_a_release(rig, conn):
+    cfg, clock, engine, ctx = rig
+    person = actions.add(conn, cfg, "block_ip", "203.0.113.1", 30, actor="alice", reason="x", run=engine.nft, now=T0)
+    ended = run_tool("block_ip", ctx, address="203.0.113.7", minutes=1, reason="x")
+    released = run_tool("block_ip", ctx, address="203.0.113.8", reason="x")
+    long = run_tool("block_ip", ctx, address="203.0.113.9", minutes=60, reason="x")
+    run_tool("action_release", ctx, id=released["id"], reason="x")
+    clock.now += 61
+    for action_id, match in ((person.id, "was not started by this brain: only its own actions can be lengthened here"),
+                             (ended["id"], "already ended by itself"), (released["id"], "already released"),
+                             (99, "there is no action 99"), (long["id"], "is not longer. To end it early, release it")):
+        with pytest.raises(mcp.ToolError, match=match):
+            run_tool("action_extend", ctx, id=action_id, minutes=30, reason="x")
+    assert {d.split(" \u2014 ")[0] for _, d in refusals(conn)} == {
+        "action_extend: not_own", "action_extend: engine", "action_extend: unknown"}
+
+
+def test_a_lengthening_needs_the_group_of_the_actions_kind(conn):
+    cfg, clock, engine, ctx = mode_ctx(conn, ["health", "block", "isolate"])
+    b = run_tool("block_ip", ctx, address="203.0.113.7", minutes=5, reason="x")["id"]
+    i = run_tool("isolate_device", ctx, mac="02:00:00:aa:bb:cc", minutes=5, reason="x")["id"]
+    for group, can, cannot in (("block", b, i), ("isolate", i, b)):
+        narrow = make_ctx(conn, cfg, Client(1, "test", "brain", kind="brain", mode="defense",
+                                            groups=frozenset({"brain", group})), engine, clock)
+        with pytest.raises(mcp.ToolError, match="does not grant"):
+            run_tool("action_extend", narrow, id=cannot, minutes=30, reason="x")
+        assert run_tool("action_extend", narrow, id=can, minutes=30, reason="x")["extended"]
+
+
+def test_the_real_helper_audits_a_lengthening_with_both_ends_and_announces_it(conn, tmp_path):
+    cfg = make_cfg()
+    paths = Paths(tmp_path / "root")
+    paths.running.parent.mkdir(parents=True)
+    paths.running.write_text(config.dumps(cfg))
+    leases = tmp_path / "root/var/lib/swirlgate/dnsmasq.leases"
+    leases.parent.mkdir(parents=True, exist_ok=True)
+    leases.write_text("0 02:00:00:aa:bb:cc 192.168.40.77 cam *\n")
+
+    def helper(verb, *args, input=None):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), pytest.MonkeyPatch.context() as m:
+            m.setattr(sys, "stdin", io.StringIO(input or ""))
+            m.setattr(actions, "_mono", time.monotonic)
+            code = priv.main([verb, *args], paths, Nft())
+        return code, json.loads(out.getvalue())
+
+    ctx = make_ctx(conn, cfg, brain_client(cfg), helper)
+    a = run_tool("isolate_device", ctx, mac="02:00:00:aa:bb:cc", minutes=5, reason="a hold")
+    was = conn.execute("SELECT expires_at FROM actions").fetchone()[0]
+    out = run_tool("action_extend", ctx, id=a["id"], minutes=30, reason="the model's verdict")
+    ends = [time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t)) for t in (was, out["expires_at"])]
+    audited = conn.execute("SELECT actor, detail FROM audit WHERE action = 'action.extend'").fetchall()
+    assert [tuple(r) for r in audited] == [(
+        "brain:test", f"action 1: isolate_device 02:00:00:aa:bb:cc, end {ends[0]} -> {ends[1]} \u2014 the model's verdict")]
+    sent = [m for m in (json.loads(f.read_text()) for f in paths.real(notify.SPOOL_DIR).glob("*.json"))
+            if "from now" in m["title"]]
+    assert [(m["event"], m["severity"], m["title"]) for m in sent] == [
+        ("actions", "warn", "Isolated 02:00:00:aa:bb:cc (address 192.168.40.77) for 30 min from now (the brain)")]
+    assert "Its reason: the model's verdict." in sent[0]["text"]
+
+
 def test_release_needs_the_group_of_the_actions_kind(conn):
     cfg, clock, engine, ctx = mode_ctx(conn, ["health", "block", "isolate"])
     b = run_tool("block_ip", ctx, address="203.0.113.7", reason="x")["id"]
@@ -617,9 +734,9 @@ EVERY_TOOL_A_BRAIN_MAY_SEE = sorted(BRAIN_OWN | {
     # propose: rules to silence, for a person to pick from
     "silence_request", "propose_silence",
     # the act groups
-    "maintain", "block_ip", "isolate_device", "action_release"})
-BY_GROUP = {"maintain": {"maintain"}, "block": {"block_ip", "action_release"},
-            "isolate": {"isolate_device", "action_release"}}
+    "maintain", "block_ip", "isolate_device", "action_extend", "action_release"})
+BY_GROUP = {"maintain": {"maintain"}, "block": {"block_ip", "action_extend", "action_release"},
+            "isolate": {"isolate_device", "action_extend", "action_release"}}
 
 
 def test_the_exact_tool_names_a_brain_sees_with_every_group_granted():
@@ -647,15 +764,15 @@ def test_each_act_group_adds_exactly_its_tools(group):
 
 
 def test_no_plain_token_of_any_scope_has_an_act_or_say_tool():
-    act = {"maintain", "block_ip", "isolate_device", "action_release", "notify", "silence_request", "propose_silence",
+    act = {"maintain", "block_ip", "isolate_device", "action_extend", "action_release", "notify", "silence_request", "propose_silence",
            *BRAIN_OWN}
     for scope in SCOPE_GROUPS:
         assert not act & {t.name for t in mcp.tools_for(Client(1, "t", scope))}, scope
 
 
-def test_the_four_act_tools_say_they_change_something_harmlessly_and_the_read_tools_say_they_only_read():
+def test_the_act_tools_say_they_change_something_harmlessly_and_the_read_tools_say_they_only_read():
     by = {t.name: t.annotations for t in mcp.TOOLS}
-    for name in ("block_ip", "isolate_device", "action_release", "maintain"):
+    for name in ("block_ip", "isolate_device", "action_extend", "action_release", "maintain"):
         assert by[name] == {"readOnlyHint": False, "destructiveHint": False}, name
     for name in ("status", "alerts", "actions", "leases", "config", "history", "mode_get", "brain_config"):
         assert by[name] == {"readOnlyHint": True}, name
@@ -669,10 +786,10 @@ def test_the_four_act_tools_say_they_change_something_harmlessly_and_the_read_to
 
 def test_every_act_tool_is_the_only_kind_with_a_destructive_hint():
     assert {t.name for t in mcp.TOOLS if "destructiveHint" in t.annotations} == {"block_ip", "isolate_device",
-                                                                                 "action_release", "maintain"}
+                                                                                 "action_extend", "action_release", "maintain"}
 
 
-@pytest.mark.parametrize("tool", ["block_ip", "isolate_device", "action_release", "maintain"])
+@pytest.mark.parametrize("tool", ["block_ip", "isolate_device", "action_extend", "action_release", "maintain"])
 def test_no_act_schema_can_carry_force_or_a_target_the_model_could_widen(tool):
     spec = next(t for t in mcp.TOOLS if t.name == tool)
     assert set(spec.properties) <= {"address", "mac", "minutes", "reason", "id", "task"}

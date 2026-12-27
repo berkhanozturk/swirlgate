@@ -30,7 +30,8 @@ the parsed actions as kind/target/minutes, a "no model" flag). It never holds a 
 or its reasons: those are payload text and live in the report. Only incidents with a score of 3 or more are
 stored. Per incident it keeps:
 - `acted`: the actions this incident started (id, kind, target, minutes, when, by model, rule or calibration,
-  released, and `person` when a person released it, learnt from the firewall's `actions` each round);
+  released, and `person` when a person released it, learnt from the firewall's `actions` each round; `hold` and
+  `score` when a rule started it before the model looked, ruleshold.py);
 - `not_done`: the ones suggested and not done, with the agent's own reason;
 - `log`: a short record of what happened when (the agent's sentences, never a payload);
 - three flags: `defense` (it was handled in defense), `fallback` (the no-model rule was taken for it) and
@@ -1262,11 +1263,16 @@ def _count(v) -> bool:
     return isinstance(v, int) and not isinstance(v, bool) and v >= 1
 
 
+# How a rule's hold stands (ruleshold.py): no verdict yet, lengthened, left to run out by a verdict, or a lengthening refused.
+HOLD_STATES = ("open", "lengthened", "unclear", "false_alarm", "refused")
+
+
 def _acted_ok(a) -> bool:
     return (isinstance(a, dict) and a.get("kind") in ACTION_KINDS and isinstance(a.get("target"), str)
             and bool(_TARGET_RE.match(a["target"])) and _count(a.get("minutes")) and _num(a.get("at"))
             and a.get("by") in ("model", "rule", "calibration") and isinstance(a.get("released"), bool)
-            and (a.get("id") is None or _count(a.get("id"))) and isinstance(a.get("person", False), bool))
+            and (a.get("id") is None or _count(a.get("id"))) and isinstance(a.get("person", False), bool)
+            and a.get("hold") in (None, *HOLD_STATES) and _num(a.get("score", 0)))
 
 
 def _not_done_ok(a) -> bool:

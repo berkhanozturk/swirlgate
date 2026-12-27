@@ -1,8 +1,8 @@
 """What the paired brain may DO, and the limits it has while doing it.
 
-Four tools change something: `block_ip`, `isolate_device`, `action_release`, `maintain`. None of them is a
+Five tools change something: `block_ip`, `isolate_device`, `action_extend`, `action_release`, `maintain`. None of them is a
 new power. Each asks the root helper for exactly what the console's own buttons ask for (the verbs
-`action-add`, `action-release`, `blocklist-update`, `blockfeed-update`, `updates-refresh`), so the engine
+`action-add`, `action-extend`, `action-release`, `blocklist-update`, `blockfeed-update`, `updates-refresh`), so the engine
 (swirlgate/actions.py) checks the request as it checks a person's. On top of that the brain has, checked
 HERE and always BEFORE the engine:
 
@@ -18,8 +18,9 @@ HERE and always BEFORE the engine:
              `settings`)
 
 There is no `force`: the argument does not exist in a schema, and the request this module builds never
-carries it, so a protected target is refused by the engine and stays refused. `action_release` ends only
-an action whose actor is this brain's.
+carries it, so a protected target is refused by the engine and stays refused. `action_release` ends, and
+`action_extend` lengthens, only an action whose actor is this brain's. A lengthening is no new action: the hourly limit
+does not count it, and the action's whole length stays within `max_action_minutes`.
 
 Every refusal is audited as `brain.refused`, detail `<tool>: <rule> — <what the model was told>`. Reasons
 are model-written text: stored as text, shown escaped. Nothing from the brain reaches a command line: the
@@ -39,6 +40,8 @@ from swirlgate import actions, audit, brain_reports, config, db, netparse, notif
 from swirlgate.mcp_tokens import Client
 
 BLOCK_IP, ISOLATE_DEVICE, ACTION_RELEASE, MAINTAIN = "block_ip", "isolate_device", "action_release", "maintain"
+ACTION_EXTEND = "action_extend"
+EXTEND_MIN = 5                                  # minutes: the shortest a lengthened action may run from now
 GROUP_OF = {BLOCK_IP: "block", ISOLATE_DEVICE: "isolate"}          # the group of an action's kind
 KIND_OF = {BLOCK_IP: actions.BLOCK, ISOLATE_DEVICE: actions.ISOLATE}
 GROUP_OF_KIND = {actions.BLOCK: "block", actions.ISOLATE: "isolate"}
@@ -606,12 +609,9 @@ def start(conn: sqlite3.Connection, client: Client | None, cfg: config.Config, p
             "limit": {"per_hour": brain.actions_per_hour, "used": count_last_hour(conn, actor, now)}}
 
 
-def release(conn: sqlite3.Connection, client: Client | None, cfg: config.Config, priv: Priv, args: dict,
-            now: float) -> dict:
-    """action_release: only an action this brain started, and only if the brain holds the group of its kind."""
-    tool = ACTION_RELEASE
-    actor = gate(conn, client, tool, ("block", "isolate"))
-    action_id, reason = args.get("id"), _reason(conn, actor, tool, args.get("reason"))
+def _own_action(conn, client: Client, actor: str, tool: str, action_id, done: str) -> int:
+    """The id of an action this brain started and holds the group of, or the refusal. `done`: what the tool does with
+    one ("released", "lengthened")."""
     if isinstance(action_id, bool) or not isinstance(action_id, int) or not 1 <= action_id < 2**63:
         raise refuse(conn, actor, tool, "arguments", "id: the number of an action")
     row = conn.execute("SELECT kind, actor, released_at, expires_at FROM actions WHERE id = ?",
@@ -620,11 +620,46 @@ def release(conn: sqlite3.Connection, client: Client | None, cfg: config.Config,
         raise refuse(conn, actor, tool, "unknown", f"there is no action {action_id}")
     if row["actor"] != actor:
         raise refuse(conn, actor, tool, "not_own",
-                     f"action {action_id} was not started by this brain: only its own actions can be released here")
+                     f"action {action_id} was not started by this brain: only its own actions can be {done} here")
     group = GROUP_OF_KIND.get(row["kind"])
     if group is None or not client.allows(group):
         raise refuse(conn, actor, tool, "group",
                      f"the {client.mode} mode does not grant {group}, the group of action {action_id}")
+    return action_id
+
+
+def extend(conn: sqlite3.Connection, client: Client | None, cfg: config.Config, priv: Priv, args: dict,
+           now: float) -> dict:
+    """action_extend: an action this brain started runs for `minutes` from now. The engine (actions.extend) has the
+    rules: it still runs, its new end is later, and its whole length stays within the brain's ceiling."""
+    tool = ACTION_EXTEND
+    actor = gate(conn, client, tool, ("block", "isolate"))
+    brain = _brain_cfg(conn, actor, tool, cfg)
+    _note_incident(conn, args.get("reason"))
+    reason, minutes, ceiling = _reason(conn, actor, tool, args.get("reason")), args.get("minutes"), brain.max_action_minutes
+    if isinstance(minutes, bool) or not isinstance(minutes, int) or minutes < EXTEND_MIN:
+        raise refuse(conn, actor, tool, "arguments", f"minutes: a whole number from {EXTEND_MIN} up")
+    if minutes > ceiling:
+        raise refuse(conn, actor, tool, "lifetime",
+                     f"minutes: the ceiling for the brain is {ceiling} ([brain] max_action_minutes); you asked for "
+                     f"{minutes}. Nothing was changed")
+    action_id = _own_action(conn, client, actor, tool, args.get("id"), "lengthened")
+    code, out = priv("action-extend", input=json.dumps({"id": action_id, "minutes": minutes, "reason": reason,
+                                                        "actor": actor, "max_total_minutes": ceiling}))
+    if code or not isinstance(out, dict) or not isinstance(out.get("action"), dict):
+        _engine(conn, actor, tool, out)
+    a = out["action"]
+    return {"extended": True, "id": action_id, "kind": a.get("kind"), "target": a.get("target"), "minutes": minutes,
+            "expires_at": a.get("expires_at"), "actor": actor}
+
+
+def release(conn: sqlite3.Connection, client: Client | None, cfg: config.Config, priv: Priv, args: dict,
+            now: float) -> dict:
+    """action_release: only an action this brain started, and only if the brain holds the group of its kind."""
+    tool = ACTION_RELEASE
+    actor = gate(conn, client, tool, ("block", "isolate"))
+    reason = _reason(conn, actor, tool, args.get("reason"))
+    action_id = _own_action(conn, client, actor, tool, args.get("id"), "released")
     code, out = priv("action-release", str(action_id), input=actor + "\n")
     if code or not isinstance(out, dict) or not isinstance(out.get("action"), dict):
         _engine(conn, actor, tool, out)

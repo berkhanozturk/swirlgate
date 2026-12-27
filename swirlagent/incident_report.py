@@ -41,6 +41,10 @@ def _action(a: dict, rule: str) -> str:
     out += {"rule": f", by the rule {rule} (no model verdict, or one that took no action)",
             "calibration": ", by the rule for attacks on protected hosts (no model verdict, or one that did not act)"}.get(
         a.get("by"), ", by the model's verdict")
+    if a.get("hold"):
+        out = out.rsplit(", by the rule", 1)[0] + ", by the rule before the model looked (a hold" + {
+            "lengthened": ", then lengthened)", "refused": "; lengthening it was refused)",
+            "open": ")"}.get(a["hold"], ", not lengthened: it ran out)")
     return out + (", released early" if a.get("released") else "")
 
 

@@ -1,6 +1,7 @@
 """Firewall → Actions: the page of timed actions. Routes:
   GET  /firewall/actions                running / add / ended
   POST /firewall/actions/add            kind, target, minutes, reason, back
+  POST /firewall/actions/{id}/extend    minutes, from now: an action of one's own
   POST /firewall/actions/{id}/release
   POST /firewall/actions/protected      protected: one address, prefix or MAC per line (staged)
   POST /firewall/actions/testers        testers: the same, no prefix wider than /24 (staged)
@@ -54,6 +55,36 @@ def test_release_sends_the_actor_and_moves_the_row_to_ended(env):
     assert priv.inputs[-1] == ("action-release", "admin\n")
     page = client.get("/firewall/actions").text
     assert "released by admin" in page and "Nothing is running." in page
+
+
+def test_a_person_lengthens_an_action_of_their_own_and_the_page_shows_the_new_end_and_who(env):
+    client, csrf, _, priv, _ = env
+    add(client, csrf, minutes="10")
+    page = client.get("/firewall/actions").text
+    assert 'action="/firewall/actions/1/extend"' in page and "lengthened by" not in page and "until " not in page
+    r = client.post("/firewall/actions/1/extend", data={"csrf": csrf, "minutes": "60"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/firewall/actions"
+    verb, req = priv.inputs[-1]
+    assert verb == "action-extend" and json.loads(req) == {"id": 1, "minutes": 60, "actor": "admin"}
+    page = client.get("/firewall/actions").text
+    assert "1 h 0 min" in page and "until " in page and "lengthened by admin" in page
+    client.post("/firewall/actions/1/release", data={"csrf": csrf})
+    assert "lengthened by admin" in client.get("/firewall/actions").text       # among the ended ones too
+
+
+def test_an_action_of_another_actor_has_no_lengthen_button_and_a_refusal_is_the_pages_error(env):
+    client, csrf, _, priv, _ = env
+    add(client, csrf)
+    priv.act["live"][0] |= {"actor": "brain:b", "extended_by": "brain:b"}
+    page = client.get("/firewall/actions").text
+    assert "/extend" not in page and "/firewall/actions/1/release" in page and "lengthened by brain:b" in page
+    priv.act_refuse = "action 1 was not started by admin: only its own actions can be lengthened"
+    r = client.post("/firewall/actions/1/extend", data={"csrf": csrf, "minutes": "60"})
+    assert r.status_code == 400 and "was not started by admin" in r.text
+    n = len(priv.inputs)
+    assert client.post("/firewall/actions/1/extend", data={"csrf": csrf, "minutes": "7"}).status_code == 400
+    assert client.post("/firewall/actions/1/extend", data={"csrf": "wrong", "minutes": "60"}).status_code in (400, 403)
+    assert len(priv.inputs) == n
 
 
 def test_a_refusal_from_the_helper_is_the_pages_error(env):

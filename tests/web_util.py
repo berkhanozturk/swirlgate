@@ -589,6 +589,17 @@ class FakePriv:
                  "released_by": None}
             self.act["live"].append(a)
             return 0, {"action": a}
+        if verb == "action-extend":
+            req = json.loads(input)
+            assert set(req) == {"id", "minutes", "actor"}
+            if self.act_refuse:
+                return 2, {"error": self.act_refuse}
+            a = next((a for a in self.act["live"] if a["id"] == req["id"]), None)
+            if a is None:
+                return 2, {"error": f"there is no action {req['id']}"}
+            a |= {"seconds_left": req["minutes"] * 60, "expires_at": a["created_at"] + req["minutes"] * 60,
+                  "extended_at": 1795253480, "extended_by": req["actor"]}
+            return 0, {"action": a}
         if verb == "action-release":
             if self.act_refuse:
                 return 2, {"error": self.act_refuse}

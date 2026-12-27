@@ -45,8 +45,8 @@ is a fixed set; the paired [brain](brain.md)'s set comes from its mode.
 | `notify` | `notify`: the paired brain only |
 | `propose` | `silence_request`, `propose_silence`: the paired brain only |
 | `maintain` | `maintain`: the paired brain only |
-| `block` | `block_ip`, and `action_release` for a block it started: the paired brain only |
-| `isolate` | `isolate_device`, and `action_release` for an isolation it started: the paired brain only |
+| `block` | `block_ip`, and `action_extend` and `action_release` for a block it started: the paired brain only |
+| `isolate` | `isolate_device`, and `action_extend` and `action_release` for an isolation it started: the paired brain only |
 | `brain` | `heartbeat`, `wait`, `mode_get`, `mode_set`, `report`, `brain_config`: the paired brain only |
 
 What each tool answers, in one line, and in what shape. Every answer is small: lists are capped and say
@@ -69,16 +69,17 @@ What each tool answers, in one line, and in what shape. Every answer is small: l
 | `counters` | bytes per network and the 20 busiest devices, as totals since the counters were created, with the sample time: read twice and subtract |
 | `wait` | `seconds` (1-25) and `after` (the last `counter`, 0 at first): `changed` and `counter`, at once when something changed since, else when it does or the time is over. A Suricata alert of severity 1 about an inside address changes it, and a failed console sign-in; it does not say which. Not in the audit log |
 | `report` | a report on the Brain page: `kind`, `severity`, `title` (120), `body` (8000 characters of plain text), `incident`; 30 an hour, and 10 more for incidents whose action ran or was refused (none for an incident that already had 3 reports in the hour) |
-| `brain_config` | the brain's settings: the model (api, url, model, context_tokens; for a model given by name, the addresses this box resolved it to), `fallback`, the protected hosts and testers, the limits, the poll intervals and `digest_hour`, the thresholds when one is not its default, and `incident_reads`. The API key is not in it: the console cannot read it, and the agent's service gets it from systemd |
+| `brain_config` | the brain's settings: the model (api, url, model, context_tokens; for a model given by name, the addresses this box resolved it to), `fallback`, the protected hosts and testers, the limits (`max_action_minutes`, `actions_per_hour`, and `extend_actions`: this firewall can lengthen a running action; it grants nothing), the poll intervals and `digest_hour`, the thresholds when one is not its default, and `incident_reads`. The API key is not in it: the console cannot read it, and the agent's service gets it from systemd |
 | `notify` | a message through your notification channels: `severity`, `title` (120), `text` (1000), `class` (`incident`, `routine`), `about` (`{"action": id}` or `{"isolate": target}`), `device` (a MAC or address a person should act on: the firewall adds that device's MAC, address and lease name from its own tables to the delivered message, never to the answer); the delivered title starts with `[brain]`; 20 an hour (routine at most 8 of them), and 10 more an hour `about` an action the brain started in the last 15 minutes (once each) or a host a person should isolate (once an hour each) |
 | `silence_request` | the open request of a person on the console for Suricata rules to silence, or `request: null`: per rule its SID, name, class, kind, severity, count and share, how many inside devices, whether a severe alert came from one of them, and `may_propose` |
 | `propose_silence` | `request`, and `proposals` (each a `sid` and a `reason` of 1-200 characters) or `cannot` (`incident`, `busy`, `no_model`, `model_failed`): the answer. It changes no configuration; a rule that was not in the request or is severe is dropped ([Ask the brain](suricata.md#ask-the-brain-for-rules-to-silence)) |
 | `block_ip` | `address`, `minutes` (default 30, at most `[brain] max_action_minutes`), `reason` (1-200): a [timed action](firewall.md#timed-actions) with the actor `brain:<name>`; not read-only, not destructive (it ends by itself) |
 | `isolate_device` | `mac`, `minutes`, `reason`: the same, for a device; not read-only, not destructive |
+| `action_extend` | `id`, `minutes` (from now, 5 or more), `reason`: a running action the brain itself started runs longer; neither `minutes` nor the action's whole length may exceed `[brain] max_action_minutes`, a shorter time is refused, and it does not count against `actions_per_hour`; not read-only, not destructive |
 | `action_release` | `id`, `reason`: ends early an action the brain itself started, never a person's; not read-only, not destructive |
 | `maintain` | `task`: `refresh_dns_blocklists`, `refresh_block_feeds` or `refresh_update_lists`, each once per 10 minutes; not read-only, not destructive |
 
-`report`, `notify`, the two for rules to silence and the four that act are the paired brain's alone: no token scope has them. The
+`report`, `notify`, the two for rules to silence and the five that act are the paired brain's alone: no token scope has them. The
 `block_ip` and `isolate_device` count against `[brain] actions_per_hour`; see [What the brain can do, and what it never
 can](brain-permissions.md#what-the-brain-can-do-and-what-it-never-can).
 
