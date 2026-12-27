@@ -119,6 +119,9 @@ TRIM = {
     "silence": ("proposals[].reason",),
 }
 ELLIPSIS = "…"
+# A field's name a model is seen to write for another one: read as that one when the right name is absent. Only where the
+# two cannot be told apart by their place: a triage's `reasons` sits beside actions that each carry a `reason`.
+ALIASES = {"triage": {"reason": "reasons"}}
 
 
 def quoted(text, limit: int = 300) -> str:
@@ -378,6 +381,18 @@ def _trim_one(value, schema: dict, where: str, trimmed: list):
     return shorten(value, limit)
 
 
+def rename_fields(task: str, answer: dict) -> tuple[dict, list[str]]:
+    """`answer` with the top-level fields of `ALIASES[task]` under their right names; and the names that were wrong. A
+    field whose right name is there too stays as it is, and the schema refuses it."""
+    if not isinstance(answer, dict):
+        return answer, []
+    wrong = [a for a, name in ALIASES.get(task, {}).items() if a in answer and name not in answer]
+    if not wrong:
+        return answer, []
+    names = ALIASES[task]
+    return {names[k] if k in wrong else k: v for k, v in answer.items()}, wrong
+
+
 def trim_answer(task: str, schema: dict, answer: dict) -> tuple[dict, list[tuple[str, int]]]:
     """A copy of `answer` with its free-text fields (`TRIM[task]`) cut to their maxLength; and what was cut
     (the field's path, its length before)."""
@@ -575,6 +590,9 @@ def _run(task, packet, channel, model, budget, out, clock, started, slot=None) -
             if call.name == FINISH:
                 args = call.args
                 if not call.invalid:
+                    args, wrong = rename_fields(task, args)
+                    for name in wrong:
+                        log.event("answer_field_renamed", task=task, field=name)
                     args, trimmed = trim_answer(task, schema, args)
                     for where, before in trimmed:
                         log.event("answer_trimmed", task=task, field=where, **{"from": before})

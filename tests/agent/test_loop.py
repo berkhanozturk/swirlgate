@@ -374,6 +374,22 @@ def test_a_too_long_summary_is_trimmed_and_the_verdict_accepted(capsys):
     assert "answer_trimmed task=triage field=reasons[1] from=250" in err
 
 
+def test_reasons_written_as_reason_are_read_and_not_asked_for_again(capsys):
+    said = {k: v for k, v in VERDICT.items() if k != "reasons"} | {"reason": ["one", "two"]}
+    out = go(ScriptedModel(reply(call("finish", said))), task="triage")
+    assert out.ok and out.steps == 1 and out.answer == {**VERDICT, "reasons": ["one", "two"]}
+    assert "answer_field_renamed task=triage field=reason" in capsys.readouterr().err
+
+
+def test_a_reason_beside_reasons_is_refused_and_an_action_keeps_its_own_reason():
+    both = {**VERDICT, "reason": ["one"]}
+    m = ScriptedModel(reply(call("finish", both)), reply(call("finish", VERDICT)))
+    out = go(m, task="triage")
+    assert out.ok and out.steps == 2 and out.answer == VERDICT
+    assert loop.rename_fields("triage", VERDICT) == (VERDICT, [])
+    assert loop.rename_fields("checkup", {"reason": ["x"]}) == ({"reason": ["x"]}, [])
+
+
 def test_a_bad_enum_is_still_rejected():
     bad = {**VERDICT, "summary": "s" * 900, "verdict": "probably"}
     m = ScriptedModel(reply(call("finish", bad)), reply(call("finish", bad)))
