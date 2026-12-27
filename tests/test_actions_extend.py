@@ -442,7 +442,7 @@ def test_a_ledger_of_the_version_before_is_read_with_nothing_lengthened(tmp_path
 
 
 def test_a_lengthening_adds_nothing_to_the_table_an_older_version_reads_whole(box):
-    """Versions up to 0.0.66 make their record of a row from every column of `actions`; one they do not know would stop
+    """Older versions make their record of a row from every column of `actions`; one they do not know would stop
     them after a downgrade. What they read of a lengthened action is its new end."""
     a = box.isolate(1, 5)
     before = box.row(a)
