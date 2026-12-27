@@ -1216,7 +1216,9 @@ def check_actions_sync(root: Path, run: Run, is_root: bool) -> Check:
         if odd:
             return Check("actions-sync", "fail", "the nft sets differ from the ledger of timed actions: "
                          + "; ".join(odd[:8]) + (f" (and {len(odd) - 8} more)" if len(odd) > 8 else ""), fix)
-        blocked = sum(1 for a in live if a.kind == actions.BLOCK)
+        blocked = f"{sum(1 for a in live if a.kind == actions.BLOCK)} blocked address(es)"
+        if pairs := sum(1 for a in live if a.kind == actions.PAIR):
+            blocked += f" and {pairs} blocked pair(s)"
     found = {t: _set_macs(run, t, "act_isolate") for t in tables}
     missing = [t for t, macs in found.items() if macs is None]
     if missing:
@@ -1256,7 +1258,7 @@ def check_actions_sync(root: Path, run: Run, is_root: bool) -> Check:
              else f"all {len(tables)} tables")
     return Check("actions-sync", "ok", f"{len(found[actions.NFT_TABLE])} isolated device(s), in {where}"
                  + (", every egress chain loaded and bound to its device" if actions.NETDEV_TABLE in tables else "")
-                 + ("" if blocked is None else f"; {blocked} blocked address(es); the sets match the ledger"))
+                 + ("" if blocked is None else f"; {blocked}; the sets match the ledger"))
 
 
 def check_ssh_failures(root: Path, now: float | None = None) -> Check:
