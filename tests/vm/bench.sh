@@ -7916,7 +7916,8 @@ PY
     REXP=$(action_of $RMAC); REXP=${REXP#* }
     W="action = 'action.extend' AND actor = 'brain:local' AND detail LIKE '%$RMAC%'"
     ok "a real verdict lengthens it" "wait_for 90 audited"
-    ok "to a later end" "[ \"\$(brain_db \"SELECT expires_at FROM actions WHERE lower(target) = '$RMAC'\")\" -gt '$REXP' ]"
+    ok_saw "to a later end" "[ \"\$(brain_db \"SELECT expires_at FROM actions WHERE lower(target) = '$RMAC'\")\" -gt '$REXP' ]" \
+        "echo 'the end before: $REXP'; brain_db \"SELECT group_concat(id || ' ' || created_at || ' ' || expires_at, '; ') FROM actions WHERE lower(target) = '$RMAC'\""
     eq "one action, not two" "rows_of $RMAC" 1
     eq "and one on the list of what runs" "$CTL action list | sed -n '/^running/,/^ended/p' | grep -ci $RMAC" 1
     HA=$H0; HW=("$RMAC" "from now (the brain)")
