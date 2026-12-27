@@ -32,12 +32,15 @@ TABLES = (
     "swirlagent.checkup.RANK", "swirlagent.checkup.PREFIX", "swirlagent.checkup.LABEL",
     "swirlagent.cli.COMMANDS", "swirlagent.cli.AS_AGENT",
     "swirlagent.defense.ARG_OF", "swirlagent.defense.VERB", "swirlagent.defense.DEFAULTS",
-    "swirlagent.defense.CAUSE_WORDS", "swirlagent.defense.SPARED_WHY",
+    "swirlagent.defense.CAUSE_WORDS", "swirlagent.defense.SPARED_WHY", "swirlagent.defense.OUTSIDE_SPARED",
+    "swirlagent.defense.PATH_SPARED_WHY",
     "swirlagent.incident_report.VERB",
-    "swirlagent.loop.DENY", "swirlagent.loop.TRIAGE_SCHEMA", "swirlagent.loop.SCHEMAS", "swirlagent.loop.TRIM",
-    "swirlagent.loop.BUDGETS",
+    "swirlagent.loop.DENY", "swirlagent.loop.TRIAGE_SCHEMA", "swirlagent.loop.SCHEMAS", "swirlagent.loop.TRIM", "swirlagent.loop.ALIASES",
+    "swirlagent.loop.BUDGETS", "swirlagent.triage.MISSING", "swirlagent.triage.WITHOUT_EVIDENCE",
     "swirlagent.monitor.DEFAULTS", "swirlagent.words.RANK",
-    "swirlagent.calibration.NOBODY",
+    "swirlagent.calibration.NOBODY", "swirlagent.timing.NOUN", "swirlagent.timing.BY",
+    "swirlagent.powers.NEEDS", "swirlagent.powers._MAY", "swirlagent.powers._WHAT",
+    "swirlagent.score.CONDITIONS", "swirlagent.score.GROUP_WORDS", "swirlagent.score.MIN_CASES", "swirlagent.score.REPEATS",
 )
 
 # Objects that hold state of their own and have a way to forget it; the value is that way.

@@ -73,7 +73,7 @@ to it. Each verb has one way in: the full helper refuses a read-only verb and th
 **What runs as the `swirlgate` user, and what that user can do.** The console, the notification sender (`swirlgate-notify.service`), the brain watcher (`swirlgate-brain-watch.service`) and the brain wake request (`swirlgate-brain-wake.service`) run as `swirlgate`. Code that runs as that user, whether a bug in the console, a hostile page the console renders wrongly or anything else that gets there, can do what an administrator of the console can do, and more than the console's own pages offer:
 
 - it can write the staged configuration (`/var/lib/swirlgate/console/staged.toml`, which the console owns) and ask the root helper to `apply` it. The helper checks the file like any config, but whatever passes the checks is applied: a firewall rule, a quarantine, a port forward, an SSH key for a login (`[[ssh_key]]`). The confirm window is the only brake, and a person can let it run out;
-- it can ask for every other console verb: confirm and roll back, the backup download (every secret on the box, see below), the reboot, the add-on installs, the secrets of the notification channels and the brain's model key, timed actions (`action-add`, `action-release`) and the brain's pairing;
+- it can ask for every other console verb: confirm and roll back, the backup download (every secret on the box, see below), the reboot, the add-on installs, the secrets of the notification channels and the brain's model key, timed actions (`action-add`, `action-extend`, `action-release`) and the brain's pairing;
 - it can read what its group may read: `swirlgate.toml`, the console's database (accounts' password hashes, sessions, the audit log) and `/etc/swirlgate/notify`.
 
 It cannot ask the helper for a verb that is not a `console` row of `swirlgate/verbs.py` (`boot`, `addon-keys`, `ai-upgrade`, `wg-psk`, `suricata-source-secret` and the rest stay root-only), and it cannot pass `force` to a timed action: the socket takes `force` only from root, so the owner's protected list (`[actions] protected`) holds against it. The helper cannot tell a request that a person made in the console from one a program made as the same user, so nothing else in the table above is limited by *who* asked, only by *which user* asked.
@@ -109,6 +109,7 @@ console killed in between, `web_e2e.py`).
 | Unbound (`swirlgate-unbound.service`) | `unbound` | nothing | writes `/var/lib/unbound`, where it keeps the root key current. Debian's AppArmor profile confines it as well. It has no control socket, and asks no name server at a private address or at the box's own |
 | Node exporter (`swirlgate-node-exporter.service`) | a user made at each start | nothing | IPv4 sockets, and reading what every user may read of `/proc` and `/sys` |
 | Swirlgate's exporter (`swirlgate-metrics.service`) | a user made at each start | nothing | IPv4 sockets; writes the time of the last scrape |
+| Severe alerts for the brain (`swirlgate-alert-stamp.service`) | `swirlgate-alert-stamp`, in the group `suricata` to read its log | nothing | no network of any kind; writes two numbers in `/run/swirlgate-alert-stamp` ([below](#in-place-root-in-the-add-ons-log-directories)) |
 
 Each also has no new privileges, a system call filter and a read-only system, with the directories it writes to listed in
 the unit. The CrowdSec units stay root, and root is trusted by systemd: its private socket and the
@@ -264,7 +265,7 @@ state. The unit gives the agent a file system in which most of that does not exi
 
 | Tree | What is there for the agent |
 |---|---|
-| `/run` | an empty directory with `/run/swirlgate-console` (the socket above), systemd's notify socket and the unit's own credentials. No root helper socket, no system bus, no journal socket, no `/run/swirlgate` |
+| `/run` | an empty directory with `/run/swirlgate-console` (the socket above, and a counter of failed sign-ins with the time of the last one), systemd's notify socket and the unit's own credentials. No root helper socket, no system bus, no journal socket, no `/run/swirlgate` |
 | `/var` | an empty directory with `/var/lib/swirlagent`, the one place it can write |
 | `/etc` | read-only, as every local user sees it, without `/etc/swirlgate` and the directories of the add-ons and the VPNs (`crowdsec`, `suricata`, `nut`, `wireguard`, `ppp`, `openvpn`, `swanctl`, `ipsec.d`, `ssh`, `sudoers.d`). The secret files there are closed by their own modes as well; the directories are hidden so that one wrong mode is not readable |
 | `/usr`, `/opt` | `/usr` read-only (its own code, Python, the CA certificates); `/opt` not there |
@@ -758,6 +759,13 @@ the directories as hostile.
 | Log trim | `swirlgate-logtrim.service` | can write the three directories and nothing else; two capabilities, to work in directories closed to others and to see which files are held open |
 | Counters | `swirlgate-addon-summary.service` | two capabilities, reading and changing a file's group; stopped after 200 s |
 | Read-only helper | `swirlgate-priv-ro@.service` | eight capabilities, listed with their reasons in the unit; none lets root write what is closed to it, `zeekctl` runs as Zeek's user and `upsc` as `nut` |
+
+One reader is not root. While the brain is online and Suricata is on, `swirlgate-alert-stamp.service` follows `eve.json`
+every second, so that the brain hears of a severe alert in seconds. When an alert of the highest severity names an inside
+address, it adds one to a counter in a file; the console sees the counter move and the brain asks its ordinary questions.
+The file holds that counter and a time: no address, no rule, no text. Taken over, the process can read Suricata's logs and
+what every user may read, and it can wake the brain for nothing, which then looks at most every five seconds. It has no
+network, no capability, no configuration, no socket of the box, and one directory it can write.
 
 What this does not cover:
 

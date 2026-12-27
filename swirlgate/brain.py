@@ -22,7 +22,8 @@ The brain is an agent (`swirlagent`) that runs on this box. This module is the f
                (swirlgate/db.py); the watch tells the owner so, once.
   set_online   an admin, the CLI or the daily window switches the brain online or offline. Offline
                the firewall acts as if there were no brain: the token answers `heartbeat` and nothing else, the
-               mode is management, the watch raises no alarm. Online starts like a fresh connection.
+               mode is management, the watch raises no alarm. Online starts like a fresh connection. Either way root is
+               asked to start or stop the unit that notices severe alerts for it (swirlgate/alert_stamp.py).
   state        offline | starting | online | silent, from the row and a clock: the page, the card, the watch
                and the CLI all ask it.
   model_state  waiting | up | down, what the agent's heartbeats say of the model since the switch online.
@@ -180,10 +181,11 @@ def unpair(conn: sqlite3.Connection, *, actor: str, emit: Callable | None = None
     row = get(conn)
     if row is None:
         raise BrainError("no brain is paired")
-    from swirlgate import brain_proposals
+    from swirlgate import brain_proposals, brain_score
     with _txn(conn):
         conn.execute("DELETE FROM brain WHERE id = 1")
         brain_proposals.forget_list(conn)
+        brain_score.forget(conn)
         audit.record(conn, actor, "brain.unpair", row["name"])
     _emit(emit, "brain", "warn", f"The brain was unpaired: {row['name']}",
           f"{actor} removed the brain '{row['name']}'. Its token no longer works.")
@@ -217,9 +219,10 @@ def client_for(conn: sqlite3.Connection, authorization: str | None, peer: str | 
         row = get(conn)
     if not row["online"]:                     # switched offline: the heartbeat tool and nothing else
         return Client(row["id"], row["name"], "brain", kind="brain", mode=row["mode"], groups=frozenset(),
-                      online=False), None
+                      online=False, agent_version=row["agent_version"]), None
     return Client(row["id"], row["name"], "brain", kind="brain", mode=row["mode"],
-                  groups=groups_for(cfg, row["mode"])), None
+                  groups=groups_for(cfg, row["mode"]), agent_version=row["agent_version"],
+                  incident_reads=cfg.brain.incident_reads is True), None
 
 
 def groups_for(cfg: config.Config, mode: str) -> frozenset[str]:
@@ -623,7 +626,20 @@ def set_online(conn: sqlite3.Connection, cfg: config.Config | None, on: bool, *,
         _emit(emit, "brain", "info", f"The brain is {word}",
               f"The daily window switched the brain '{row['name']}' {word}."
               + ("" if on else " The firewall works without it."))
+    if not conn.in_transaction:                    # inside the caller's, root would still read the state before
+        follow_alert_watch()
     return {"online": bool(on), "changed": True}
+
+
+def follow_alert_watch() -> None:
+    """Have root start or stop the unit that notices a severe alert for the brain (swirlgate/alert_stamp.py), now that
+    the switch is stored. The console, the watch and the CLI all ask the root helper. A failure is said and does not
+    undo the switch: without the unit the brain looks at its ordinary interval, and without the brain nobody reads
+    what the unit writes."""
+    from swirlgate import privsock
+    code, out, err = privsock.request(["brain-alert-watch"], timeout=30)
+    if code:
+        print(f"brain: the watch for severe alerts did not follow the switch: {(err or out).strip()[-300:]}", file=sys.stderr)
 
 
 
@@ -764,6 +780,8 @@ def _window(conn: sqlite3.Connection, cfg: config.Config | None, now: float, emi
             return 0                                   # waits for defense to end (clock or brain)
         out = set_online(conn, cfg, side == "start", actor="swirlgate", reason="window", now=now, emit=emit)
         db.set_setting(conn, WINDOW_EDGE_KEY, key)
+    if out["changed"]:
+        follow_alert_watch()
     return 1 if out["changed"] else 0
 
 

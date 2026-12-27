@@ -157,7 +157,8 @@ The agent reads the switch from every heartbeat's answer.
 
 - Its log has one line per change, `offline` or `online` with since when, never one per heartbeat.
 - `swirlagent status` says it in one line: *Firewall says: online since 07:00*, or *offline since 08:30
-  (switched off on the firewall — nothing to fix here)*.
+  (switched off on the firewall — nothing to fix here)*. With `sudo` or as a member of the group `swirlagent` it also shows the
+  [time to action](brain-monitoring.md#time-to-action) of the last 24 hours and 7 days.
 
 **The catch-up digest.** Once per online period (also across restarts of the agent: which period it has
 dealt with is kept in `digest.json`), when the brain was offline before, a model is set and

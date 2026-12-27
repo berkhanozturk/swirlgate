@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import fcntl
 import hashlib
+import heapq
 import ipaddress
 import itertools
 import json
@@ -21,7 +22,7 @@ from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 
-from swirlgate import safefs
+from swirlgate import safefs, textclean
 
 EVE = Path("/var/log/suricata/eve.json")
 TAIL_BYTES = 8 * 1024 * 1024
@@ -269,10 +270,12 @@ def direction(ev: dict, src: str | None, dst: str | None) -> str | None:
 
 
 def window(minutes: int, host: str | None = None, eve: Path = EVE, now: float | None = None,
-           budget: int | None = None, index=_DEFAULT, rank=None) -> dict:
+           budget: int | None = None, index=_DEFAULT, rank=None, *, newest: int = 0) -> dict:
     """The alerts of the last `minutes` (of `host` only, as source or destination), as rows with counts. `index`: the
     severity-1 index's file (by default INDEX for the real eve.json, none for another file). `rank`
-: ranker(cfg), so the row cap keeps inside sources and protected destinations before outside noise."""
+: ranker(cfg), so the row cap keeps inside sources and protected destinations before outside noise. `newest`: also
+    answer that many of the newest single alerts (`newest`, see `_single`) and every rule's count before the row cap
+    (`by_sid`); without it the answer has neither key."""
     now = time.time() if now is None else now
     budget = READ_BUDGET if budget is None else budget
     since = now - minutes * 60
@@ -287,6 +290,7 @@ def window(minutes: int, host: str | None = None, eve: Path = EVE, now: float | 
     severe_only = reached = broke = False
     oldest = None
     spent = 0
+    singles: list[tuple[float, int, dict]] = []      # a heap: the oldest of the newest `newest` alerts first
     rotated = rotated_of(eve)
     try:
         f = safefs.open_log(eve)
@@ -366,6 +370,9 @@ def window(minutes: int, host: str | None = None, eve: Path = EVE, now: float | 
             else:
                 r["count"] += 1
                 r["first"] = ev.get("timestamp")      # read backwards: the last one seen is the oldest
+            if newest and (len(singles) < newest or t > singles[0][0]):
+                (heapq.heappush if len(singles) < newest else heapq.heapreplace)(
+                    singles, (t, -parsed, _single(ev, t, want, src, dst, sid, sev)))
             if parsed >= PARSE_MAX:
                 severe_only = True
         else:
@@ -404,7 +411,9 @@ def window(minutes: int, host: str | None = None, eve: Path = EVE, now: float | 
         # SEVERE_SOURCES): not every one of the window is counted in this answer, whatever the index holds
         severe_complete = False
     covered = int(now - oldest) if oldest is not None else 0
-    return {"available": True, "rows": kept, "complete": complete,
+    single = {"newest": [r for _, _, r in sorted(singles, key=lambda x: (-x[0], -x[1]))],
+              "by_sid": _by_sid(out)} if newest else {}
+    return {"available": True, "rows": kept, "complete": complete, **single,
             "cut_hosts": hidden_list[:CUT_HOSTS], "cut_hosts_more": max(0, len(hidden_list) - CUT_HOSTS),
             "covered_s": max(covered, 0) if not reached else minutes * 60,
             "rows_cut": len(cut), "alerts_cut": sum(r["count"] for r in cut),
@@ -415,6 +424,61 @@ def window(minutes: int, host: str | None = None, eve: Path = EVE, now: float | 
             "severe_only_past": PARSE_MAX if severe_only else None, "read_bytes": spent,
             # Every severity-1 alert of the window is in `rows` (the read, or the index behind it)
             "severe_complete": severe_complete, "severe_indexed": idx is not None}
+
+
+NAME_MAX = 253         # what is kept of a host name an alert's flow carried
+
+
+def _single(ev: dict, t: float, host: str | None, src: str | None, dst: str | None, sid: int, sev: int) -> dict:
+    """One alert as `host` sees it: `direction` is the packet's (`from` the host or `to` it), the peer is the other end.
+    The application protocol, the HTTP host name and the TLS server name are the flow's, which Suricata writes into the
+    alert itself; a record without them has no such key. The names are text a device or a server chose."""
+    came = src == host
+    port = ev.get("dest_port" if came else "src_port")
+    out = {"at": round(t, 3), "sid": sid, "severity": sev, "direction": "from" if came else "to",
+           "peer": dst if came else src,
+           "peer_port": port if isinstance(port, int) and not isinstance(port, bool) and 0 <= port <= 65535 else None,
+           "proto": textclean.clean(ev.get("proto"), 16) or None}
+    http, tls = ev.get("http"), ev.get("tls")
+    for key, text, limit in (("app_proto", ev.get("app_proto"), 32),
+                             ("http_host", http.get("hostname") if isinstance(http, dict) else None, NAME_MAX),
+                             ("tls_server_name", tls.get("sni") if isinstance(tls, dict) else None, NAME_MAX)):
+        if (kept := textclean.clean(text, limit)):
+            out[key] = kept
+    return out
+
+
+def _by_sid(rows: list[dict]) -> list[dict]:
+    """Per rule its alerts, over every row of the window: the most severe first, then the most alerts."""
+    acc: dict[int, dict] = {}
+    for r in rows:
+        e = acc.setdefault(r["signature_id"], {"sid": r["signature_id"], "count": 0, "severity": 3,
+                                               "signature": textclean.clean(r["signature"], 120),
+                                               "category": textclean.clean(r["category"], 60)})
+        e["count"] += r["count"]
+        e["severity"] = min(e["severity"], r["severity"])
+    return sorted(acc.values(), key=lambda e: (e["severity"], -e["count"], e["sid"]))
+
+
+HOST_ALERTS = 50       # single alerts of one host answered, the newest
+HOST_SIDS = 50         # its rules listed; the totals count every rule
+
+
+def host_window(minutes: int, host: str, eve: Path = EVE, now: float | None = None, budget: int | None = None,
+                index=_DEFAULT) -> dict:
+    """One host's alerts of the last `minutes`: the totals by severity, the rules with their counts, and the newest
+    single alerts. The read, its bounds and what it says about them are `window`'s."""
+    got = window(minutes, host, eve, now, budget, index, newest=HOST_ALERTS)
+    if not got["available"]:
+        return {"available": False}
+    sids = got["by_sid"]
+    count = sum(e["count"] for e in sids)
+    return {"available": True, "count": count,
+            "severity": {name: sum(e["count"] for e in sids if e["severity"] == n)
+                         for n, name in ((1, "high"), (2, "medium"), (3, "low"))},
+            "sids": len(sids), "by_sid": sids[:HOST_SIDS], "rows": got["newest"],
+            "rows_truncated": count > len(got["newest"]),
+            "complete": got["complete"], "covered_s": got["covered_s"], "severe_complete": got["severe_complete"]}
 
 
 def _severe_sources(rows: list[dict], cut: list[dict], rank) -> tuple[list[dict], int]:

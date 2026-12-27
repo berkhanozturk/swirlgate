@@ -10,7 +10,7 @@ from tests.test_brain import GRANTS, LINK, Sent
 from tests.web_util import env, viewer  # noqa: F401
 
 HEALTH = {"status", "doctor", "ipv6", "updates", "backup", "snapshots", "storage", "services", "uplink"}
-ALERTS = {"alerts", "scans", "events", "actions"}
+ALERTS = {"alerts", "scans", "events", "actions", "host_view"}
 
 try:
     from fastapi.testclient import TestClient
@@ -156,7 +156,7 @@ def tool_names(client, token):
 def test_tools_list_differs_by_mode(brain_env):
     admin, bc, conn, sent = brain_env
     token = paired_token(brain_env)
-    own = {"heartbeat", "mode_get", "mode_set", "report", "brain_config"}
+    own = {"heartbeat", "wait", "mode_get", "mode_set", "report", "brain_config"}
     assert tool_names(bc, token) == own | HEALTH | ALERTS | {"notify", "maintain"} | {"config", "history"}
     assert call(bc, token, "mode_set", {"mode": "monitoring", "reason": "odd scan"})["result"]["isError"] is False
     assert tool_names(bc, token) == own | HEALTH | ALERTS | {"notify", "maintain"} | {"config", "history", "leases", "neighbours", "dns_queries", "counters"}

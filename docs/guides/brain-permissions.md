@@ -1,6 +1,8 @@
 # The brain: modes, permissions and limits
 
-What may the brain see and do, who changes its mode, and what can it never do? This page covers the groups and modes, the mode rules, the four tools that change something and their limits. The other pages are listed in [the map of the guide](brain.md#the-pages).
+What may the brain see and do, who changes its mode, and what can it never do? This page covers the groups and modes, the
+mode rules, the six tools that change something and their limits. The other pages are listed in [the map of the
+guide](brain.md#the-pages).
 
 ## Modes and permissions
 
@@ -8,12 +10,14 @@ What the brain may see and do is not up to the brain, and not up to what it is t
 you tick on **Add-ons → Brain → Permissions**: eleven **groups** of tools, in three **modes**. The mode the
 brain is in decides which groups it has. The firewall shows the brain only the tools of those groups
 (`tools/list`) and refuses a call to any other, so a model that was talked into something still finds
-no tool to do it with. Such a refusal is audited as `mcp.refused.<tool>`; for the four act tools it is
+no tool to do it with. Such a refusal is audited as `mcp.refused.<tool>`; for the six act tools it is
 `brain.refused` with the rule `group`. Either is one row a minute per tool, and the other refusals of that minute
 are one `× N more in that minute` row (see [What the brain can do](#what-the-brain-can-do-and-what-it-never-can)).
 
-Whatever is ticked, a paired brain always has its own five tools: `heartbeat`, `mode_get`, `mode_set`,
+Whatever is ticked, a paired brain always has its own six tools: `heartbeat`, `wait`, `mode_get`, `mode_set`,
 `report` and `brain_config` (its settings, without the model's key, see [The API key](brain-model.md#the-api-key)).
+`wait` is how the agent hears that there is something to look at: it answers *that* something changed, never what, the
+agent does not offer it to the model, and it is in no audit row.
 
 ### The groups
 
@@ -28,13 +32,18 @@ Whatever is ticked, a paired brain always has its own five tools: `heartbeat`, `
 | `notify` | say | Send you a message through your [notification](notifications.md) channels | — |
 | `propose` | draft | Prepare a list of noisy Suricata rules when you ask for one ([Rules to silence](#rules-to-silence)). Off until you tick it | rule names and counts |
 | `maintain` | act | Refresh block lists, feeds and update lists | — |
-| `block` | act | Block an address for a limited time | — |
+| `block` | act | Block an address, or one path of a device, for a limited time | — |
 | `isolate` | act | Cut a device off the network for a limited time | — |
 
 *Read* groups look, *say* groups talk to you, the *draft* group prepares something you may apply, *act* groups change something. The three marked
 **activity data** show what the people and devices on your network do: give them to a model you run yourself.
 Which tools each group holds is listed in the [MCP guide](mcp.md#groups); ticking a group never adds a
 tool the version does not have.
+
+One tool belongs to several groups. `host_view` is everything the firewall knows about **one** inside address in one
+answer, and each group adds its own section: `devices` the lease, the MAC and whether the device is protected or a tester,
+`alerts` the newest Suricata alerts with their ports and the timed actions, `traffic` the outside peers from Zeek's log, `dns` the
+names it asked for. A section whose group the mode lacks is left out and named.
 
 ### The three modes
 
@@ -62,6 +71,47 @@ defense = ["health", "config", "alerts", "notify", "maintain", "devices", "dns",
 
 A brain that was just switched on starts in `management`. The permissions can be set, and have to be applied, before it is
 switched on.
+
+### Logs of a triggered device
+
+The brain sees least in `management`, and that is where most incidents begin. Under the permissions there is one checkbox for
+that, **off until you tick it**: *While a device is triggered, its logs are shared with the model …, whatever the mode
+grants.* In the file it is
+
+```toml
+[brain]
+incident_reads = true        # default: false
+```
+
+With it, `host_view` of a **triggered** device holds every section in any mode. No other device and no other tool is
+opened by it.
+
+**What "triggered" means.** The firewall decides, from its own data; nothing the brain says is a reason. One of these is
+enough:
+
+| Trigger | When |
+|---|---|
+| Suricata | at least one alert of severity 1, the highest, from or to the device in the last 15 minutes |
+| Scan | in Zeek's summary of the last 10 minutes the device is over the [scan thresholds](brain-monitoring.md#the-thresholds-are-yours-to-set) (by default 10 inside hosts, or 50 ports of one, and 70 % of its connections without an answer) |
+| Failed sign-ins | at least 10 failed sign-ins to this box from the device within 5 minutes (`login_failures`, `login_window_minutes`), the last of them in the last 15 minutes |
+
+The numbers in force stand under the checkbox. A source that is off (no Suricata, no Zeek) triggers nothing, and the box's own
+addresses are never triggered.
+
+**What is shared:** the device's alerts, its connections, the DNS names it asked for and its lease, and the timed actions on
+it, for the last 15 minutes unless the brain asks for up to 60. A connection that is still open is
+[not among them](brain-monitoring.md#what-the-model-starts-with).
+
+**For how long:** until 15 minutes after the last trigger. For a scan it ends about 10 minutes after the scan did, because
+that is how far Zeek's summary reaches.
+
+**Where you see it.** The first such read of a device writes one row `brain.incident_read` in the audit trail, with the
+address, the sections and the reason: *192.0.2.21: device, connections, dns — Suricata alert of severity 1*. It is on the
+**Audit** page (and in the `events` tool); the Brain page does not list it. As long as the device stays triggered there is no
+second row. When the audit trail cannot be written, nothing is opened.
+
+**With a model outside your network** these logs go to that provider. The checkbox then says so and names the host, the
+[confirmation of an outside model](brain-model.md#a-hosted-model) lists it, and `swirlgate doctor` (`brain-model`) keeps saying it.
 
 ### Who changes the mode
 
@@ -153,8 +203,8 @@ switched on.
   does not count as the incident's look.
 
     When the isolation **ends** — by itself, or by your release — the brain
-  acts again only on evidence **newer than that end**, as for any device: in defense the rule isolates (for its own
-  30 minutes: the doubling follows only the brain's own chain of actions), below defense you get the one *NOT
+  acts again only on evidence **newer than that end**, as for any device: in defense the rule isolates (five
+  minutes first, as always, then its own 30: the doubling follows only the brain's own chain of actions), below defense you get the one *NOT
   isolated* message; evidence from before the end never acts or tells against it.
 
     So: one more message each time an isolation of the device ends, on all three paths (the verdict's, the rule for
@@ -345,6 +395,8 @@ The tools of each group are listed, with their answers, in the [MCP guide](mcp.m
   [Zeek](zeek.md#what-the-brain-uses): per inside address, what it did to other inside hosts in the last 10 minutes), `events` (the audit trail, from a mark it hands back) and `actions`
   (timed blocks and isolations).
 - **`traffic`**: `counters`, bytes per network and per device — activity data.
+- **`host_view`**, with any of `alerts`, `devices`, `dns` and `traffic`: one device in
+  [one answer](mcp.md#one-host-in-one-answer), at most 30 times a minute.
 
 Every answer is small: lists are capped (and say `truncated`), there are no raw log lines. Text that a
 device or a rule chose reaches the model marked as **untrusted**, and the agent treats it as text, never
@@ -369,7 +421,7 @@ Without the group in the current mode the two tools do not exist for the brain, 
 ## What the brain can do, and what it never can
 
 Without the `maintain`, `block` and `isolate` groups the brain only looks and talks. With them ticked for
-its current mode (see [Modes and permissions](#modes-and-permissions)) it gets four tools that change
+its current mode (see [Modes and permissions](#modes-and-permissions)) it gets six tools that change
 something. Each is only what a button in the console already does, and each is checked by the firewall
 exactly as it checks a person's request, with limits on top. A mode that lacks the group does not list
 the tool at all.
@@ -377,22 +429,29 @@ the tool at all.
 | Tool | Group | What it does |
 |---|---|---|
 | `block_ip` | `block` | Blocks one address for a number of minutes (default 30) with a reason of 1 to 200 characters. A [timed action](firewall.md#timed-actions): the kernel ends it, nobody has to remember. |
+| `block_pair` | `block` | Closes the path between one inside address and one outside address (or an outside prefix), both ways, for a number of minutes, with a reason; everything else of the device goes on. Tied to the address: a device that takes another one is not covered. Protected hosts and testers are refused as either end. The agent uses it only for a verdict of a model at the level `full` ([the three actions](brain-defense.md#the-three-actions)). |
 | `isolate_device` | `isolate` | Cuts one device (by MAC address) off the network for a number of minutes, with a reason, in both directions: also from the devices on the box's other bridged LAN ports, and from what the box routes or sends to it (not from those behind a separate switch; [Firewall](firewall.md#timed-actions)). It still gets an address by DHCP. |
+| `action_extend` | `block` or `isolate` | Lets a running action **the brain itself started** run longer, for a number of minutes from now, with a reason. Never shorter, and the action's whole length stays within `max_action_minutes`. This is how a verdict carries on the rules' [five-minute hold](brain-defense.md#the-five-minute-hold). |
 | `action_release` | `block` or `isolate` | Ends early an action **the brain itself started**, with a reason. An action a person started is refused. |
 | `maintain` | `maintain` | One of three chores: refresh the DNS block lists, refresh the block feeds, refresh the update lists. The same as the console's buttons. |
 
+`block_pair`, `action_extend` and the agent's own `wait` are there only for an agent (`swirlagent`) of version 0.0.67 or
+newer: an older one does not know them and would hand them to its model, so the firewall neither lists them to it nor takes a
+call.
+
 ### The limits
 
-- **A rate.** At most `actions_per_hour` (1-200, default 20) blocks and isolations in any rolling hour.
-  The count is the brain's own rows in the actions ledger (`brain:<name>`) from the last 3600 seconds; an
-  action it released early still counts, one a person started does not. Each action is placed on the box's own steady clock (the firewall writes down when each
-  started, in the same step that records the action), so a clock that is set a year ahead or back does not drop it from
-  the hour or keep it longer: it leaves the window an hour after it started. Over a reboot an action keeps the age it
-  had when the firewall last looked, and the time the box was off counts as nothing, so a clock that boots ahead does not
-  forget it; one the record does not name counts for an hour from the first time the firewall sees it. Past the limit the brain is told
-  when the next one is possible, and you get one urgent notification from the firewall, naming the device it
-  did not act on: *NOT isolated aa:b3:06:63:a0:c6 (address 192.0.2.180): the brain reached its action limit —
-  a person should isolate it* (for a block: *NOT blocked 203.0.113.77: … a person should block it*).
+- **A rate.** At most `actions_per_hour` (1-200, default 20) blocks and isolations in any rolling hour; a closed path counts
+  as a block. The count is the brain's own rows in the actions ledger (`brain:<name>`) from the last 3600 seconds; an action
+  it released early still counts, one a person started does not, and lengthening one is not a new action. Each action is
+  placed on the box's own steady clock (the firewall writes down when each started, in the same step that records the
+  action), so a clock that is set a year ahead or back does not drop it from the hour or keep it longer: it leaves the
+  window an hour after it started. Over a reboot an action keeps the age it had when the firewall last looked, and the time
+  the box was off counts as nothing, so a clock that boots ahead does not forget it; one the record does not name counts for
+  an hour from the first time the firewall sees it. Past the limit the brain is told when the next one is possible, and you
+  get one urgent notification from the firewall, naming the device it did not act on: *NOT isolated aa:b3:06:63:a0:c6
+  (address 192.0.2.180): the brain reached its action limit — a person should isolate it* (for a block: *NOT blocked
+  203.0.113.77: … a person should block it*).
 
     It comes once
   an hour per device (and again when an isolation or block of it has ended since; never while an isolation of its MAC
@@ -406,13 +465,15 @@ the tool at all.
   asks once more at the ceiling, and its report says both (*30 min was refused (lifetime): 10 min is the
   firewall's ceiling*). The brain knows the ceiling (`brain_config` hands it over with the hourly rate), tells the
   model, and its rules and the model's default ask for 30 minutes or the ceiling when that is lower. A ceiling
-  below 30 minutes therefore shortens every isolation. `swirlgate validate` and the doctor's `brain-limits` check
+  below 30 minutes therefore shortens every isolation, and one below 10 also switches off the rules'
+  [five-minute hold](brain-defense.md#the-five-minute-hold). An action that is lengthened stays within the ceiling with its
+  whole length, so asking again and again gets no further. `swirlgate validate` and the doctor's `brain-limits` check
   warn about it when `block` or `isolate` is granted.
 - **An action that ends while the attack goes on is started again.** With the default 30-minute action: an
   isolated device sends nothing that reaches the brain, so its incident closes after 15 quiet minutes, long before
   the isolation ends. When the attacker keeps going for hours, each 30-minute isolation ends and the brain isolates it
-  again within about a minute, with a new incident and a new message each time; the brain does not lengthen it (for
-  one device attacking around the clock, about 48 isolations and 48 messages from the brain a day, plus the
+  again within about a minute, with a new incident and a new message each time; the brain does not lengthen the action that
+  ran (for one device attacking around the clock, about 48 isolations and 48 messages from the brain a day, plus the
   firewall's own).
 
     Doubling applies only while the incident is still open when the action ends: an
@@ -420,7 +481,8 @@ the tool at all.
   incident while the device is held (a block of an outside address, an address the isolation does not cover). Then
   the incident is a case again at the first round after the end: the rule for attacks on protected hosts acts first,
   then the model looks; the new action is twice as long as the one that ended (5, 10, 20 … minutes), up to
-  `max_action_minutes` or 240 minutes, whichever is lower, and the brain sends no message of its own for it: the firewall's "Isolated … (the brain)" message is the
+  `max_action_minutes` or 240 minutes, whichever is lower (a rule's hold is five minutes every time, and its lengthening is
+  what grows), and the brain sends no message of its own for it: the firewall's "Isolated … (the brain)" message is the
   signal.
 
     Each start again needs fresh evidence after the previous action started; someone who sends traffic as a
@@ -486,7 +548,7 @@ name and client id keep coming back on new MACs, isolate by hand and look for th
 - At the hourly limit, one urgent *NOT isolated …: the brain reached its action limit — a person should
   isolate it* through your [notification](notifications.md) channels for each device it did not act on (once
   an hour per device, at most 20 an hour for the box).
-- A refusal of one of the four tools is an audit row, `brain.refused`, with the actor `brain:<name>` and the
+- A refusal of one of the six tools is an audit row, `brain.refused`, with the actor `brain:<name>` and the
   detail `<tool>: <rule> — <what the brain was told>`. The same refusal (same tool and rule) is written once a
   minute; the ones after it in that minute are counted and written as one row, `× N more in that minute`, by the brain's
   first call after that minute or when the console stops (a brain that falls silent leaves it until then).
@@ -494,12 +556,12 @@ name and client id keep coming back on new MACs, isolate by hand and look for th
     A refused call is not also an `mcp.call.<tool>` row; a successful one is,
   every time.
 
-    The rules are `group` (the mode does not grant it), `arguments` (a bad shape, a missing or too long
+    The rules are `group` (the mode does not grant it), `agent` (the agent's version is too old for the tool), `arguments` (a bad shape, a missing or too long
   reason, an unknown task), `lifetime` (above `max_action_minutes`), `limit` (the hourly rate), `tester` (a
   declared tester, or the other half of its device by its lease), `protected`
   (the engine refused the target; the list itself is not repeated to the brain), `engine` (any other
   refusal of the engine, for instance an address that is already covered), `helper` (the root helper did
-  not answer), `not_own` and `unknown` (`action_release` on an action it did not start, or that does not
+  not answer), `not_own` and `unknown` (`action_release` or `action_extend` on an action it did not start, or that does not
   exist), and `cooldown` (a `maintain` task repeated within 10 minutes), and `refusals` (the cut-off above). The reason of `action_release`
   is kept in the audit trail only (`brain.release`), not on the Actions page.
 

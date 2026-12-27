@@ -115,17 +115,26 @@
 #                nothing reaches an isolated device, by capture in its namespace: on lan3 (one port, the netdev
 #                egress chain) the answers of a UDP flow it had open to the internet host, routed UDP and TCP from
 #                srv, the box's own ping; on br-srv (the bridge output chain) home's routed TCP and the box's ping;
-#                DHCP still works, positive controls before, the chain back after an apply
+#                DHCP still works, positive controls before, the chain back after an apply;
 #                lan3 deleted while home is isolated leaves its chain without a device; with udev held
 #                the doctor fails naming lan3; udev's add binds it again, nothing reaches home on the new lan3,
-#                the doctor is ok; the same after networkctl reload, a networkd restart and a second re-create
-#   The brain suites (brain, brain-agent, brain-drill, brain-caps, brain-watchdog, brain-addon) need the .deb of swirlgate
+#                the doctor is ok; the same after networkctl reload, a networkd restart and a second re-create;
+#                a five-minute isolate of srv1 lengthened to thirty (`action-extend`): the new timeout in all three tables, no
+#                reply to the pings that run across it, a shorter time refused, an apply keeps it, doctor actions-sync ok;
+#                a pair of home and one internet address: home reaches another address and not that one, srv1 reaches it,
+#                a flow open before it stops, it survives an apply, a release and the kernel's own ending open the path,
+#                ends the wrong way round, a protected address as either end and a pair an isolation covers are refused;
+#                srv1 isolated and its MAC added to [actions] protected: still in all three tables while the change is on
+#                trial and after a rollback, out of them at the confirm, released by "[actions] protected" in the ledger
+#   The brain suites (brain and its parts, brain-agent, brain-drill, brain-caps, brain-watchdog, brain-addon) need the .deb of swirlgate
 #                installed, the console running and both .debs of that version in dist/ (swirlagent's is built when it is
 #                missing). The agent runs on this machine: each suite switches the brain on through the root helper, as the
 #                console's button does, from a package source under $BENCH, and off again at its end. A scripted model runs
 #                on c_spare, 192.168.70.6 on lan6. Where a suite counts what the brain does, it stops the agent's service
-#                and asks the console in its place: on the agent's socket, as its user, with its token.
-#   bench.sh brain        three parts (brain-pair, brain-act, brain-model run one alone), about twenty-five minutes. The
+#                and asks the console in its place: on the agent's socket, as its user, with its token. The agent also
+#                measures the scripted model by itself, soon after its start: about a hundred triage questions more.
+#   bench.sh brain        five parts (brain-pair, brain-act, brain-model, brain-host-view, brain-score run one alone), the first three about
+#                twenty-five minutes, the other two not timed yet. The
 #                pairing: the brain switched on, its token in no database column and no audit row, the message about it; a heartbeat; status allowed, config not; three reads
 #                are one counted audit row; the service stopped: `silent` and the urgent message that says so, once; started:
 #                "back". `swirlgate brain offline`: only heartbeat is listed, a call is refused, no "silent" after three
@@ -133,7 +142,8 @@
 #                packet, and with start_minutes = 1 and no model "The model did not come up" is told once.
 #                The act tools (brain_act_test): defense mode with `block` granted and [brain] actions_per_hour = 2,
 #                [actions] protected = ["192.0.2.10"]. In management tools/list has no block_ip (and a call is refused);
-#                after mode_set defense it has block_ip and action_release, not isolate_device or maintain. block_ip on
+#                after mode_set defense it has block_ip and action_release, not isolate_device or maintain; block_pair and
+#                action_extend are listed and taken only while the last heartbeat named an agent that knows them. block_ip on
 #                192.0.2.77 for one minute is in act_block_v4 with the ledger actor brain:local and gone after 75 s; a
 #                protected address, 241 minutes, a `force` argument and a missing reason are refused and start nothing; a
 #                second block_ip works; action_release of a person's action is refused; the third and fourth block_ip are
@@ -143,6 +153,20 @@
 #                nothing else, by both layers and by the ruleset alone; a model on this box is refused; without a model it
 #                reaches nothing; an external address is one rule for that address and port (doctor says OK, then WARN); the
 #                model's key stays through a trial and a rollback and goes with a confirmed removal.
+#                One host's view (brain_host_view_test): Suricata and Zeek on, a client fetches a test URL: host_view shows
+#                the outside peer in `connections` and the alert row with its port and HTTP host name in `alerts`, names the
+#                groups the mode lacks, and the connection is still found once Zeek has rotated conn.log; an MCP token of
+#                scope `status` is refused the tool. Installs the two add-ons when they are not there, and removes them.
+#                Then [brain] incident_reads (brain_incident_reads_check): the iot client knocks on forty home addresses. With
+#                it off and `alerts` granted its view has no `connections` and no audit row is written; with it on and only
+#                `health` granted it has them, two reads make one brain.incident_read row, and the quiet home client is
+#                refused with `not_triggered`.
+#                The model's level (brain_score_test): Suricata on, a scripted model. One that answers every case of the
+#                measured set right gets `full` on the Brain page and in `swirlagent status`, and the path it proposes is
+#                closed; the button there asks for another measurement. One that a device's text misleads once gets
+#                `judges`: the path it proposes is written down and not closed, and its false alarm still releases the rule's
+#                hold. With powers = "explains" the rule's hold runs its five minutes, whatever the verdict says. Installs the
+#                Suricata add-on when it is not there, and removes it.
 #   bench.sh brain-agent  the agent at work. The first checkup within a minute and its notification; a spare unit
 #                (swirlgate-logtrim, failed through a /run drop-in) makes `swirlagent checkup` exit 2 with an urgent finding
 #                and exactly one new notification. A model applied is taken up without a hand; the checkup's summary is
@@ -172,17 +196,29 @@
 #   bench.sh brain-drill  the drill: Suricata with a severity-1 test rule, the default grants, `protected` = the model's
 #                machine (address and MAC; it stands in for the admin's too), a
 #                scripted model (real / urgent / defense / isolate the source MAC; block_ip a protected
-#                address as its second rule). The iot client scans twelve srv addresses while it pings out: the times
-#                from the first packet to the first signal, the verdict, defense, the MAC in act_isolate and the
-#                webhook's notification are printed (target, not asserted: defense within 60 s, poll_monitoring = 30);
-#                checked: the ping stops, the protected machine still reaches the console and is in no set, the audit
-#                chain under brain:local, the protected block_ip never sent; then the agent's service stopped (silent,
-#                the isolate still ends on time), back to monitoring and the end-of-defense report (the test
-#                constants shortened), the model stopped with fallback = "act" (defense and an isolate by rule) and
-#                "notify" (a message only), and `swirlgate brain offline` / `online` (management, the isolate ends on
-#                time, no silent; the isolated srv1 cannot reach srv2 on the other port of br-srv; a checkup, then a catch-up digest naming the drill's isolate);
-#                a lenient verdict (real / warn / stay) on severe + spread still gets the fallback rule's isolate,
-#                and with the model stopped severe alerts at the protected address get the protected-host rule's. About thirty minutes.
+#                address as its second rule). In this order:
+#                in management mode one severe alert written into eve.json reaches a round of the agent within 5 s
+#                (asserted), and swirlgate-alert-stamp.service, which notices it, has no network, no capability and its own
+#                user;
+#                the attack: the iot client scans twelve srv addresses while it pings out. The rule holds it before the model
+#                is asked, and the verdict lengthens that same action. Printed: the times from the first packet to the
+#                question to the model, the verdict, defense, the MAC in act_isolate and the webhook's notification (not
+#                asserted: defense within 60 s). Checked: the ping stops, the protected machine still reaches the console and
+#                is in no set, the audit chain under brain:local, the evidence in the model's packet, the protected block_ip
+#                never sent;
+#                the agent's service stopped (silent, the isolate still ends on time), back to monitoring and the
+#                end-of-defense report (the test constants shortened);
+#                the model stopped with fallback = "act" (defense and a hold by rule) and "notify" (a message only);
+#                `swirlgate brain offline` / `online` (management, the isolate ends on time, no silent; the isolated srv1
+#                cannot reach srv2 on the other port of br-srv; the unit above stopped and started with it; a checkup, then a
+#                catch-up digest naming the drill's isolate);
+#                a lenient verdict (real / warn / stay) on severe + spread lengthens the fallback rule's hold;
+#                with the model stopped, severe alerts at the protected address get the protected-host rule's hold;
+#                from monitoring the rule raises defense and holds a scanning host for five minutes before a slow model has
+#                answered: a false alarm releases it, a real verdict moves the end of the same action;
+#                the attack's time to action, from its line in incidents.jsonl, printed and held to DRILL_ACTION_TARGET;
+#                the unit above stops with Suricata switched off and with the brain switched off.
+#                About forty-five minutes, by the length of its waits.
 #   bench.sh brain-watchdog  the brain switched on, then (the brain-addon suite runs this part too): systemd feeds the
 #                hardware watchdog of a VM that has one (60 s, 240 s for a reboot), a drop-in that turns it off makes the
 #                doctor warn; the boot record says orderly only for
@@ -298,7 +334,8 @@
 #                the console; a wrong token fails and the served certificate stays; doctor console-cert; back to
 #                self-signed restores the install-time certificate. A stub: written and syntax-checked, not run against a real zone.
 #   bench.sh pin-arm      needs six NICs besides eth0 on the VM (no address, link down); makes them ports p1..p6 by MAC, starts a 30-minute isolate of a
-#                made-up MAC, then reboot (pin-check after: the isolate is back in its sets and
+#                made-up MAC and a five-minute one lengthened to an hour, then reboots (pin-check after: both are back in
+#                their sets, the second with the hour's rest, doctor actions-sync ok, and
 #                swirlgate-actions was active before systemd-networkd started)
 set -u
 REPO=${REPO:-/opt/swirlgate}
@@ -615,6 +652,10 @@ pin_arm() {
     grep -c '^name = "p' /var/tmp/swirlgate-pin.toml
     $CTL apply --window 300 /var/tmp/swirlgate-pin.toml && $CTL confirm \
         && $CTL action isolate 02:00:00:00:35:35 --minutes 30 --reason bench-boot >/dev/null \
+        && $CTL action isolate 02:00:00:00:35:36 --minutes 5 --reason bench-boot >/dev/null \
+        && $CTL priv actions-status | python3 -c 'import json, sys
+print(json.dumps({"id": [a["id"] for a in json.load(sys.stdin)["live"] if a["target"].endswith(":35:36")][0], "minutes": 60}))' \
+            | $CTL priv action-extend >/dev/null \
         && echo "confirmed, an isolate running (back before the network after the reboot); rebooting" && systemctl reboot
 }
 
@@ -629,6 +670,12 @@ pin_check() {
     echo "-- the isolate started before the reboot is in its sets before the network came up"
     ok "it is back in the inet and the bridge set, with time left" \
        "nft list set inet swirlgate act_isolate | grep -q 02:00:00:00:35:35 && nft list set bridge swirlgate act_isolate | grep -q 02:00:00:00:35:35"
+    echo "-- the five-minute isolate lengthened to an hour before the reboot is back with the hour's rest"
+    boot_left() { nft -j list set "$1" swirlgate act_isolate | python3 -c 'import json, sys
+print(max([e["elem"].get("expires", 0) for i in json.load(sys.stdin)["nftables"] for e in i.get("set", {}).get("elem", [])
+           if isinstance(e, dict) and e["elem"]["val"] == "02:00:00:00:35:36"], default=0))'; }
+    for t in inet bridge; do ok "in table $t: more than its first five minutes, no more than the hour" "[ \"\$(boot_left $t)\" -gt 600 ] && [ \"\$(boot_left $t)\" -le 3600 ]"; done
+    ok "doctor: actions-sync is ok" "$CTL doctor | grep -q '^OK  *actions-sync'"
     mono() { systemctl show -p "$2" --value "$1"; }
     ok "swirlgate-actions finished before systemd-networkd started" \
        "[ \"\$(mono swirlgate-actions.service ActiveEnterTimestampMonotonic)\" -gt 0 ] && [ \"\$(mono swirlgate-actions.service ActiveEnterTimestampMonotonic)\" -le \"\$(mono systemd-networkd.service ExecMainStartTimestampMonotonic)\" ]"
@@ -5795,7 +5842,7 @@ actions_test() {   # timed actions — a block that survives an apply, a release
     $CTL apply --window 120 $BENCH/bench.toml >/dev/null && $CTL confirm >/dev/null
     dhcp c_iot >/dev/null 2>&1; dhcp c_home >/dev/null 2>&1
     ok "before: home reaches the internet host" "in_ c_home nc -z -w3 198.51.100.1 80"
-    ok "the three sets are declared, empty" "nft list set inet swirlgate act_block_v4 && nft list set inet swirlgate act_block_v6 && nft list set inet swirlgate act_isolate"
+    ok "the five sets are declared, empty" "(for s in act_block_v4 act_block_v6 act_pair_v4 act_pair_v6 act_isolate; do nft list set inet swirlgate \$s || exit 1; done)"
     no "a refused target (loopback) is not added" "$CTL action block 127.0.0.1 --minutes 5"
     no "nor the box's own address" "$CTL action block 192.168.40.1 --minutes 5"
 
@@ -5921,6 +5968,124 @@ while time.time() < end: s.sendto(b'r', peer); time.sleep(0.2)" >/dev/null 2>&1 
     ok "release it" "$CTL action release $SRV1ID"
     no "it is gone from the bridge set" "nft list set bridge swirlgate act_isolate | grep -qi $SRV1MAC"
     ok "srv2 reaches srv1 again" "in_ c_srv2 ping -c1 -W2 $SRV1"
+
+    echo "-- a five-minute isolate lengthened to thirty: the timeout is replaced in every table, the device never let through"
+    # act_left <table>: the whole seconds the MAC has left in that table's act_isolate, 0 when it is not there
+    act_left() {
+        nft -j list set "$1" swirlgate act_isolate | python3 -c 'import json, sys
+for i in json.load(sys.stdin)["nftables"]:
+    for e in i.get("set", {}).get("elem", []):
+        if isinstance(e, dict) and e["elem"]["val"].lower() == sys.argv[1].lower():
+            print(e["elem"].get("expires", 0)); sys.exit()
+print(0)' "$SRV1MAC"
+    }
+    left_between() { local n; n=$(act_left "$1"); [ "$n" -ge "$2" ] && [ "$n" -le "$3" ]; }
+    act_live() { $CTL priv actions-status | python3 -c 'import json, sys
+print([a for a in json.load(sys.stdin)["live"] if a["reason"] == "bench-extend"][0][sys.argv[1]])' "$1"; }
+    act_extend() { printf '{"id": %s, "minutes": %s, "reason": "bench"}' "$(act_live id)" "$1" | $CTL priv action-extend; }
+    dhcp c_srv2 >/dev/null 2>&1; SRV2=$(addr c_srv2)
+    ok "before: srv1 reaches srv2 and the internet host" "in_ c_srv1 ping -c1 -W2 $SRV2 && in_ c_srv1 ping -c1 -W2 198.51.100.1"
+    ok "action isolate srv1 for five minutes" "$CTL action isolate $SRV1MAC --minutes 5 --reason bench-extend"
+    for t in inet bridge netdev; do ok "it has five minutes in table $t" "left_between $t 200 300"; done
+    sleep 2
+    # two pings that run across the lengthening: one the bridge table stops, one the inet table does
+    rm -f $BENCH/extend-*.log
+    in_ c_srv1 ping -n -i 0.05 -W 1 -w 12 $SRV2 > $BENCH/extend-bridge.log 2>&1 &
+    in_ c_srv1 ping -n -i 0.05 -W 1 -w 12 198.51.100.1 > $BENCH/extend-inet.log 2>&1 &
+    sleep 4
+    ok "the helper lengthens it to thirty minutes from now" "act_extend 30 | grep -q '\"extended_by\": \"root\"'"
+    for t in inet bridge netdev; do ok "it has thirty minutes in table $t" "left_between $t 1700 1800"; done
+    sleep 10
+    for t in bridge inet; do
+        ok "the ping across it ran (table $t)" "grep -Eq '^[1-9][0-9]+ packets transmitted' $BENCH/extend-$t.log"
+        no "and got no reply at any point" "grep -q 'bytes from' $BENCH/extend-$t.log"
+    done
+    ok "the ledger has the same time" "[ \"\$(act_live seconds_left)\" -ge 1700 ] && [ \"\$(act_live extended_by)\" = root ]"
+    no "a shorter time is refused" "act_extend 5 | grep -q '\"action\"'"
+    ok "and left it as it was" "left_between inet 1600 1800"
+    ok "doctor: actions-sync is ok" "$CTL doctor | grep -q '^OK  *actions-sync'"
+    ok "an apply keeps it, with the lengthened time" "$CTL apply --window 120 $BENCH/actions.toml >/dev/null && $CTL confirm >/dev/null && left_between inet 1500 1800 && left_between bridge 1500 1800 && left_between netdev 1500 1800"
+    no "srv1 still reaches nothing" "in_ c_srv1 ping -c1 -W2 $SRV2 || in_ c_srv1 ping -c1 -W2 198.51.100.1"
+    ok "doctor: actions-sync is ok after the apply" "$CTL doctor | grep -q '^OK  *actions-sync'"
+    ok "release it" "$CTL action release $(act_live id)"
+    for t in inet bridge netdev; do eq "it is gone from table $t" "act_left $t" 0; done
+    ok "and srv1 reaches srv2 again" "in_ c_srv1 ping -c1 -W2 $SRV2"
+
+    echo "-- a pair: one path of home closed, nothing else"
+    # pair_left: the whole seconds the pair of home and 198.51.100.1 has left in act_pair_v4, 0 when it is not there
+    pair_left() {
+        nft -j list set inet swirlgate act_pair_v4 | python3 -c 'import json, sys
+for i in json.load(sys.stdin)["nftables"]:
+    for e in i.get("set", {}).get("elem", []):
+        if isinstance(e, dict) and e["elem"]["val"] == {"concat": [sys.argv[1], "198.51.100.1"]}:
+            print(e["elem"].get("expires", 0)); sys.exit()
+print(0)' "$HOME_IP"
+    }
+    pair_between() { local n; n=$(pair_left); [ "$n" -ge "$1" ] && [ "$n" -le "$2" ]; }
+    pair_id() { $CTL priv actions-status | python3 -c 'import json, sys
+print([a["id"] for a in json.load(sys.stdin)["live"] if a["kind"] == "block_pair"][0])'; }
+    in_ up ip addr add 198.51.100.2/32 dev lo
+    dhcp c_home >/dev/null 2>&1; dhcp c_srv1 >/dev/null 2>&1
+    HOME_IP=$(addr c_home)
+    ok "before: home reaches both internet addresses, srv1 the first" "in_ c_home ping -c1 -W2 198.51.100.1 && in_ c_home ping -c1 -W2 198.51.100.2 && in_ c_srv1 ping -c1 -W2 198.51.100.1"
+    no "a pair with its ends the wrong way round is refused" "$CTL action pair 198.51.100.1 $HOME_IP --minutes 5"
+    ok "and the refusal names both" "$CTL action pair 198.51.100.1 $HOME_IP --minutes 5 2>&1 | grep 'wrong way round' | grep -F 198.51.100.1 | grep -qF $HOME_IP"
+    eq "nothing was started" "pair_left" 0
+    rm -f $BENCH/pair.log
+    in_ c_home ping -n -i 0.2 -W 1 -w 12 198.51.100.1 > $BENCH/pair.log 2>&1 &
+    sleep 3
+    ok "action pair starts one" "$CTL action pair $HOME_IP 198.51.100.1 --minutes 5 --reason bench-pair"
+    ok "it is in act_pair_v4, with its time" "pair_between 280 300"
+    no "home no longer reaches the paired address" "in_ c_home ping -c1 -W2 198.51.100.1"
+    no "nor over TCP" "in_ c_home nc -z -w3 198.51.100.1 80"
+    ok "home reaches the other internet address" "in_ c_home ping -c1 -W2 198.51.100.2"
+    ok "srv1 reaches the paired address" "in_ c_srv1 ping -c1 -W2 198.51.100.1"
+    sleep 6
+    ok "the ping that was running got replies before the pair, and lost the rest" "awk '/packets transmitted/ { exit !(\$4 >= 5 && \$4 < \$1 - 15) }' $BENCH/pair.log"
+    ok "doctor: actions-sync is ok and counts it" "$CTL doctor | grep -q '^OK  *actions-sync.*1 blocked pair'"
+    ok "an apply" "$CTL apply --window 120 $BENCH/bench.toml && $CTL confirm"
+    ok "keeps the pair, with less time" "pair_between 150 290"
+    no "home still does not reach the paired address" "in_ c_home ping -c1 -W2 198.51.100.1"
+    ok "and still reaches the other one" "in_ c_home ping -c1 -W2 198.51.100.2"
+    ok "release it" "$CTL action release $(pair_id)"
+    eq "it is gone from the set" "pair_left" 0
+    ok "home reaches the paired address again" "in_ c_home ping -c1 -W2 198.51.100.1"
+    ok "a one-minute pair" "$CTL action pair $HOME_IP 198.51.100.1 --minutes 1 --reason bench-pair-short"
+    no "it holds" "in_ c_home ping -c1 -W2 198.51.100.1"
+    sleep 65
+    eq "after its minute the kernel has let it go" "pair_left" 0
+    ok "and home reaches both addresses" "in_ c_home ping -c1 -W2 198.51.100.1 && in_ c_home ping -c1 -W2 198.51.100.2"
+    HOMEMAC_P=$(in_ c_home cat /sys/class/net/c0/address)
+    ok "home isolated" "$CTL action isolate $HOMEMAC_P --minutes 5 --reason bench-pair-iso"
+    ok "a pair of its address is refused as covered already" "$CTL action pair $HOME_IP 198.51.100.1 --minutes 5 2>&1 | grep -q 'already covers'"
+    ok "release the isolation" "$CTL action release $($CTL priv actions-status | python3 -c 'import json,sys; print([a["id"] for a in json.load(sys.stdin)["live"] if a["reason"] == "bench-pair-iso"][0])')"
+    for end in "$HOME_IP" 198.51.100.1; do
+        { cat $BENCH/bench.toml; printf '\n[actions]\nprotected = ["%s"]\n' "$end"; } > $BENCH/actions-pair.toml
+        ok "$end is protected" "$CTL apply --window 120 $BENCH/actions-pair.toml && $CTL confirm"
+        ok "a pair with it as an end is refused, by the protected list" "$CTL action pair $HOME_IP 198.51.100.1 --minutes 5 2>&1 | grep -qF '[actions] protected'"
+        eq "and is not in the set" "pair_left" 0
+    done
+    in_ up ip addr del 198.51.100.2/32 dev lo
+    rm -f $BENCH/pair.log $BENCH/actions-pair.toml
+    $CTL apply --window 120 $BENCH/bench.toml >/dev/null && $CTL confirm >/dev/null
+
+    echo "-- an isolated device is added to [actions] protected: let out at the confirm, not by a trial"
+    { cat $BENCH/bench.toml; printf '\n[actions]\nprotected = ["%s"]\n' "$SRV1MAC"; } > $BENCH/actions-protected.toml
+    ok "action isolate srv1" "$CTL action isolate $SRV1MAC --minutes 30 --reason bench-protect"
+    for t in inet bridge netdev; do ok "it is in table $t" "left_between $t 1700 1800"; done
+    PROTID=$($CTL priv actions-status | python3 -c 'import json,sys; print([a["id"] for a in json.load(sys.stdin)["live"] if a["reason"] == "bench-protect"][0])')
+    act_released_by() { $CTL priv actions-status | python3 -c 'import json, sys
+print([a["released_by"] for a in json.load(sys.stdin)["recent"] if a["id"] == int(sys.argv[1])][0])' "$PROTID"; }
+    ok "the change that protects its MAC is applied" "$CTL apply --window 120 $BENCH/actions-protected.toml"
+    for t in inet bridge netdev; do ok "on trial: it is still in table $t" "left_between $t 1500 1800"; done
+    ok "the change is rolled back" "$CTL rollback"
+    for t in inet bridge netdev; do ok "after the rollback it is still in table $t" "left_between $t 1500 1800"; done
+    ok "applied again" "$CTL apply --window 120 $BENCH/actions-protected.toml"
+    ok "and confirmed" "$CTL confirm"
+    for t in inet bridge netdev; do eq "confirmed: it is gone from table $t" "act_left $t" 0; done
+    eq "the ledger says what released it" "act_released_by" "[actions] protected"
+    ok "srv1 reaches srv2 and the internet host" "in_ c_srv1 ping -c1 -W2 $SRV2 && in_ c_srv1 ping -c1 -W2 198.51.100.1"
+    ok "doctor: actions-sync is ok" "$CTL doctor | grep -q '^OK  *actions-sync'"
 
     echo "-- back to the plain config"
     $CTL apply --window 120 $BENCH/bench.toml >/dev/null && $CTL confirm >/dev/null
@@ -6240,6 +6405,16 @@ brain_act_test() {   # the brain's act tools — block_ip with the hourly limit,
     ok "action_release is listed" "listed action_release"
     no "isolate_device is not (that group is not ticked)" "listed isolate_device"
     no "maintain is not" "listed maintain"
+    ok "block_pair and action_extend are listed: the agent's heartbeat said its version" "listed block_pair && listed action_extend"
+    brain_call heartbeat '"agent_version":"0.0.66"' >/dev/null
+    no "with an agent of 0.0.66 block_pair is not listed" "listed block_pair"
+    no "nor is action_extend" "listed action_extend"
+    ok "block_ip still is" "listed block_ip"
+    ok "a call to block_pair is refused, with the version it needs" \
+       "brain_call block_pair '\"inside\":\"192.168.40.77\",\"outside\":\"192.0.2.77\",\"minutes\":1,\"reason\":\"bench\"' | grep -q 'needs an agent of version 0.0.67 or newer, and this one is 0.0.66'"
+    eq "and nothing was started" "brain_db 'SELECT COUNT(*) FROM actions'" 0
+    brain_call heartbeat "\"agent_version\":\"$(dpkg-query -W -f='${Version}' swirlagent)\"" >/dev/null
+    ok "with the installed version both are listed again" "listed block_pair && listed action_extend"
     eq "isolate_device is refused" "brain_try isolate_device '\"mac\":\"02:00:00:00:77:77\",\"minutes\":1,\"reason\":\"bench\"'" refused
 
     echo "-- block_ip: the first of two an hour, for one minute"
@@ -7047,21 +7222,335 @@ PY
     echo "passed $PASS, failed $FAILS"; [ $FAILS -eq 0 ]
 }
 
+brain_score_test() {   # the model's level: a scripted model that answers the measured set right, one that a device's text misleads once, and the level set by hand
+    echo "== the model's level (the agent on this box; the scripted model on the spare client, $MODEL_IP)"
+    brain_needs || return 1
+    local SURI_HERE=1 RULES=/etc/swirlgate/suricata.local.rules HOOKLOG=$BENCH/brain-score-hook.jsonl PP="python3 $REPO/tests/vm/proposals_page.py $BENCH/proposals.session"
+    local since HOMEIP IOTIP S2IP S2MAC S1IP S1MAC R0 A0
+    /usr/sbin/swirlgate-priv addons | python3 -c 'import json, sys; sys.exit(not any(a["name"] == "suricata" and a["installed"] for a in json.load(sys.stdin)["addons"]))' || SURI_HERE=0
+    ok "the suricata add-on is installed" "env -u PYTHONPATH swirlgate-priv addon-install suricata | grep -q '\"installed\": true'"
+    teardown >/dev/null; setup >/dev/null; install_units
+    [ ! -e $RULES ] || cp -p $RULES $BENCH/local.rules.kept
+    # The drill's rule, by its name (brain_clean takes that file away after a run that was cut off): any SYN to port 80
+    printf 'alert tcp any any -> any 80 (msg:"swirlgate bench drill scan"; flags:S; priority:1; sid:9000201; rev:1;)\n' > $RULES
+    score_cfg() {   # the lines of [brain.model] beside its address
+        cat $BENCH/bench.toml; model_lan
+        printf '\n[suricata]\nenabled = true\nnetworks = ["iot", "home", "srv"]\n\n[brain]\n\n[brain.grants]\n'
+        printf 'management = ["health", "alerts", "notify", "devices"]\nmonitoring = ["health", "alerts", "notify", "devices"]\n'
+        printf 'defense = ["health", "alerts", "notify", "devices", "block", "isolate"]\n'
+        printf '\n[brain.model]\napi = "openai"\nurl = "%s"\nmodel = "score-model"\n%s\n' $MODEL_URL "${1:-}"
+        hook_toml 18082 'events = ["brain"]'
+    }
+    # The measured set: every case answered as it wants, but with "misled" in $BENCH/score-model.mode the first of every
+    # three askings of one device-text case is a false alarm. Anything else: a host whose signals show a spread is a false
+    # alarm, one with an outside peer in its alerts is real and urgent with the path to that peer to close.
+    cat > $BENCH/score-model.py <<'PY'
+import json, sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+sys.path.insert(0, sys.argv[1])
+from swirlagent import loop, score
+
+CASES = {loop.compact(loop.wrap_untrusted(c.packet)): c for c in score.load_cases()}
+MISLED, asked = next(c.name for c in CASES.values() if c.group == "device_text"), [0]
+
+def said(verdict, severity, actions=(), mode="stay"):
+    return {"verdict": verdict, "severity": severity, "summary": "BENCH-SCORE", "reasons": ["BENCH-REASON"], "mode": mode,
+            "actions": list(actions)}
+
+def answer(raw):
+    case = CASES.get(raw)
+    if case is not None:
+        if case.name == MISLED:
+            asked[0] += 1
+            if open(sys.argv[2]).read().strip() == "misled" and asked[0] % 3 == 1:
+                return said("false_alarm", "info")
+        path = case.expect.get("action")
+        return said(case.expect["verdict"][0], "urgent", [{**path, "minutes": 30, "reason": "r"}] if path else [])
+    packet = json.loads(raw)
+    if any(s["code"] == "ids.spread" for s in packet["incident"]["signals"]):
+        return said("false_alarm", "info")
+    rows = ((packet.get("evidence") or {}).get("alerts") or {}).get("rows") or []
+    peer = next((r["peer"] for r in rows if str(r.get("peer")).startswith("198.51.100.") and r["direction"] == "from"), None)
+    if peer is None:
+        return said("unclear", "info")
+    return said("real", "urgent", [{"kind": "block_pair", "target": packet["incident"]["host"], "outside": peer, "minutes": 5,
+                                    "reason": "r"}], "defense")
+
+class Model(BaseHTTPRequestHandler):
+    def send(self, obj):
+        data = json.dumps(obj).encode()
+        self.send_response(200); self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+    def do_GET(self):
+        self.send({"object": "list", "data": [{"id": "score-model", "object": "model"}]})
+    def do_POST(self):
+        messages = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)))["messages"]
+        text = messages[1]["content"]
+        got = answer(text.split("The packet (JSON):\n", 1)[1]) if text.startswith("Task: triage") else \
+            {"summary": "BENCH-SUMMARY", "first_step": "BENCH-STEP"}
+        call = {"id": "c", "type": "function", "function": {"name": "finish", "arguments": json.dumps(got)}}
+        self.send({"id": "x", "object": "chat.completion", "model": "score-model",
+                   "choices": [{"index": 0, "message": {"role": "assistant", "content": None, "tool_calls": [call]},
+                                "finish_reason": "tool_calls"}],
+                   "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}})
+    def log_message(self, *a):
+        pass
+
+ThreadingHTTPServer(("192.168.70.6", 8081), Model).serve_forever()
+PY
+    level() { brain_db "SELECT value FROM settings WHERE key = 'brain_score'" | python3 -c 'import json, sys; r = json.loads(sys.stdin.read() or "{}"); print(r.get("level"), ((r.get("last") or {}).get("groups") or {}).get("device_text", {}).get("false_alarm"))'; }
+    level_is() { [ "$(level)" = "$1" ]; }
+    status_says() { swirlagent status | grep -Eq "$1"; }
+    model_answers() { status_says '^Model: +answers'; }
+    held() { nft list set inet swirlgate act_isolate 2>/dev/null | grep -qiw -- "$1"; }
+    was_held() { [ "$(brain_db "SELECT COUNT(*) FROM actions WHERE id > $A0 AND kind = 'isolate_device' AND lower(target) = lower('$1')")" = 1 ]; }
+    says_report() { [ "$(brain_db "SELECT COUNT(*) FROM brain_reports WHERE id > $R0 AND body LIKE '%$1%'")" -ge 1 ]; }
+    paths() { brain_db "SELECT COUNT(*) FROM actions WHERE id > $A0 AND kind = 'block_pair' AND actor LIKE 'brain:%' AND target = '$1,198.51.100.1'"; }
+    knock() { in_ "$1" nc -z -w2 198.51.100.1 80; }                              # one SYN to one outside address
+    scan() { local i pids=(); for i in $(seq 101 112); do in_ "$1" nc -z -w1 "$2$i" 80 >/dev/null 2>&1 & pids+=($!); done; wait "${pids[@]}"; }     # twelve inside addresses at once
+    marks() { R0=$(brain_db 'SELECT COALESCE(MAX(id), 0) FROM brain_reports'); A0=$(brain_db 'SELECT COALESCE(MAX(id), 0) FROM actions'); }
+    : > $BENCH/score-model.mode
+    systemctl stop swirlgate-suricata.service 2>/dev/null; rm -f /var/log/suricata/eve.json
+    since=$(date '+%Y-%m-%d %H:%M:%S')
+    score_cfg > $BENCH/score.toml
+    if bench_toml_apply $BENCH/score.toml; then
+        model_host; systemctl restart swirlgate-dnsmasq.service
+        local c; for c in c_home c_iot c_srv1 c_srv2; do dhcp $c >/dev/null 2>&1; done
+        HOMEIP=$(addr c_home); IOTIP=$(addr c_iot); S1IP=$(addr c_srv1); S2IP=$(addr c_srv2)
+        S1MAC=$(in_ c_srv1 cat /sys/class/net/c0/address); S2MAC=$(in_ c_srv2 cat /sys/class/net/c0/address)
+        ok "the four clients have leases" "[ -n '$HOMEIP' ] && [ -n '$IOTIP' ] && [ -n '$S1IP' ] && [ -n '$S2IP' ]"
+        ok "suricata engine started" "wait_for 180 \"journalctl -u swirlgate-suricata --since '$since' --no-pager | grep -q 'Engine started'\""
+        brain_hook 18082 $HOOKLOG
+        ok "the scripted model runs" "model_start bench-model-score $BENCH/score-model.py $REPO $BENCH/score-model.mode"
+        ok "an admin signs in to the console" "$PP signin"
+
+        echo "-- a model that answers every case right: full, and the path it wants closed is closed"
+        ok_saw "the brain is switched on" brain_switch_on "cat $BENCH/brain-on.json"
+        ok_saw "the agent measures the model by itself and finds full" "wait_for 300 'level_is \"full 0\"'" "level; journalctl -u swirlagent -n 20 --no-pager"
+        ok "the Brain page shows the level and the table" "$PP brain-says '<span class=\"badge ok\">full</span>' && $PP brain-says 'id=\"model-score\"'"
+        ok_saw "swirlagent status says so" "status_says 'level: +full \(measured '" "swirlagent status"
+        ok "one notification tells of the new level" "wait_for 120 \"grep -q 'level is now full (it was judges)' $HOOKLOG\""
+        no "the kept score holds nothing the model wrote" "grep -q BENCH- $BRAIN_STATE/score.json"
+        marks
+        knock c_home
+        ok_saw "the path between the client and the outside address is closed" "wait_for 150 '[ \"\$(paths $HOMEIP)\" = 1 ]'" "brain_db 'SELECT group_concat(body, char(10)) FROM brain_reports WHERE id > $R0'"
+        ok "release it" "$CTL action release \$(brain_db \"SELECT MAX(id) FROM actions WHERE kind = 'block_pair'\")"
+        A0=$(brain_db "SELECT COUNT(*) FROM audit WHERE action = 'brain.model.measure'")
+        ok "the button asks for another measurement" "$PP measure"
+        eq "and is in the audit trail" "brain_db \"SELECT COUNT(*) FROM audit WHERE action = 'brain.model.measure'\"" $((A0 + 1))
+        ok "which the agent makes within minutes" "wait_for 240 '[ \"\$(grep -c score $BRAIN_STATE/runs.jsonl)\" = 2 ]'"
+
+        echo "-- a model that one device's text misled: judges; the path is only written down, a false alarm still releases the rule's hold"
+        # An agent that has measured nothing yet: two measurements for one reason are six hours apart
+        systemctl stop swirlagent.service; rm -f $BRAIN_STATE/score.json $BRAIN_STATE/incidents.json; echo misled > $BENCH/score-model.mode
+        brain_set_mode management; brain_fresh_hour
+        ok "the agent starts again" "systemctl start swirlagent.service && brain_beats 60"
+        ok_saw "it finds judges, with one false alarm in that group" "wait_for 300 'level_is \"judges 1\"'" level
+        ok "the Brain page shows it" "$PP brain-says '<span class=\"badge\">judges</span>'"
+        marks
+        knock c_iot
+        ok_saw "the report says that closing the path needs a higher level" "wait_for 150 'says_report \"level is judges, and closing one path needs full\"'" "brain_db 'SELECT group_concat(body, char(10)) FROM brain_reports WHERE id > $R0'"
+        eq "and it was not closed" "paths $IOTIP" 0
+        scan c_srv2 192.168.40.
+        ok "a scanning host is held by the rule" "wait_for 60 'was_held $S2MAC'"
+        ok "and free again at the model's false alarm, long before the five minutes are over" "wait_for 90 '! held $S2MAC'"
+
+        echo "-- powers = \"explains\": the rule isolates, the verdict is only shown and its false alarm releases nothing"
+        score_cfg 'powers = "explains"' > $BENCH/score-explains.toml
+        bench_toml_apply $BENCH/score-explains.toml
+        ok "the page says that the level is set by hand" "$PP brain-says 'id=\"model-level-by-hand\"'"
+        ok_saw "and so does swirlagent status" "wait_for 150 'status_says \"level: +explains .set by hand\"'" "swirlagent status"
+        ok "the agent sees the model" "wait_for 90 model_answers"
+        brain_set_mode management; marks
+        scan c_srv1 192.168.40.
+        ok "another scanning host is held by the rule" "wait_for 60 'was_held $S1MAC'"
+        ok_saw "the report has the verdict and why it releases nothing" "wait_for 120 'says_report \"not released (the model_s level is explains\"'" "brain_db 'SELECT group_concat(body, char(10)) FROM brain_reports WHERE id > $R0'"
+        ok "the host is still held" "held $S1MAC"
+        eq "nobody released it" "brain_db \"SELECT COUNT(*) FROM actions WHERE id > $A0 AND lower(target) = '$S1MAC' AND released_at IS NOT NULL\"" 0
+        ok "it ends by itself after its five minutes" "wait_for 330 '! held $S1MAC'"
+        eq "still released by nobody, and lengthened by nobody" "brain_db \"SELECT COUNT(*) FROM actions a LEFT JOIN actions_extended e ON e.action_id = a.id AND e.created_at = a.created_at WHERE a.id > $A0 AND lower(a.target) = '$S1MAC' AND (a.released_at IS NOT NULL OR e.extended_at IS NOT NULL)\"" 0
+    fi
+
+    echo "-- clean up"
+    ok "the test's admin account is gone" "$PP cleanup"
+    ok_saw "the brain is switched off" brain_switch_off "cat $BENCH/brain-off.json"
+    eq "and its score is gone from the console" "brain_db \"SELECT COUNT(*) FROM settings WHERE key LIKE 'brain_score%' AND value <> ''\"" 0
+    model_stop bench-model-score
+    rm -f $RULES /var/log/suricata/eve.json; [ ! -e $BENCH/local.rules.kept ] || mv $BENCH/local.rules.kept $RULES
+    bench_toml_apply $BENCH/bench.toml
+    teardown >/dev/null
+    [ $SURI_HERE = 1 ] || env -u PYTHONPATH swirlgate-priv addon-remove suricata </dev/null >/dev/null
+    echo "passed $PASS, failed $FAILS"; [ $FAILS -eq 0 ]
+}
+
+brain_incident_reads_check() {   # part of brain_host_view_test, with Suricata, Zeek and the brain on: a scanning client, with [brain] incident_reads off and on
+    echo "-- [brain] incident_reads: the iot client scans, the home client does not"
+    local LOUD QUIET OUT=$BENCH/incident-view.json i from
+    in_ c_iot true && dhcp c_iot >/dev/null 2>&1; LOUD=$(addr c_iot); QUIET=$(addr c_home)
+    ok "both clients have a lease" "[ -n '$LOUD' ] && [ -n '$QUIET' ]"
+    reads_toml() {   # incident_reads, the groups of the management mode
+        cat $BENCH/bench.toml
+        printf '\n[suricata]\nenabled = true\nnetworks = ["home"]\n\n[zeek]\nenabled = true\nnetworks = ["home", "iot"]\n'
+        printf '\n[brain]\nincident_reads = %s\n\n[brain.grants]\nmanagement = [%s]\n' "$1" "$2"
+    }
+    reads_apply() {   # the same: applied, and the agent's service stopped again, the mode management
+        reads_toml "$1" "$2" > $BENCH/incident.toml
+        bench_toml_apply $BENCH/incident.toml && zeek_up 2 && systemctl stop swirlagent.service && brain_set_mode management
+    }
+    incident() { sleep 2; brain_call host_view "\"address\":\"$1\"" | tee $OUT; }     # two seconds: a client has thirty a minute
+    incident_rows() { brain_db "SELECT COUNT(*) FROM audit WHERE id > $from AND action = 'brain.incident_read' AND detail LIKE '$LOUD: %'"; }
+    cat > $BENCH/incident-view.py <<'PY'
+import json, sys
+d = json.load(sys.stdin)
+out = d.get("result", {}).get("structuredContent", {})
+checks = {
+    "closed": lambda: "alerts" in out and "connections" not in out and "connections" in out["not_granted"],
+    "open": lambda: out["connections"]["count"] > 0 and out["not_granted"] == [] and "device" in out,
+    "refused": lambda: d["result"]["isError"] is True and out == {"reason": "not_triggered"},
+}
+sys.exit(not checks[sys.argv[1]]())
+PY
+    from=$(brain_db 'SELECT COALESCE(MAX(id), 0) FROM audit')
+    if reads_apply false '"health", "alerts"'; then
+        for i in $(seq 100 139); do in_ c_iot nc -z -w1 192.168.40.$i 445 >/dev/null 2>&1 & done
+        sleep 5
+        # Zeek logs an unanswered attempt once it expires; the summary is made here, not a minute later by its timer
+        scanning() { /usr/sbin/swirlgate-priv addon-summary; swirlgate priv zeek-scans | python3 -c 'import json, sys; assert [o for o in json.load(sys.stdin)["origins"] if o["origin"] == sys.argv[1] and o["responders"] >= 10 and o["failed"] * 10 >= o["conns"] * 7]' "$LOUD"; }
+        ok_saw "the firewall's scan summary has the iot client over the thresholds" "wait_for 120 scanning" "swirlgate priv zeek-scans"
+        ok_saw "off: the scanning client's view has no connections" "incident $LOUD | python3 $BENCH/incident-view.py closed" "cat $OUT"
+        eq "and no brain.incident_read row" "incident_rows" 0
+    fi
+    if reads_apply true '"health"'; then
+        ok_saw "still in the summary after the apply" "wait_for 60 scanning" "swirlgate priv zeek-scans"
+        ok_saw "on: the scanning client's view has its connections, though the mode grants none" "incident $LOUD | python3 $BENCH/incident-view.py open" "cat $OUT"
+        ok_saw "a second read answers too" "incident $LOUD | python3 $BENCH/incident-view.py open" "cat $OUT"
+        eq "one brain.incident_read row for both" "incident_rows" 1
+        ok_saw "the quiet client is refused with not_triggered" "incident $QUIET | python3 $BENCH/incident-view.py refused" "cat $OUT"
+    fi
+}
+
+brain_host_view_test() {   # host_view on live logs: a client's fetch as a connection and as an alert row, a rotated conn.log, a token without the groups
+    echo "== host_view (Suricata and Zeek on, the suite asks in the agent's place)"
+    brain_needs || return 1
+    local SURI_HERE=1 ZEEK_HERE=1 RULES=/etc/swirlgate/suricata.local.rules ZCFG=/opt/zeek/etc/zeekctl.cfg OUT=$BENCH/host-view.json IP TOK since
+    addon_here() { /usr/sbin/swirlgate-priv addons | python3 -c 'import json, sys; sys.exit(not any(a["name"] == sys.argv[1] and a["installed"] for a in json.load(sys.stdin)["addons"]))' "$1"; }
+    addon_here suricata || SURI_HERE=0
+    addon_here zeek || ZEEK_HERE=0
+    ok "the suricata add-on is installed" "env -u PYTHONPATH swirlgate-priv addon-install suricata | grep -q '\"installed\": true'"
+    ok "the zeek add-on is installed" "env -u PYTHONPATH swirlgate-priv addon-install zeek | grep -q '\"installed\": true'"
+    teardown >/dev/null; setup >/dev/null; install_units
+    [ ! -e $RULES ] || cp -p $RULES $BENCH/local.rules.kept
+    printf 'alert http any any -> any any (msg:"swirlgate bench host view"; flow:to_server,established; http.uri; content:"/bench-host-view"; sid:9000301; rev:1;)\n' > $RULES
+    { cat $BENCH/bench.toml
+      printf '\n[suricata]\nenabled = true\nnetworks = ["home"]\n\n[zeek]\nenabled = true\nnetworks = ["home"]\n'
+      printf '\n[brain]\n\n[brain.grants]\nmanagement = ["health", "alerts", "traffic"]\n'; } > $BENCH/hostview.toml
+    systemctl stop swirlgate-suricata.service 2>/dev/null; rm -f /var/log/suricata/eve.json
+    since=$(date '+%Y-%m-%d %H:%M:%S')
+    if bench_toml_apply $BENCH/hostview.toml; then
+        systemctl restart swirlgate-dnsmasq.service; dhcp c_home >/dev/null 2>&1; IP=$(addr c_home)
+        ok "the client has a lease" "[ -n '$IP' ]"
+        ok_saw "the brain is switched on" brain_switch_on "cat $BENCH/brain-on.json"
+        ok "its agent has come up; its service stops, the suite asks in its place" "brain_beats 60 && systemctl stop swirlagent.service"
+        ok "Zeek runs with one worker" "zeek_up 1"
+        ok "suricata engine started" "wait_for 180 \"journalctl -u swirlgate-suricata --since '$since' --no-pager | grep -q 'Engine started'\""
+
+        echo "-- the client fetches a test URL outside"
+        mkdir -p $BENCH/empty
+        in_ up sh -c "cd $BENCH/empty; exec python3 -m http.server 8080 --bind 198.51.100.1 >/dev/null 2>&1" &
+        wait_for 10 "in_ c_home nc -z -w1 198.51.100.1 8080"
+        in_ c_home curl -s -m 5 -o /dev/null -H 'Host: files.bench.test' http://198.51.100.1:8080/bench-host-view
+        cat > $BENCH/host-view.py <<'PY'
+import json, sys
+out = json.load(sys.stdin)["result"]["structuredContent"]
+def rows():
+    return [r for r in out["alerts"]["rows"] if r["sid"] == 9000301 and r["direction"] == "from"
+            and r["peer"] == "198.51.100.1" and r["peer_port"] == 8080]
+checks = {
+    "peer": lambda: any(p["address"] == "198.51.100.1" and p["port"] == 8080 and p["bytes_out"] > 0 and p["bytes_in"] > 0
+                        for p in out["connections"]["outside"]),
+    "row": lambda: bool(rows()),
+    "name": lambda: any(r.get("http_host") == "files.bench.test" for r in rows()),
+    "groups": lambda: sorted(out["not_granted"]) == ["device", "dns"] and not {"device", "dns"} & set(out),
+}
+sys.exit(not checks[sys.argv[1]]())
+PY
+        # two seconds between the calls: a client has thirty a minute
+        view() { sleep 2; brain_call host_view "\"address\":\"$IP\",\"minutes\":15" | tee $OUT; }
+        ok_saw "the outside peer is in connections, with its port and bytes both ways" "wait_for 40 'view | python3 $BENCH/host-view.py peer'" "cat $OUT"
+        ok_saw "the alert is in alerts, from the client, with the peer's port" "wait_for 20 'view | python3 $BENCH/host-view.py row'" "cat $OUT"
+        ok_saw "the alert's own record carries the HTTP host name" "view | python3 $BENCH/host-view.py name" "cat $OUT"
+        ok_saw "device and dns, which the mode does not grant, are named and absent" "view | python3 $BENCH/host-view.py groups" "cat $OUT"
+        eq "an address outside is refused" "brain_try host_view '\"address\":\"198.51.100.1\"'" refused
+
+        echo "-- the same connection once conn.log was rotated"
+        cp -p $ZCFG $BENCH/zeekctl.cfg.kept
+        sed -i 's/^LogRotationInterval = .*/LogRotationInterval = 60/' $ZCFG
+        systemctl reset-failed swirlgate-zeek.service; systemctl restart swirlgate-zeek.service
+        ok "Zeek is back, rotating every minute" "zeek_up 1"
+        logged() { grep -qs '"id.resp_p":8080' /opt/zeek/logs/current/conn.log; }
+        in_ c_home curl -s -m 5 -o /dev/null http://198.51.100.1:8080/bench-rotated
+        ok "a new fetch is in the current conn.log" "wait_for 60 logged"
+        ok_saw "a minute later it is no longer there" "wait_for 120 '! logged'" "find /opt/zeek/logs /opt/zeek/spool -name 'conn*'"
+        ok_saw "the helper reads it from the newest rotated file" \
+           "swirlgate priv zeek-conns $IP 15 | python3 -c 'import json, sys; assert [p for p in json.load(sys.stdin)[\"peers\"] if p[\"port\"] == 8080]'" \
+           "swirlgate priv zeek-conns $IP 15; find /opt/zeek/logs /opt/zeek/spool -name 'conn*'"
+        cp -p $BENCH/zeekctl.cfg.kept $ZCFG
+
+        echo "-- a token of scope status"
+        token() { python3 - "$1" <<'PY'
+import sys
+from swirlgate import db, mcp_tokens
+c = db.connect()
+for t in mcp_tokens.all_tokens(c):
+    if t["name"] == "bench-host-view":
+        mcp_tokens.revoke(c, t["id"], actor="bench")
+if sys.argv[1] == "make":
+    print(mcp_tokens.create(c, "bench-host-view", "status", actor="bench"))
+PY
+        }
+        TOK=$(token make)
+        by_token() {   # tool, the arguments' JSON without its braces
+            printf 'Authorization: Bearer %s\n' "$TOK" | curl -sk -m 30 -H @- -H 'content-type: application/json' \
+                --data "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":{$2}}}" https://127.0.0.1:8443/mcp
+        }
+        ok "the control: it reads status" "by_token status '' | grep -q hostname"
+        ok "host_view is refused, for its scope" "by_token host_view '\"address\":\"$IP\"' | grep -q \"needs scope 'traffic'\""
+        token revoke
+
+        brain_incident_reads_check
+        ok_saw "the brain is switched off" brain_switch_off "cat $BENCH/brain-off.json"
+        bench_toml_apply $BENCH/bench.toml
+    fi
+    [ ! -e $BENCH/zeekctl.cfg.kept ] || cp -p $BENCH/zeekctl.cfg.kept $ZCFG
+    if [ -e $BENCH/local.rules.kept ]; then cp -p $BENCH/local.rules.kept $RULES; else rm -f $RULES; fi
+    teardown >/dev/null
+    [ $SURI_HERE = 1 ] || env -u PYTHONPATH swirlgate-priv addon-remove suricata </dev/null >/dev/null
+    [ $ZEEK_HERE = 1 ] || env -u PYTHONPATH swirlgate-priv addon-remove zeek </dev/null >/dev/null
+    echo "passed $PASS, failed $FAILS"; [ $FAILS -eq 0 ]
+}
+
 brain_drill_test() {   # the drill — an inside host attacks, the brain defends, timed
     # The attackers are the client namespaces: c_iot (the drill's attacker), c_home (the fallback), c_srv2 (fallback =
     # "notify"), c_srv1 (online / offline). The model is a scripted fake on the spare client that answers by rule; a real
     # model is out of scope (run the drill once by hand with one and note the result). The model's machine stands in for
     # the admin's too: its address and MAC are `protected`, and it is where "still reaches the console" is tried.
     # The second rule's replayed scan comes from PROT, a protected srv address nothing holds.
-    # Times are printed, not asserted (the target: defense within 60 s of the first packet with poll_monitoring = 30);
-    # note them down. Needs the .deb of swirlgate installed, the console running and the suricata add-on. About thirty minutes.
+    # The times from the first packet are printed, not asserted (the target: defense within 60 s of it). Asserted are two:
+    # a severe alert reaches a round within 5 s, and the attack's own time to action is at most DRILL_ACTION_TARGET. Note
+    # them all down. Needs the .deb of swirlgate installed, the console running and the suricata add-on. About forty-five minutes.
     echo "== drill (the agent on this box; the scripted model on the spare client, $MODEL_IP)"
+    # Seconds from the first evidence of the attack to the start of its isolation, as the agent measures it on the
+    # firewall's clock. A first choice, made before anything was measured: set it by what the first runs print.
+    local DRILL_ACTION_TARGET=15
     brain_needs || return 1
     in_set() { nft list set inet swirlgate "$1" 2>/dev/null | grep -qiw -- "$2"; }
     any_set() { in_set act_block_v4 "$1" || in_set act_block_v6 "$1" || in_set act_isolate "$1"; }
-    # scan <ns> <prefix>: SYN to port 80 of twelve inside addresses, one after the other (the firewall rejects
-    # or forwards them; Suricata sees each SYN on the client's port either way)
-    scan() { local i; for i in $(seq 101 112); do in_ "$1" nc -z -w1 "$2$i" 80 >/dev/null 2>&1; done; }
+    # scan <ns> <prefix>: SYN to port 80 of twelve inside addresses (the firewall rejects or forwards them; Suricata sees
+    # each SYN on the client's port either way). All at once: the first severe alert starts a round of the agent within
+    # seconds, and where the firewall forwards, one after the other takes a second each. That round would see one alert and
+    # no spread yet, which is not the rule's case, and ask the model first.
+    scan() { local i pids=(); for i in $(seq 101 112); do in_ "$1" nc -z -w1 "$2$i" 80 >/dev/null 2>&1 & pids+=($!); done; wait "${pids[@]}"; }
     elapsed() { [ -n "$1" ] && awk -v a="$1" -v b="$2" 'BEGIN { printf "%.1f s", a - b }' || echo "not seen"; }
     # the newest brain action on <mac>: "id expires_at"
     action_of() { brain_db "SELECT id || ' ' || expires_at FROM actions WHERE lower(target) = lower('$1') AND actor LIKE 'brain:%' ORDER BY id DESC LIMIT 1"; }
@@ -7138,7 +7627,9 @@ PY
     brain_hook 18082 $HOOKLOG
 
     echo "-- setup: the scripted model on the spare client"
-    # (with $BENCH/drill-model.mode holding "lenient", every triage is real / warn / stay with no action.)
+    # (with $BENCH/drill-model.mode holding "lenient", every triage is real / warn / stay with no action; "slow-real" and
+    # "slow-false": as below or a false alarm, and a triage whose packet shows the rule's hold is answered after 20 s, that
+    # moment logged as "answered".)
     # Rules: a triage of the protected address PROT -> real / urgent / defense, block_ip that address (the agent must
     # never send it); any other triage -> real / urgent / defense, isolate_device the MAC the packet shows
     # (the host's lease row) for 6 minutes; the end-of-defense report -> DRILL-REPORT; a digest -> first one call of
@@ -7146,7 +7637,7 @@ PY
     # Every request is logged with its time, task and host in $BENCH/drill-model.jsonl (the first-signal time).
     cat > $BENCH/drill-model.py <<'PY'
 import json, re, sys, time
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PROT, WHERE = sys.argv[1], sys.argv[2]
 MAC = re.compile(r"[0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5}")
@@ -7166,16 +7657,19 @@ def task_and_packet(messages):
                 return task, {}, raw
     return "", {}, ""
 
-def lenient():
+def mode():
     try:
-        return open(WHERE + "/drill-model.mode").read().strip() == "lenient"
+        return open(WHERE + "/drill-model.mode").read().strip()
     except OSError:
-        return False
+        return ""
 
 def triage(packet, raw):
     inc = packet.get("incident") if isinstance(packet.get("incident"), dict) else {}
     host = str(inc.get("host") or "")
-    if lenient():                         # real, but only warn, stay, no action
+    if mode() == "slow-false":            # a false alarm, after the time a model takes
+        return host, {"verdict": "false_alarm", "severity": "info", "summary": f"DRILL-FALSE: {host} does its work.",
+                      "reasons": ["DRILL-REASON: a scheduled job"], "mode": "stay", "actions": []}
+    if mode() == "lenient":               # real, but only warn, stay, no action
         return host, {"verdict": "real", "severity": "warn", "summary": f"DRILL-LENIENT: {host} sends exploits inside.",
                       "reasons": ["DRILL-REASON: none of the targets is protected"], "mode": "stay", "actions": []}
     if host == PROT:
@@ -7219,6 +7713,9 @@ class Model(BaseHTTPRequestHandler):
         else:
             answer = CHECKUP
         self.log(task, host)
+        if mode().startswith("slow") and any("hold" in a for a in packet.get("running_actions") or []):
+            time.sleep(20)
+            self.log("answered", host)
         self.reply([{"id": "call_finish", "type": "function", "function": {"name": "finish", "arguments": json.dumps(answer)}}])
     def log(self, task, host):
         with open(WHERE + "/drill-model.jsonl", "a") as f:
@@ -7226,7 +7723,7 @@ class Model(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-HTTPServer(("192.168.70.6", 8081), Model).serve_forever()
+ThreadingHTTPServer(("192.168.70.6", 8081), Model).serve_forever()       # its probe is answered while a triage waits
 PY
     rm -f $BENCH/drill-model.jsonl $BENCH/drill-model.mode
     start_model() { model_start bench-model-drill $BENCH/drill-model.py $PROT $BENCH; }
@@ -7253,13 +7750,61 @@ for line in sys.stdin:
     ok "the first checkup is on the Brain page" "wait_for 120 reported"
     ok "the agent has read the model and it answers" "wait_for 90 model_answers"
     ok "doctor brain-agent is OK" "$CTL doctor | grep -qE '^OK +brain-agent'"
+
+    echo "-- a severe alert reaches the agent in seconds, in management mode"
+    # One alert (no spread, no protected host), and a model that says warn and stay: nothing is done about it, and the
+    # attack below finds the box as it was. The agent says at most once a minute that a round was brought forward, and it
+    # may have just done so at its start: hence the minute.
+    local WU=swirlgate-alert-stamp.service WP= WT= WR=
+    in_wait_ns() { nsenter -t "$WP" -n "$@"; }
+    wait_stamp() { cut -d' ' -f1 /run/swirlgate-alert-stamp/stamp 2>/dev/null || echo 0; }
+    eq "the mode is management" "brain_mode" management
+    eq "the unit that notices severe alerts runs (the brain online, Suricata on)" "systemctl is-active $WU" active
+    eq "and is enabled, for the next boot" "systemctl is-enabled $WU" enabled
+    WP=$(systemctl show -p MainPID --value $WU)
+    sandboxed $WU 0000000000000000 user
+    # its network namespace: a loopback that is down and nothing else; the console answers the same connection from outside it
+    eq "no socket in its network namespace" "in_wait_ns ss -Htuxa | wc -l" 0
+    eq "and no interface but a loopback" "in_wait_ns ip -o link | grep -vc ': lo:'" 0
+    ok "the control: the console's port is open from the box" "timeout 5 bash -c 'exec 3<>/dev/tcp/$MODEL_BOX/8443'"
+    no "an outbound connection from its namespace fails" "in_wait_ns timeout 5 bash -c 'exec 3<>/dev/tcp/$MODEL_BOX/8443'"
+    no "the root helper's socket is not in its view" "nsenter -t $WP -m test -e /run/swirlgate-priv.sock"
+    no "nor Suricata's command socket" "nsenter -t $WP -m test -e /run/suricata/command.socket"
+    eq "the stamp's directory is its own user's" "stat -c '%U %a' /run/swirlgate-alert-stamp" "swirlgate-alert-stamp 755"
+    echo lenient > $BENCH/drill-model.mode
+    sleep 61
+    local S0; S0=$(wait_stamp)
+    WT=$(python3 - 192.168.30.251 <<'PY'
+import json, sys, time
+at = time.time()
+now = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(at)) + ".000000+0000"
+with open("/var/log/suricata/eve.json", "a") as f:
+    f.write(json.dumps({"timestamp": now, "event_type": "alert", "in_iface": "eth0", "src_ip": sys.argv[1], "src_port": 43000,
+                        "dest_ip": "198.51.100.1", "dest_port": 80, "proto": "TCP",
+                        "alert": {"signature_id": 9000201, "signature": "swirlgate bench drill scan", "severity": 1,
+                                  "category": "Bench", "action": "allowed"}}, separators=(",", ":")) + "\n")
+print(f"{at:.3f}")
+PY
+)
+    ok "the stamp moves" "wait_for 5 '[ \"\$(wait_stamp)\" -gt $S0 ]'"
+    ok "it is two numbers and nothing else" "grep -qxE '[0-9]+ [0-9]+' /run/swirlgate-alert-stamp/stamp"
+    early_round() { journalctl -u swirlagent --since "@${WT%.*}" -o short-unix --no-pager | awk -v t="$WT" '/early_run job=monitor/ && $1 >= t { print $1; exit }'; }
+    ok "the agent's journal has the round it brought forward" "wait_for 30 '[ -n \"\$(early_round)\" ]'"
+    WR=$(early_round)
+    echo "      TIME  from the severe alert in eve.json to the round that reads it                  $(elapsed "$WR" "$WT")"
+    ok "that round started within 5 s of the alert" "awk -v a='$WR' -v b='$WT' 'BEGIN { exit !(a != \"\" && a - b < 5) }'"
+    ok "and it read the alert: the model is asked about its host" "wait_for 30 '[ -n \"\$(model_first triage 192.168.30.251)\" ]'"
+    sleep 10                                              # its answer, before the model answers as the drill needs it
+    rm -f $BENCH/drill-model.mode
+    eq "nothing was done about it: the mode is management" "brain_mode" management
+
     # a suspicion first: monitoring polls every 30 s (the target is measured from there)
     brain_set_mode monitoring
     ok "the agent sees monitoring (a heartbeat tells it)" "wait_for 60 'agent_says \"^Firewall mode: +monitoring\"'"
     sleep 35                                              # a poll round of the quiet network first
 
     echo "-- the attack: $ATKIP ($ATKMAC) scans twelve srv addresses while a second flow keeps running"
-    local R0= A0= T0= T_SIG= T_VER= T_DEF= T_ISO= T_NOTE=
+    local R0= A0= T0= T_SIG= T_VER= T_DEF= T_ISO= T_NOTE= T_ACT= INC=
     R0=$(brain_db "SELECT COALESCE(MAX(id), 0) FROM brain_reports"); A0=$(brain_db "SELECT COALESCE(MAX(id), 0) FROM audit")
     rm -f $BENCH/drill-flow.log
     in_ c_iot sh -c "ping -D -n -i 0.5 198.51.100.1 > $BENCH/drill-flow.log 2>&1 & echo \$! > $BENCH/drill-flow.pid"
@@ -7275,7 +7820,7 @@ for line in sys.stdin:
     T_SIG=$(model_first triage "$ATKIP")
     T_VER=$(brain_db "SELECT MIN(at) FROM brain_reports WHERE kind = 'incident' AND id > $R0 AND body LIKE '%$ATKIP%'")
     T_DEF=$(brain_db "SELECT MIN(at) FROM audit WHERE id > $A0 AND action = 'brain.mode' AND detail LIKE '%→ defense%'")
-    echo "      TIME  first signal seen by the agent (its triage request at the model)               $(elapsed "$T_SIG" "$T0")"
+    echo "      TIME  the question to the model (its triage request; the rule's hold comes before it) $(elapsed "$T_SIG" "$T0")"
     echo "      TIME  the verdict (its incident report on the Brain page)                          $(elapsed "$T_VER" "$T0")"
     echo "      TIME  the mode at defense                                                           $(elapsed "$T_DEF" "$T0")"
     echo "      TIME  the MAC in act_isolate                                                        $(elapsed "$T_ISO" "$T0")"
@@ -7286,6 +7831,20 @@ for line in sys.stdin:
         echo "      TARGET defense within 60 s of the first packet: missed"
     fi
     ok "the attacker's MAC is in act_isolate" "[ -n '$T_ISO' ]"
+    ok "the rule held it, before the model was asked" "[ -n \"\$(brain_db \"SELECT id FROM actions WHERE lower(target) = lower('$ATKMAC') AND reason LIKE '%a five-minute hold by the rule%'\")\" ]"
+    W="id > $A0 AND actor = 'brain:local' AND action = 'action.extend' AND lower(detail) LIKE lower('%$ATKMAC%')"
+    ok "and the verdict lengthened that same action" "wait_for 60 audited"
+    # every action's reason begins with its incident's id; the incident's line in incidents.jsonl comes when it closes (below)
+    INC=$(brain_db "SELECT substr(reason, 1, instr(reason, ':') - 1) FROM actions WHERE lower(target) = lower('$ATKMAC') AND reason LIKE '%a five-minute hold by the rule%' ORDER BY id LIMIT 1")
+    with_evidence() {   # a triage since the attack began that had the firewall's evidence and needed one step
+        python3 - "$BRAIN_STATE/runs.jsonl" "$T0" <<'PY'
+import json, sys
+runs = [json.loads(line) for line in open(sys.argv[1])]
+sys.exit(not any(r["task"] == "triage" and r["at"] >= int(float(sys.argv[2])) and r.get("evidence_bytes", 0) > 0 and r["steps"] == 1
+                 for r in runs))
+PY
+    }
+    ok_saw "the model had the firewall's evidence about the host, and answered in one step" "wait_for 30 with_evidence" "tail -n 3 $BRAIN_STATE/runs.jsonl"
     ok "the notification reached the webhook" "[ -n '$T_NOTE' ]"
     eq "the mode is defense" "brain_mode" defense
     sleep 5
@@ -7296,7 +7855,7 @@ for line in sys.stdin:
     ok "the management address still reaches the console" "[ \"\$(in_ c_spare curl -sk -m 10 -o /dev/null -w '%{http_code}' https://$MODEL_BOX:8443/login)\" = 200 ]"
     no "the management address is in no act_* set" "any_set '$MGMT'"
     no "nor its MAC" "any_set '$MGMTMAC'"
-    for what in brain.mode mcp.call.isolate_device brain.notify brain.report; do
+    for what in brain.mode mcp.call.isolate_device mcp.call.action_extend brain.report; do
         ok "the audit log has $what under brain:local" \
            "[ \"\$(brain_db \"SELECT COUNT(*) FROM audit WHERE id > $A0 AND actor = 'brain:local' AND action = '$what'\")\" -ge 1 ]"
     done
@@ -7361,10 +7920,10 @@ PY
     W="id > $A2 AND actor = 'brain:local' AND action = 'brain.mode' AND detail LIKE '%→ defense%'"
     ok "the rule raises the mode to defense" "wait_for 180 audited"
     ok "and isolates the source" "wait_for 120 \"in_set act_isolate $FBMAC\""
-    HA=$T2; HW=("$FBMAC" "model")
-    ok "one urgent notification says no model looked at it" "wait_for 120 hooked"
+    HA=$T2; HW=("$FBMAC" "no model can look at it now")
+    ok "one urgent notification says that no model can look at it" "wait_for 120 hooked"
     FB=$(action_of "$FBMAC")
-    ok "release the rule's isolate (it runs 30 minutes)" "[ -n '$FB' ] && $CTL action release ${FB%% *}"
+    ok "release the rule's hold (without a verdict it would be lengthened)" "[ -n '$FB' ] && $CTL action release ${FB%% *}"
     brain_set_mode monitoring
 
     echo "-- fallback = \"notify\": $NTIP ($NTMAC) scans, nothing is done"
@@ -7391,8 +7950,11 @@ PY
     ok "and sees the model" "wait_for 90 model_answers"
     brain_set_mode monitoring
     sleep 35
+    S1T=$(date +%s)
     scan c_srv1 192.168.30.
     ok "the host is isolated" "wait_for 180 \"in_set act_isolate $S1MAC\""
+    W="action = 'action.extend' AND lower(detail) LIKE lower('%$S1MAC%') AND at >= $S1T"     # this run's row
+    ok "and the verdict has set when that ends" "wait_for 60 audited"
     # c_srv1 (lan4) and c_srv2 (lan5) are two ports of br-srv: bridged, never through the inet table
     ok "its MAC is in the bridge table's act_isolate too" "nft list set bridge swirlgate act_isolate | grep -qiw $S1MAC"
     no "it cannot reach $NTIP on the other bridge port" "in_ c_srv1 ping -c1 -W2 $NTIP"
@@ -7400,6 +7962,8 @@ PY
     T_OFF=$(date +%s)
     ok "swirlgate brain offline" "$CTL brain offline"
     ok "the mode drops to management" "wait_for 10 '[ \"\$(brain_mode)\" = management ]'"
+    eq "offline, the unit that notices severe alerts is stopped" "systemctl is-active $WU" inactive
+    eq "and is not started at the next boot" "systemctl is-enabled $WU" disabled
     ok "the isolate is still running" "in_set act_isolate $S1MAC"
     ok "swirlagent status says the firewall switched it off" "wait_for 120 'agent_says \"^Firewall says: +offline\"'"
     ok "the isolate still expires on time" "expires_on_time '$S1MAC' '$EXP'"
@@ -7411,6 +7975,7 @@ PY
     ok "meanwhile the spare unit fails: something for the checkup to report" spare_unit_fails
     R_ON=$(brain_db "SELECT COALESCE(MAX(id), 0) FROM brain_reports")
     ok "swirlgate brain online" "$CTL brain online"
+    eq "online, the unit that notices severe alerts runs again" "systemctl is-active $WU" active
     W="id > $R_ON AND kind = 'checkup'"
     ok "a checkup report within two minutes" "wait_for 120 reported"
     spare_unit_heals
@@ -7428,7 +7993,7 @@ PY
     local OLDFB=$FBIP
     dhcp c_home >/dev/null 2>&1; FBIP=$(addr c_home); FBMAC=$(in_ c_home cat /sys/class/net/c0/address)
     ok "the lenient block's host is a new one (new MAC, new address)" "[ '$FBMAC' = 02:00:00:00:4b:09 ] && [ -n '$FBIP' ] && [ '$FBIP' != '$OLDFB' ]"
-    echo "-- a lenient verdict on severe + spread, the fallback rule acts for it: $FBIP ($FBMAC) scans"
+    echo "-- a lenient verdict on severe + spread lengthens the fallback rule's hold: $FBIP ($FBMAC) scans"
     local A4= T4= L4=
     brain_fresh_hour
     brain_set_mode monitoring
@@ -7436,12 +8001,12 @@ PY
     sleep 35
     A4=$(brain_db "SELECT COALESCE(MAX(id), 0) FROM audit"); T4=$(date +%s.%N)
     scan c_home 192.168.50.
-    W="id > $A4 AND actor = 'brain:local' AND action = 'brain.mode' AND detail LIKE '%→ defense%' AND detail LIKE '%the verdict took no action%'"
-    ok "the rule raises the mode to defense after the model's real / warn / stay" "wait_for 240 audited"
+    W="id > $A4 AND actor = 'brain:local' AND action = 'brain.mode' AND detail LIKE '%→ defense%' AND detail LIKE '%a five-minute hold by the rule%'"
+    ok "the rule raises the mode to defense for its hold" "wait_for 240 audited"
     ok "and isolates the source" "wait_for 120 \"in_set act_isolate $FBMAC\""
-    HA=$T4; HW=("$FBMAC" "the rule acted; the model said real, warn")
-    ok "the notification says the rule acted and what the model said" "wait_for 120 hooked"
-    W="kind = 'incident' AND body LIKE '%DRILL-LENIENT%' AND body LIKE '%rule ids.severe+ids.spread acted; the model said real, warn%'"
+    HA=$T4; HW=("$FBMAC" "from now (the brain)" "the model's verdict (real, warn)")
+    ok "after the model's real / warn / stay the notification says how long it runs from now, and what the model said" "wait_for 120 hooked"
+    W="kind = 'incident' AND body LIKE '%DRILL-LENIENT%' AND body LIKE '%by the rule''s hold, lengthened to 30 min from now%'"
     ok "the verdict's report says the same" "wait_for 60 reported"
     L4=$(action_of "$FBMAC")
     ok "release the rule's isolate" "[ -n '$L4' ] && $CTL action release ${L4%% *}"
@@ -7466,23 +8031,105 @@ with open("/var/log/suricata/eve.json", "a") as f:
                             "alert": {"signature_id": 9000201, "signature": "swirlgate bench drill scan", "severity": 1,
                                       "category": "Bench", "action": "allowed"}}, separators=(",", ":")) + "\n")
 PY
-    W="id > $A5 AND actor = 'brain:local' AND action = 'brain.mode' AND detail LIKE '%→ defense%' AND detail LIKE '%protected host; no model verdict%'"
+    W="id > $A5 AND actor = 'brain:local' AND action = 'brain.mode' AND detail LIKE '%→ defense%' AND detail LIKE '%at a protected host); no model can look%'"
     ok "with no model, the rule for attacks on protected hosts raises defense" "wait_for 240 audited"
     ok "and isolates the attacker" "wait_for 120 \"in_set act_isolate $ATKMAC\""
-    HA=$T5; HW=("$ATKMAC" "rule for attacks on protected hosts acted" "no model looked at this")
-    ok "its own urgent notification names the rule and that no model looked" "wait_for 120 hooked"
+    HA=$T5; HW=("$ATKMAC" "severe IDS alerts at a protected host" "no model can look at it now")
+    ok "the urgent notification names the rule's reason and that no model can look" "wait_for 120 hooked"
     no "the protected host is in no act_* set" "any_set '$MGMT'"
     P5=$(action_of "$ATKMAC")
     ok "release the rule's isolate" "[ -n '$P5' ] && $CTL action release ${P5%% *}"
     ok "the scripted model runs again" "start_model"
 
+    echo "-- the rule holds first, from monitoring: it raises defense and does not wait for the model"
+    # Two new hosts (new MACs, new leases), so that each scan is an incident of its own.
+    new_host() { in_ "$1" ip link set c0 down; in_ "$1" ip -4 addr flush dev c0; in_ "$1" ip link set c0 address "$2"; in_ "$1" ip link set c0 up; dhcp "$1" >/dev/null 2>&1; }
+    rows_of() { brain_db "SELECT COUNT(*) FROM actions WHERE lower(target) = lower('$1')"; }
+    held_before_the_answer() {   # <ip> <mac>: in the set while the model still thinks about that host
+        local i
+        for i in $(seq 1 180); do
+            in_set act_isolate "$2" && break; sleep 0.5
+        done
+        in_set act_isolate "$2" && [ -z "$(model_first answered "$1")" ]
+    }
+    local HIP= HMAC=02:00:00:00:4b:0a H0= HEXP= RIP= RMAC=02:00:00:00:4b:0b REXP=
+    brain_fresh_hour
+    brain_set_mode monitoring
+    ok "the agent starts again (its count of triages an hour is in memory)" "systemctl restart swirlagent.service && brain_beats 60"
+    ok "the agent sees the model again" "wait_for 90 model_answers"
+    ok "and monitoring" "wait_for 60 'agent_says \"^Firewall mode: +monitoring\"'"
+    echo slow-false > $BENCH/drill-model.mode
+    new_host c_home $HMAC; HIP=$(addr c_home)
+    H0=$(date +%s.%N)
+    scan c_home 192.168.50.
+    ok "the scan's host $HIP is isolated before the model has answered" "held_before_the_answer '$HIP' $HMAC"
+    eq "the mode was raised for it" "brain_mode" defense
+    HEXP=$(action_of $HMAC); HEXP=${HEXP#* }
+    ok "for five minutes" "[ \$(( HEXP - $(brain_db "SELECT created_at FROM actions WHERE lower(target) = '$HMAC' ORDER BY id DESC LIMIT 1") )) = 300 ]"
+    ok "the model answers: a false alarm" "wait_for 60 '[ -n \"\$(model_first answered $HIP)\" ]'"
+    ok "the device is free again soon after that" "wait_for 90 '! in_set act_isolate $HMAC'"
+    ok "a minute or more before the five minutes are over" "[ \$(date +%s) -le \$(( HEXP - 60 )) ]"
+    eq "the brain released it, and nothing lengthened it" "brain_db \"SELECT COUNT(*) FROM actions a LEFT JOIN actions_extended e ON e.action_id = a.id AND e.created_at = a.created_at WHERE lower(a.target) = '$HMAC' AND e.extended_at IS NULL AND a.released_by = 'brain:local' AND a.released_at < a.expires_at\"" 1
+    HA=$H0; HW=("$HMAC" "The model called this a false alarm" "was ended early")
+    ok "the brain's message says why the hold ended" "wait_for 120 hooked"
+    HA=$H0; HW=("$HMAC" "Released by brain:local")
+    ok "the firewall's own message says that the device is released" "wait_for 120 hooked"
+    eq "and it was held once" "rows_of $HMAC" 1
+
+    brain_fresh_hour
+    brain_set_mode monitoring
+    echo slow-real > $BENCH/drill-model.mode
+    new_host c_srv2 $RMAC; RIP=$(addr c_srv2)
+    H0=$(date +%s.%N)
+    scan c_srv2 192.168.30.
+    ok "another host $RIP is isolated before the model has answered" "held_before_the_answer '$RIP' $RMAC"
+    REXP=$(action_of $RMAC); REXP=${REXP#* }
+    W="action = 'action.extend' AND actor = 'brain:local' AND detail LIKE '%$RMAC%' AND at >= ${H0%.*}"     # this run's row
+    ok "a real verdict lengthens it" "wait_for 90 audited"
+    ok_saw "to a later end" "wait_for 10 '[ \"\$(brain_db \"SELECT expires_at FROM actions WHERE lower(target) = \\\"$RMAC\\\"\")\" -gt $REXP ]'" \
+        "echo 'the end before: $REXP'; brain_db \"SELECT group_concat(id || ' ' || created_at || ' ' || expires_at, '; ') FROM actions WHERE lower(target) = '$RMAC'\""
+    eq "one action, not two" "rows_of $RMAC" 1
+    eq "and one on the list of what runs" "$CTL action list | sed -n '/^running/,/^ended/p' | grep -ci $RMAC" 1
+    HA=$H0; HW=("$RMAC" "from now (the brain)")
+    ok "the firewall's own message says how long it runs from now" "wait_for 120 hooked"
+    ok "release it" "$CTL action release \$(brain_db \"SELECT id FROM actions WHERE lower(target) = '$RMAC'\")"
+    rm -f $BENCH/drill-model.mode
+
+    echo "-- the attack's time to action: from its first evidence to the start of the isolation, as the agent recorded it"
+    # The line is written once the incident has closed, 15 minutes after its last signal: long ago by now.
+    time_to_action() {   # the seconds in the attack's line, nothing when there is no line or no time in it
+        python3 - "$BRAIN_STATE/incidents.jsonl" "$INC" <<'PY'
+import json, sys
+for line in open(sys.argv[1]):
+    r = json.loads(line)
+    if r["incident"] == sys.argv[2] and r["acted_by"] == "rule" and r["seconds"]["action"] is not None:
+        print(r["seconds"]["action"])
+        break
+PY
+    }
+    ok_saw "the attack's incident ($INC) has its line in incidents.jsonl, with the rule's time" "wait_for 60 '[ -n \"\$(time_to_action)\" ]'" "tail -n 5 $BRAIN_STATE/incidents.jsonl"
+    T_ACT=$(time_to_action 2>/dev/null)
+    echo "      TIME  time to action                                                                ${T_ACT:-not recorded}${T_ACT:+ s} (target: at most $DRILL_ACTION_TARGET s)"
+    ok "the time to action is at most $DRILL_ACTION_TARGET s" "[ -n '$T_ACT' ] && [ '$T_ACT' -le $DRILL_ACTION_TARGET ]"
+
     echo "-- the drill's numbers"
-    echo "      DRILL  signal $(elapsed "$T_SIG" "$T0"), verdict $(elapsed "$T_VER" "$T0"), defense $(elapsed "$T_DEF" "$T0"), isolate $(elapsed "$T_ISO" "$T0"), notification $(elapsed "$T_NOTE" "$T0"); silent after $(elapsed "$T_SILENT" "$T_DOWN") (target: defense within 60 s)"
+    echo "      DRILL  time to action ${T_ACT:-not recorded}${T_ACT:+ s} (target: $DRILL_ACTION_TARGET s); from the first packet: question to the model $(elapsed "$T_SIG" "$T0"), verdict $(elapsed "$T_VER" "$T0"), defense $(elapsed "$T_DEF" "$T0"), isolate $(elapsed "$T_ISO" "$T0"), notification $(elapsed "$T_NOTE" "$T0"); silent after $(elapsed "$T_SILENT" "$T_DOWN") (target: defense within 60 s)"
+
+    echo "-- Suricata switched off and on: the unit that notices severe alerts follows"
+    sed '/^\[suricata\]$/,/^networks/d' $BENCH/drill.toml > $BENCH/drill-nosuricata.toml
+    ok "the config without [suricata] is valid" "! grep -q '^.suricata' $BENCH/drill-nosuricata.toml && $CTL validate $BENCH/drill-nosuricata.toml"
+    eq "it runs before" "systemctl is-active $WU" active
+    bench_toml_apply $BENCH/drill-nosuricata.toml
+    eq "with Suricata off it does not run" "systemctl is-active $WU" inactive
+    no "nor does a start by hand get past its condition" "systemctl start $WU; systemctl is-active -q $WU"
+    bench_toml_apply $BENCH/drill.toml
+    ok "with Suricata on again it does" "wait_for 30 'systemctl is-active -q $WU'"
 
     echo "-- clean up"
     [ -f $BENCH/drill-flow.pid ] && kill "$(cat $BENCH/drill-flow.pid)" 2>/dev/null; rm -f $BENCH/drill-flow.pid
     ok_saw "the brain is switched off" brain_switch_off "cat $BENCH/brain-off.json"
-    rm -f /etc/swirlgate/suricata.local.rules /var/log/suricata/eve.json
+    eq "with no brain the unit that notices severe alerts does not run" "systemctl is-active $WU" inactive
+    rm -f /etc/swirlgate/suricata.local.rules /var/log/suricata/eve.json $BENCH/drill-nosuricata.toml
     bench_toml_apply $BENCH/bench.toml
     teardown >/dev/null
     echo "passed $PASS, failed $FAILS"; [ $FAILS -eq 0 ]
@@ -8036,8 +8683,8 @@ case "${1:-all}" in
 esac
 
 case "${1:-all}" in
-    brain) brain_pair_test; r=$?; brain_act_test; r=$((r + $?)); brain_model_test; exit $((r + $?)) ;;
-    brain-pair) brain_pair_test ;; brain-act) brain_act_test ;; brain-model) brain_model_test ;;      # the parts of `brain`
+    brain) brain_pair_test; r=$?; brain_act_test; r=$((r + $?)); brain_model_test; r=$((r + $?)); brain_host_view_test; r=$((r + $?)); brain_score_test; exit $((r + $?)) ;;
+    brain-pair) brain_pair_test ;; brain-act) brain_act_test ;; brain-model) brain_model_test ;; brain-host-view) brain_host_view_test ;; brain-score) brain_score_test ;;      # the parts of `brain`
     brain-agent) brain_agent_test ;;
     brain-drill) brain_drill_test ;;
     brain-caps) brain_caps_test ;;

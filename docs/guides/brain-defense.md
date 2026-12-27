@@ -4,15 +4,16 @@ What does the brain do in an attack, what do the fixed rules do without a model,
 
 ## Defense
 
-In `defense` the brain uses the two things you granted it — block an address, isolate a device, each for a
-while — and nothing else. The firewall already refuses everything outside that and everything too much (the
-[limits](brain-permissions.md#the-limits)); the agent's own job is to be sparing, to say what it did at once, and to step back
-when it is over.
+In `defense` the brain uses what you granted it — block an address, close one path of a device, isolate a device, each for a
+while ([the three actions](#the-three-actions)) — and nothing else. The firewall already refuses everything outside that and
+everything too much (the [limits](brain-permissions.md#the-limits)); the agent's own job is to be sparing, to say what it
+did at once, and to step back when it is over.
 
 <div class="admonition warning" markdown>
 <p class="admonition-title"><strong>It can be wrong</strong></p>
 
-The brain acts on a model's judgement, or in one case on a fixed rule, and either can be wrong: a
+The brain acts on a model's judgement, or in two cases on a fixed rule that does not wait for the model
+([the five-minute hold](#the-five-minute-hold)), and either can be wrong: a
 backup job that touches many machines, a scanner you run yourself. **Every action ends by itself**
 (the kernel removes it when its time is up, whatever happens to the agent or the console), and you can end one early
 on **Firewall → Actions**. **Fill in `[actions] protected` before you grant `block` or `isolate` to
@@ -21,6 +22,34 @@ safety net; the brain cannot get around it. A scanner you run yourself goes in `
 (see [Testers](#testers-and-attacks-on-protected-hosts)).
 
 </div>
+
+### The three actions
+
+| Action | What it cuts | What is left |
+|---|---|---|
+| `block_pair`, one path | What goes between one device and **one outside address**, both ways, open connections included | Everything else of the device: its other connections and its own network. Other devices still reach the outside address |
+| `block_ip`, one address | One outside address, for every device | Everything else of every device |
+| `isolate_device`, one device | **Everything** the device sends or receives through the box, by its MAC, whatever address it has | An address by DHCP, and its neighbours behind the same switch or access point ([what isolation cuts](firewall.md#what-isolation-can-and-cannot-cut)) |
+
+The model is told to choose the lightest one that stops the harm. **The fixed rules always isolate:** they act on a device
+that attacks others on your networks, and closing one path does not stop that.
+
+**When the brain closes one path.** Only on a verdict, never by a rule, and only when the model has the level `full`
+([What the model may decide](brain-model.md#what-the-model-may-decide)). At the level below, the path stands in the report
+under *Suggested, not done* with that reason, and you can close it on **Firewall → Actions**. The path has to belong to the
+incident: one end is the device the incident is about, the other a single outside address that the evidence shows as its
+peer. When a verdict asks for a path and an isolation of the same device, the device is isolated. While the device is isolated
+or [held](#the-five-minute-hold), a path adds nothing and is not closed. A closed path does not keep a rule from isolating
+the device later.
+
+**What a closed path does not cover:**
+
+- **A device that changes its address.** The path is tied to the address, not to the device. One that takes another address,
+  or also uses an IPv6 address, reaches the outside address again. The model is told to isolate a device it saw changing
+  its address or its MAC.
+- **A second server.** A device that switches to another outside address is not stopped. The brain looks again when that
+  brings new evidence.
+- **The device's neighbours.** It goes on reaching them.
 
 ### The rules in short
 
@@ -33,12 +62,18 @@ The sections below give every detail. This is the whole picture in a few lines.
 - **A verdict never lowers a mode a person set.** While the firewall's last mode change is a person's, a model's
   verdict that asks for a lower mode is not followed. The brain's own quiet steps (20 minutes in defense, 60 in
   monitoring) still lower any mode. `may_enter` holds back only raises.
-- **The rule for attacks on protected hosts:** an inside host that sends severe IDS alerts at, or scans, a host in
-  `[actions] protected` is isolated for 30 minutes, unless the model calls it a false alarm. Below defense the
-  brain first raises the mode, as far as `may_enter` allows. It acts with or without a model.
-- **The fallback rule:** an inside host with both a severe alert and a spreading pattern (`ids.severe` +
-  `ids.spread`, or `ids.severe` + `zeek.scan`) is handled the same way when the model gave no verdict, or gave one that does nothing about it.
-  With `[brain] fallback = "notify"` both rules only tell you that a person should isolate the host.
+- **Two fixed rules hold first, for five minutes, before the model has looked.** In any mode: below defense the brain
+  first raises the mode, as far as `may_enter` allows. The verdict then lengthens the isolation (30 minutes), lets
+  it run out, or, for a false alarm, ends it at once unless a protected host was the target. See [The five-minute hold](#the-five-minute-hold).
+    - **The rule for attacks on protected hosts:** an inside host sends severe IDS alerts at, or scans, a host in
+      `[actions] protected`.
+    - **The fallback rule:** an inside host has both a severe alert and a spreading pattern (`ids.severe` +
+      `ids.spread`, or `ids.severe` + `zeek.scan`).
+
+    With `[brain] fallback = "notify"` nothing is isolated before a verdict.
+- **What a verdict may do depends on the model's [level](brain-model.md#what-the-model-may-decide).** At `explains` it
+  starts, lengthens and releases nothing and changes no mode, and the rules decide alone. At `judges` it does all of this
+  but close one path. At `full` it does that too. The rules hold a device at every level alike.
 - **Testers and protected hosts:** a host in `[actions] testers` is reported on the Brain page and in the digest,
   and nothing else: no action, no mode change, no notification. A host in `[actions] protected` is never blocked or
   isolated; when it is the source of an attack you are told, and its incident raises the mode no higher than
@@ -79,6 +114,8 @@ The sections below give every detail. This is the whole picture in a few lines.
 ### What the brain does in an attack, in order
 
 1. **A signal, an incident, a verdict.** As in [Monitoring](brain-monitoring.md#monitoring): rules notice, the model is asked.
+    Where one of the two fixed rules applies, the host is isolated for five minutes before that
+    ([The five-minute hold](#the-five-minute-hold)).
     A `real` verdict that asks for defense raises the mode (up to `may_enter`). When it is also `urgent` and
     proposes an action, the mode is raised **before** its actions are checked, so they are carried out at once
     under defense (step 3); the verdict's message says *Mode changed: monitoring -> defense.* and *Done: …*.
@@ -132,7 +169,8 @@ The sections below give every detail. This is the whole picture in a few lines.
    Polling follows the mode (`poll_defense`, 10 seconds by default).
 
 3. **Acting.** The proposed actions of a verdict are carried out only when **all** of this holds: the mode is
-   defense; the verdict is `real`; the severity is `urgent`; the tool is granted right now. Then, per action:
+   defense; the verdict is `real`; the severity is `urgent`; the tool is granted right now; the model's
+   [level](brain-model.md#what-the-model-may-decide) allows it. Then, per action:
     - at most **3** for one verdict;
     - **5 to 240 minutes** (30 when the model gives none, or your `max_action_minutes` when that is lower), and
       never above your `max_action_minutes` (a longer one is refused and asked again at the ceiling);
@@ -142,12 +180,13 @@ The sections below give every detail. This is the whole picture in a few lines.
       has, and a block of its DHCP address would outlive the lease and hit the next device that gets it. The same holds
       for a block of the incident's own host address while an isolation this incident started still runs, whether or
       not a lease or the neighbour table ties the address to the MAC;
-    - an `isolate_device` target must be a MAC the incident saw (in its signals or in the host's lease), or
-      the MAC the firewall's neighbour table gives for the incident's host (with `devices` granted: a device
-      with a static address has no lease); a `block_ip` target must be an address the incident named. The model cannot name a device or an address
-      that the incident never mentioned. A model that could only read the incident's host as an address (it was
-      triaged in a mode without `devices`) may name that address as the `isolate_device` target: the agent
-      isolates the one MAC the lease or the neighbour table ties to it;
+    - an `isolate_device` target must be a MAC the incident saw (in its signals or in the host's lease), or the MAC the
+      firewall's neighbour table gives for the incident's host (with `devices` granted: a device with a static address has
+      no lease); a `block_ip` target must be an address the incident named. The model cannot name a device or an address
+      that the incident never mentioned. The ends of a `block_pair` must be the incident's host and one outside address the
+      evidence shows as its peer ([the three actions](#the-three-actions)). A model that could only read the incident's host
+      as an address (it was triaged in a mode without `devices`) may name that address as the `isolate_device` target: the
+      agent isolates the one MAC the lease or the neighbour table ties to it;
     - **when nobody knows the MAC.** A device with a static address that talks only to other inside hosts never
       makes the firewall look it up, and isolating a device deletes its neighbour entries (so a released device
       is unknown again until it talks to the box). The firewall's `neighbours`, asked for one inside
@@ -268,9 +307,11 @@ The sections below give every detail. This is the whole picture in a few lines.
    the attack's last new evidence, not after its window emptied. If it stops
    renewing for any reason, the firewall's own clock ends defense after `defense_minutes`. **Leaving defense
    releases nothing**: running actions end on their own time. The brain ends one early only when a later look
-   at the same incident says `false_alarm`, and only an action the model started.
+   at the same incident says `false_alarm`, and only an action the model started or a rule's
+   [five-minute hold](#the-five-minute-hold), never another action of a rule. At the level `explains` it ends none.
 7. **The report.** When defense is left, or an incident has had no new signal for an hour, the incident gets
-   one final report on **Add-ons → Brain**: a title, a timeline, what was done, what is still open, what a
+   one final report on **Add-ons → Brain**: a title, a timeline (its first line says
+   [how long the incident took](brain-monitoring.md#time-to-action)), what was done, what is still open, what a
    person should do, and the suggestions that were not taken. The model writes it (20 calls and 5 minutes in all,
    no tool that acts; one model call that does not answer is given up after 3 minutes, and the record's report
    stands in); without a model the same sections are filled from the brain's record, without prose.
@@ -288,10 +329,66 @@ The sections below give every detail. This is the whole picture in a few lines.
    its own raise the last heartbeat may still say the mode before it, so it asks the firewall; when the firewall
    cannot answer just then, defense goes on for the brain and nothing is reported until it can.
 
+### The five-minute hold
+
+In the two clearest cases the brain does not wait for the model. A fixed rule **isolates the attacking device for five
+minutes at once**, and the model's verdict decides how that ends. The two cases are the fallback rule's and the rule's for
+attacks on protected hosts, described in [the next section](#when-the-model-does-not-answer). An attack that is neither
+still waits for the verdict.
+
+It works in **any mode**. Below defense the rule raises the mode first, as far as `may_enter` allows, so with the default
+settings a device can be isolated out of `management` before any model has seen the incident.
+
+| The verdict | What happens to the hold |
+|---|---|
+| `real`, at any severity | It is lengthened to **30 minutes** from then, or to the minutes the model asked for on that device when its verdict may act (`urgent`, within your limits). |
+| `unclear`, and a protected host was the target | It is lengthened to 30 minutes. |
+| `unclear` otherwise | It runs out. One warning asks a person to look. |
+| `false_alarm`, and a protected host was the target | It runs out. One `info` message says so. |
+| `false_alarm` otherwise | It is **released at once**. One `info` message says why. |
+| none (no model, it does not answer, the hourly triage limit) | About a minute before the hold ends it is lengthened to 30 minutes. |
+
+- **Why a false alarm ends the hold, and where it does not.** Had the rule waited for the verdict, a device the model calls a
+  false alarm would not have been cut off at all, so ending the hold then protects you no less. But the model reads text a
+  device chose and can be talked into a false alarm, so where a protected host was the target the five minutes stand
+  whatever it says. **You can release any hold at any time** on **Firewall → Actions**.
+- **When the release does not work** (`action_release` is not granted, or the firewall refuses it), the hold runs out and the
+  `info` message says so. A hold that you lengthened yourself is left alone. A false alarm given without having seen the
+  newest evidence releases nothing: the model is asked again first.
+- **Every model may end a hold this way**, whether it was [measured](brain-model.md#what-the-model-may-decide) or not. The one
+  exception is the level `explains`: there the verdict decides nothing about the hold. After `real` or `unclear` the rule
+  lengthens it before it ends, as with no verdict. After `false_alarm` it is neither released nor lengthened: it runs out,
+  and the `info` message names the level.
+- **It is one action.** A lengthening moves the end of the action that runs and the device is not let through in between. It
+  does not count against `actions_per_hour`, the hold itself does. The action's whole length stays within
+  `max_action_minutes`.
+- **After a false alarm the mode stays at defense** when the hold raised it, until defense ends on its own quiet time
+  (20 minutes without new evidence).
+- **Held again.** After a false alarm the rule holds the same incident again only when its score has grown. After `unclear`
+  it does so on any newer evidence of its kind, so a device that goes on is held again, five minutes at a time, and
+  each hold is one of the hour's actions. Once the incident has closed (15 quiet minutes), the same behaviour is a new
+  incident and is held again, whatever the last verdict was. A device that keeps being held for ordinary work belongs in
+  `[actions] testers` or `[actions] protected`.
+- **What you are told.** The firewall itself announces every hold as `urgent`, with the rule's reason (*a five-minute hold by
+  the rule (…) while the model looks*), and every lengthening by the brain as a `warn` and a release as an `info`. The
+  brain adds a message only for what the firewall cannot know: that a release was for a false alarm, a hold that runs out, or a lengthening that was refused (`urgent`: *NOT isolated for longer
+  — a person should isolate it*).
+- **Who is not held:** a declared tester, a protected host, and a device that a person's release or mode change already
+  decided about, until it sends newer evidence: as for every other action of the rules.
+- **When the hold cannot start** (`may_enter` below defense, the MAC not known, the hourly limit reached), you get the usual
+  *NOT isolated …* message. It now comes before the model has looked, so also for what the model may then call a false alarm.
+
+**To have nothing isolated without a verdict, set `[brain] fallback = "notify"`.** What you give up: every isolation then
+waits for the model, and while the model is down there is none. You are told that a person should isolate the device.
+
+**Where there is no hold.** With `max_action_minutes` below 10 a lengthening would not fit, and an older `swirlgate` or
+`swirlagent` (they update separately) may not know how to lengthen an action. The rules then act later: the rule for attacks
+on protected hosts at once in a mode whose groups hold no `isolate`, otherwise both when no verdict came within 45 seconds
+of the call, or when the verdict did nothing about the attack, for 30 minutes (or the ceiling when that is lower).
+
 ### When the model does not answer
 
-There are two cases in which a rule acts without a model, when the model gave no verdict (none set, the
-endpoint is down or refuses, the task failed or ran out of time, or the hourly triage limit was reached):
+There are two cases in which a rule acts without a model:
 
 - **the fallback rule**, for an incident that has `ids.severe` **and** either `ids.spread` or `zeek.scan` for the
   same inside host — a severe alert and a host spreading towards others, or scanning them (below). A scan alone
@@ -299,25 +396,28 @@ endpoint is down or refuses, the task failed or ran out of time, or the hourly t
   *ids.severe+zeek.scan*, or *ids.severe+ids.spread+zeek.scan* when the incident holds both;
 - **the rule for attacks on protected hosts**, for an inside host that sent severe alerts at, or scanned, a
   host in `[actions] protected` (see [Testers and attacks on protected hosts](#testers-and-attacks-on-protected-hosts)).
-  Without a verdict it does what it does with one, its reasons ending *; no model verdict*. One incident takes
-  one of the two, never both: the fallback when it has both signals, else this rule; and once one has acted,
-  the other does not follow when more signals arrive.
+  One incident takes one of the two, never both: the fallback when it has both signals, else this rule; and once one has
+  acted, the other does not follow when more signals arrive.
 
-What happens is `[brain] fallback`, for both rules:
+Both hold first ([above](#the-five-minute-hold)). When the model gives no verdict (none set, the endpoint is down or
+refuses, the task failed or ran out of time, or the hourly triage limit was reached), the hold is lengthened before it ends,
+its reason ending *no model verdict; rule ids.severe+…*, or *; no model verdict* for the rule for protected hosts.
+
+What the rules may do is `[brain] fallback`, for both:
 
 ```toml
 [brain]
 fallback = "act"          # act (the default) | notify
 ```
 
-- **`act`**: if the mode is below defense, the brain sets defense, reason *no model verdict; rule
-  ids.severe+&lt;the signals&gt;* (for example *ids.severe+zeek.scan*) (if `may_enter` is below defense, it stops there). Then, if
+- **`act`**: if the mode is below defense, the brain sets defense (if `may_enter` is below defense, it stops there). Then, if
   `isolate_device` is granted and the host's MAC is known (from the incident, its lease or the neighbour table), it isolates that
-  host for **30 minutes** with the same reason. At most once per incident, and the same limits apply as to any
-  action (the protected list, the hourly rate). A model that answers later does not repeat it and does not
-  undo it.
+  host: five minutes first, **30 minutes** more when no verdict comes. Where [there is no hold](#the-five-minute-hold), it is
+  30 minutes at once, reason *no model verdict; rule ids.severe+&lt;the signals&gt;* (for example *ids.severe+zeek.scan*). The
+  same limits apply as to any action (the protected list, the hourly rate). A model that answers after the 30 minutes
+  began does not repeat it and does not undo it.
 
-    "Once" counts an attempt whose effect is in force (an isolation started, the device already isolated, a
+    A rule takes an incident once. That counts an attempt whose effect is in force (an isolation started, the device already isolated, a
   refusal that is final such as a declared tester); an attempt that something passing stopped (`may_enter` below
   defense, `isolate_device` not granted, the MAC not known, a person's release, another refusal of the raise) acts
   again when the incident has evidence newer than that attempt and the reason is gone (another refusal: an hour on),
@@ -327,7 +427,8 @@ fallback = "act"          # act (the default) | notify
   person should isolate &lt;host&gt;* on the Actions page, with the host's address and, when its lease or the
   neighbour table knows it, its MAC (isolation is by MAC).
 
-Either way, one urgent notification says which rule it was (*the rule ids.severe+ids.spread acted on
+With a hold, the messages are the firewall's own ([above](#the-five-minute-hold)). Otherwise one urgent notification of the
+brain's says which rule it was (*the rule ids.severe+ids.spread acted on
 &lt;host&gt;*, or *ids.severe+zeek.scan* for a scan, *the protected-host rule isolated &lt;MAC&gt; (address &lt;host&gt;)* (or *the rule for attacks on protected hosts acted on &lt;host&gt;* when it could not), or, with `notify`, *rule
 ids.severe+ids.spread, no model verdict: a person should isolate &lt;host&gt;* and *protected-host rule, no
 model verdict: …*), what it did, that no model looked at it, and why: *no model
@@ -348,15 +449,22 @@ source in its answers, so a host protected only by its MAC is known in every mod
 
 **One message per look.** When a rule acted for an incident before or while the model answered, the rule's urgent is
 the message; the verdict that follows adds its words to the incident's report, not a second urgent (unless it did
-something of its own, or something is left for a person).
+something of its own, or something is left for a person). After a hold the firewall's two messages (held, lengthened) are
+all you get for a `real` verdict.
 
 **A model that is more lenient than no model.** The fallback rule is also the brain's insurance when there
 is a verdict: one inside host with `ids.severe` and `ids.spread` is a real, urgent incident whose answer is the
 30-minute isolation, and the model is told so (a name, a banner or "none of the targets is protected" is no
-reason to hold back). If it still says `real` or `unclear` without an action the brain would carry out, the
-fallback rule acts as it would without a model, under the same `[brain] fallback`, reason *rule
+reason to hold back). When it says `real` and proposes nothing, or only a mild severity, the hold is lengthened to 30
+minutes all the same. An `unclear` one lets the hold run out, unless a protected host was the target; a `false_alarm`
+releases it, with the same exception. Testers, protected hosts and the limits hold as everywhere.
+
+That holds at the levels `judges` and `full`; at `explains` the [hold](#the-five-minute-hold) is the rule's alone.
+
+Where [there is no hold](#the-five-minute-hold), the fallback rule acts after a `real` or `unclear` verdict without an action
+the brain would carry out, as it would without a model and under the same `[brain] fallback`, reason *rule
 ids.severe+ids.spread; the verdict took no action* (the name follows the signals, as above), and the notification says *The rule acted; the model said
-…*. A `false_alarm` from the model is respected; testers, protected hosts and the limits hold as everywhere.
+…*. A `false_alarm` is respected, except at the level `explains`, where the rules act whatever the verdict says.
 
 ### Testers and attacks on protected hosts
 
@@ -454,39 +562,36 @@ brain does nothing further against the host.
 
 - **An attack on a protected host.** When an inside host sends exploit or scan signatures (`ids.severe`) at a
   host in `[actions] protected`, or scans one (`zeek.scan`), that is a real, urgent incident, and the answer is the reversible
-  **30-minute isolation** of the attacking host. The model is told so. If it still says `real` or `unclear`
-  without an action the brain would carry out, a rule acts for it: the brain raises the mode to defense (up
+  **isolation** of the attacking host: [five minutes at once](#the-five-minute-hold), before the model is asked, and 30 more
+  minutes unless the model calls it a false alarm. The brain raises the mode to defense for it (up
   to `may_enter`; if that is below defense, you get an urgent notification that a person should isolate the
   host, and nothing else happens until `may_enter` is raised and the host sends newer evidence: see [Who changes
-  the mode](brain-permissions.md#who-changes-the-mode)), then isolates the host for 30 minutes, reason *rule: severe IDS alerts at
-  a protected host* (for a scan: *rule: an inside scan of a protected host*; its MAC comes from its lease or, for a static address, the neighbour table). The notification and the incident's reports say *the rule for attacks on protected
-  hosts acted; the model said …*.
+  the mode](brain-permissions.md#who-changes-the-mode)). The reason names *severe IDS alerts at
+  a protected host* (for a scan: *an inside scan of a protected host*); its MAC comes from its lease or, for a static address, the neighbour table.
 
-    A `false_alarm` from the model is respected. The rule never acts against a
-  declared tester or a protected host, and the limits of every action still hold. Like the fallback rule's,
-  its action is not ended early by a later `false_alarm`: release it on **Firewall → Actions** if it was one.
+    A `false_alarm` from the model lets the hold run out and nothing more: here it is not released early. The rule never acts against a
+  declared tester or a protected host, and the limits of every action still hold. Its action is
+  not ended early by a `false_alarm`: release it on **Firewall → Actions** if it was one.
 
-    In a mode whose groups hold no `isolate` (`management`, and `monitoring` as the page proposes it) no verdict can
-  isolate, so the rule does not wait for one: it acts as soon as the incident opens, before the model is asked
-  (its message says *the mode is management, where a model verdict cannot isolate*), and the model's verdict
-  follows.
+    With `fallback = "notify"` there is no hold. In a mode whose groups hold no `isolate` you are told at once that a person
+  should isolate the host. Where `isolate` is granted (`defense`) the rule still acts after a verdict: when the model says
+  `real` or `unclear` without an action the brain would carry out, the host is isolated for 30 minutes, and the
+  notification and the incident's reports say *the rule for attacks on protected hosts acted; the model said …*.
 
     A protected host that joins an incident after its first look (a sweep that reaches it last, or
   severe alerts that turn to it) makes the rule act at the next round, as on a first look, also when a sweep of more than a thousand hosts reached it last.
 
-    When a poll round has several incidents, the rule runs for all of them before the round's first model
-  call, so a new attack's rule never waits behind the triage of an older incident. Where `isolate` is granted the model has its 45 seconds first (see
-  [Incidents and verdicts](brain-monitoring.md#incidents-and-verdicts)).
+    When a poll round has several incidents, the hold is made for all of them before the round's first model
+  call, so a new attack's rule never waits behind the triage of an older incident.
 
     A host protected **by its MAC** counts in every mode: the firewall itself tells the brain which attacked
   addresses are protected hosts now (from the lease, a `[[host]]` reservation, or the neighbour table for a static
   address; a device whose lease moved is protected at its new address), without handing over the MAC.
 
 - **Without a model** the same rule holds: when the model gave no verdict for such an incident (none set,
-  down, refusing, hung, or the hourly triage limit), the brain raises the mode to defense and isolates the host
-  for 30 minutes, reason *rule: severe IDS alerts at a protected host; no model verdict* (or *rule: an inside
-  scan of a protected host; no model verdict*), with the same exceptions and limits, at most once per
-  incident. With `[brain] fallback = "notify"` it only sends the urgent *a person should isolate &lt;host&gt;*.
+  down, refusing, hung, or the hourly triage limit), the hold is lengthened to 30 minutes before it ends,
+  reason *rule: severe IDS alerts at a protected host; no model verdict* (or *rule: an inside
+  scan of a protected host; no model verdict*), with the same exceptions and limits. With `[brain] fallback = "notify"` it only sends the urgent *a person should isolate &lt;host&gt;*.
   A model that answers later does not repeat it and does not undo it, and a verdict for the same incident does
   not take the rule a second time.
 

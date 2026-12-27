@@ -99,7 +99,8 @@ def box(tmp_path, monkeypatch):
     cfg, errors = config.loads(text)
     assert errors == [], errors
     conn = db.connect(tmp_path / "console")
-    client = Client(1, "example-brain", "brain", kind="brain", mode="defense", groups=brain.groups_for(cfg, "defense"))
+    client = Client(1, "example-brain", "brain", kind="brain", mode="defense", groups=brain.groups_for(cfg, "defense"),
+                    agent_version="0.0.67")
     ctx = mcp.Context(running_text=lambda: text, priv=Helper(conn, cfg, tmp_path), sys_root=tmp_path, conn=conn,
                       client=client)
     net = Net()
@@ -154,10 +155,10 @@ def test_with_every_cap_pre_filled_the_owner_still_hears_what_matters(box):
     # the action taken: which device (MAC and address), how long, by whom (the rule), why
     [taken] = [b for b in bodies if b["title"].startswith("Isolated ")]
     assert taken["severity"] == "urgent"
-    assert taken["title"] == f"Isolated {first[0]} (address {first[1]}) for 10 min (the brain)"
-    assert "rule: an inside scan of a protected host" in taken["text"]
+    assert taken["title"] == f"Isolated {first[0]} (address {first[1]}) for 5 min (the brain)"
+    assert "a five-minute hold by the rule (an inside scan of a protected host)" in taken["text"]
     ledger = conn.execute("SELECT target, reason FROM actions").fetchall()
-    assert [r["target"] for r in ledger] == [first[0]]        # 30 min refused (lifetime), asked again at 10: one action
+    assert [r["target"] for r in ledger] == [first[0]]        # the rule holds first, one action
 
     # the action NOT taken: the device, the rule that refused, "a person should isolate it" — first
     refused = [b for b in bodies if b["title"].startswith(f"NOT isolated {second[0]}")]

@@ -10,7 +10,8 @@ the other by something the box itself vouches for:
   the socket's directory, so the listener there is the console. A directory or a socket that belongs to the agent's own
   user, or a directory the group or others can write, could hold anybody's listener: nothing is sent (`_check_place`).
 
-The only connection made is to that socket. Connect timeout 10 s, read timeout 30 s.
+The only connection made is to that socket. Connect timeout 10 s, read timeout 30 s (a call may name its own: the long
+poll's answer comes when it comes).
 
   Channel(token, path=None).call(tool, args) -> dict    the tool's `structuredContent`
   Channel(...).tools() -> list of {name, description, schema}   what the server lists now
@@ -59,9 +60,9 @@ class TokenUnreadable(ChannelDown):
 class ToolRefused(Exception):
     """The server's `isError` result or JSON-RPC error; the message is the server's. `reason`: why, in
     the firewall's machine-readable words — "offline" (the brain is switched offline), "not_granted" (the mode or
-    the grants do not allow the tool), "unknown_tool", "arguments" — or None: the tool itself failed or refused
-    for a passing cause (the root helper, an hourly cap), or the firewall did not say. The firewall sends it as the
-    JSON-RPC error's `data.reason`; for an older one it is read from its fixed messages."""
+    the grants do not allow the tool), "unknown_tool", "arguments", or a tool's own (`TOOL_REASONS`) — or None: the tool
+    itself failed or refused for a passing cause (the root helper, an hourly cap), or the firewall did not say. The
+    firewall sends it as the JSON-RPC error's `data.reason`; for an older one it is read from its fixed messages."""
 
     def __init__(self, message: str = "", reason: str | None = None, mode: str | None = None) -> None:
         super().__init__(message)
@@ -71,9 +72,10 @@ class ToolRefused(Exception):
 
 REASONS = frozenset({"offline", "not_granted", "unknown_tool", "arguments"})
 MODES = frozenset({"management", "monitoring", "defense"})
-# A tool's own refusal because the box has the feature off (the firewall says `structuredContent.reason`
-# "feature_off"; an older one only these words, swirlgate/mcp.py DNS_QUERIES_OFF)
-TOOL_REASONS = frozenset({"feature_off"})
+# A tool's own refusal: "feature_off", the box has the feature off (the firewall says `structuredContent.reason`; an
+# older one only these words, swirlgate/mcp.py DNS_QUERIES_OFF); "not_triggered", `host_view` of an address that the
+# firewall's data does not show as triggered, in a mode that grants no section of it
+TOOL_REASONS = frozenset({"feature_off", "not_triggered"})
 _OLD_TOOL_REASONS = ((re.compile(r"^query logging is off on this box \(\[dns\] log_queries = false\)$"), "feature_off"),)
 # the mode in the fixed "not granted" words (swirlgate/mcp.py NOT_GRANTED): the fallback for an older firewall, which
 # does not send `data.mode`
@@ -151,20 +153,21 @@ def _check_place(path: Path) -> None:
 class _Connection(http.client.HTTPConnection):
     """HTTP over a Unix socket; the console is asked for as `localhost`."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, read_timeout: float | None = None) -> None:
         super().__init__("localhost", timeout=CONNECT_TIMEOUT)
         self.path = path
+        self.read_timeout = READ_TIMEOUT if read_timeout is None else read_timeout
 
     def connect(self) -> None:
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.sock.settimeout(CONNECT_TIMEOUT)
         self.sock.connect(str(self.path))
-        self.sock.settimeout(READ_TIMEOUT)
+        self.sock.settimeout(self.read_timeout)
 
 
-def _post(path: Path, body: bytes, headers: dict[str, str]) -> tuple[int, bytes]:
+def _post(path: Path, body: bytes, headers: dict[str, str], read_timeout: float | None = None) -> tuple[int, bytes]:
     _check_place(path)
-    conn = _Connection(path)
+    conn = _Connection(path, read_timeout)
     try:
         try:
             conn.connect()
@@ -220,14 +223,14 @@ class Channel:
     def __repr__(self) -> str:                      # the token must not leak through a log line or a traceback
         return f"Channel({str(self.path)!r})"
 
-    def _rpc(self, method: str, params: dict | None = None) -> dict:
+    def _rpc(self, method: str, params: dict | None = None, read_timeout: float | None = None) -> dict:
         self._id += 1
         message = {"jsonrpc": "2.0", "id": self._id, "method": method}
         if params is not None:
             message["params"] = params
         token = self._token() if callable(self._token) else self._token
         status, data = _post(self.path, json.dumps(message).encode(),
-                             {"Authorization": "Bearer " + token, "Accept": "application/json"})
+                             {"Authorization": "Bearer " + token, "Accept": "application/json"}, read_timeout)
         if status in (401, 403):
             raise Unauthorized(TOKEN_REFUSED)
         try:
@@ -246,8 +249,8 @@ class Channel:
             raise ChannelDown(f"the firewall answered HTTP {status}" + (f" ({hint})" if hint else ""))
         return answer["result"]
 
-    def call(self, tool: str, args: dict | None = None) -> dict:
-        result = self._rpc("tools/call", {"name": tool, "arguments": args or {}})
+    def call(self, tool: str, args: dict | None = None, read_timeout: float | None = None) -> dict:
+        result = self._rpc("tools/call", {"name": tool, "arguments": args or {}}, read_timeout)
         if result.get("isError"):
             text = " ".join(str(c.get("text", "")) for c in result.get("content", []) if isinstance(c, dict))
             raise ToolRefused(text[:300] or "the tool failed", tool_refusal_reason(result, text))

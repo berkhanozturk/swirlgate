@@ -220,6 +220,22 @@ def test_doctor_ok_when_the_sets_match_the_ledger_and_a_just_started_action_is_n
     assert c.detail == "1 isolated device(s), in both tables; 0 blocked address(es); the sets match the ledger"
 
 
+def test_doctor_compares_the_pairs_with_the_ledger(box, doctor_paths):
+    root, conn = box
+    now = int(time.time())
+    conn.execute("INSERT INTO actions (kind, target, created_at, expires_at, actor) VALUES ('block_pair', ?, ?, ?, 'root')",
+                 ("192.0.2.10,203.0.113.0/24", now - 60, now + 1740))
+    empty = {"act_isolate": [], "act_block_v4": [], "act_block_v6": [], "act_pair_v4": [], "act_pair_v6": []}
+    c = doctor.check_actions_sync(root, lambda argv: Sets(empty)(argv), True)
+    assert c.level == "fail" and "192.0.2.10,203.0.113.0/24 (action 1) is not in act_pair_v4: it is not blocked" in c.detail
+    held = {"concat": ["192.0.2.10", {"prefix": {"addr": "203.0.113.0", "len": 24}}]}
+    c = doctor.check_actions_sync(root, lambda argv: Sets(empty | {"act_pair_v4": [(held, 1700)]})(argv), True)
+    assert c.level == "ok" and c.detail.endswith("; 0 blocked address(es) and 1 blocked pair(s); the sets match the ledger")
+    c = doctor.check_actions_sync(root, lambda argv: Sets(empty | {"act_pair_v4": [(held, 1700)], "act_pair_v6": [
+        ({"concat": ["2001:db8::1", "2001:db8:1::9"]}, 900)]})(argv), True)
+    assert c.level == "fail" and "2001:db8::1 . 2001:db8:1::9 in act_pair_v6 has no running action" in c.detail
+
+
 def test_doctor_names_an_element_no_running_action_holds(box):
     root, conn = box
     run = Sets({"act_isolate": [(MAC_A, 1700)], "act_block_v4": [("198.51.100.9", 900)], "act_block_v6": []})

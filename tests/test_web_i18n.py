@@ -546,6 +546,49 @@ def _brain_model_answers(client, conn, running, link):
     return texts
 
 
+def _brain_score_texts(client, csrf, conn, running, link):
+    """What the page says of the model's level: each level, by measurement and by hand, never measured, a measurement that
+    differs, one asked for, the confirmation for a model outside the network, and why none can be asked for."""
+    import json
+    import time
+    from swirlgate import brain_score, db
+    from tests.conftest import EXAMPLE
+    at, now, before, texts = "http://192.168.50.20:8080/v1", int(time.time()), running.read_text(), []
+
+    def model(url=at, **keys):
+        lines = {"api": "openai", "url": url, "model": "m", **keys}
+        running.write_text(EXAMPLE.read_text() + link + "\n[brain.model]\n" + "".join(f"{k} = {json.dumps(v)}\n" for k, v in lines.items()))
+
+    def show():
+        texts.append(client.get("/brain").text)
+
+    def press(**data):
+        texts.append(client.post("/brain/model/measure", data={"csrf": csrf, **data}).text)
+    conn.execute("UPDATE brain SET online = 1, came_up = 1, online_since = ?, last_seen_at = ?, agent_version = '0.0.67'", (now, now))
+    counts = {"asked": 9, "right": 8, "false_alarm": 1}
+    for level, found in (("explains", "explains"), ("judges", "full"), ("full", "full")):
+        db.set_setting(conn, brain_score.KEY, json.dumps({"api": "openai", "url": at, "model": "m", "set": 1, "level": level, "last": {
+            "at": now, "level": found, "answers": 98, "first_try": 97, "groups": {g: counts for g in brain_score.GROUPS}}}))
+        model()
+        show()
+    model(powers="explains")
+    show()
+    model(url="https://api.example.net/v1", allow_external=True)
+    show()                                              # not measured, outside the network
+    press()                                             # the confirmation
+    press(confirm="on")
+    press(confirm="on")                                 # a second one too soon
+    conn.execute("UPDATE brain SET agent_version = '0.0.66'")
+    press()
+    conn.execute("UPDATE brain SET online = 0")
+    press()
+    conn.execute("UPDATE brain SET online = 1, agent_version = '0.0.67'")
+    running.write_text(EXAMPLE.read_text() + link)
+    press()                                             # no model
+    running.write_text(before)
+    return texts
+
+
 def _brain_model_texts(client, csrf, priv, running, link):
     """The Model section in each of its shapes, the confirmation on both forms, the key form and its messages."""
     from swirlgate import brain_model, config
@@ -567,7 +610,7 @@ def _brain_model_texts(client, csrf, priv, running, link):
     texts.append(post("/brain/model", **hosted).text)                # the confirmation, with a grant
     texts.append(post("/brain/model", **hosted, confirm="on").text)  # staged, outside the network, by name
     texts.append(post("/brain/model", **{**hosted, "url": "https://203.0.113.9/v1"}, confirm="on").text)   # by address
-    wide = {"may_enter": "defense", "defense_minutes": "60", "g_management_health": "on", "g_monitoring_devices": "on",
+    wide = {"may_enter": "defense", "defense_minutes": "60", "incident_reads": "on", "g_management_health": "on", "g_monitoring_devices": "on",
             "g_monitoring_dns": "on", "g_defense_traffic": "on", "g_defense_alerts": "on", "g_defense_config": "on",
             "g_management_propose": "on"}
     texts.append(post("/brain/grants", **wide).text)                 # the same list on the permissions form
@@ -654,6 +697,7 @@ def _brain_texts(client, csrf, stage, priv, running, link):
         client.post("/brain/mode", data={"csrf": csrf, "mode": "management", "reason": "calm"})
         texts.append(client.get("/").text)                          # the Overview card
         texts += _brain_model_answers(client, conn, running, link)
+        texts += _brain_score_texts(client, csrf, conn, running, link)
         conn.execute("UPDATE brain SET last_seen_at = 1000000")
         texts.append(client.get("/brain").text)                     # silent
         texts.append(client.get("/").text)
@@ -782,6 +826,7 @@ def _tr_coverage_pages(client, csrf, stage, priv, running):
     post("/crowdsec/enroll", key="")
     # forms that come back with a sentence
     post("/firewall/actions/add", kind="", target="", minutes="5")
+    post("/firewall/actions/add", kind="block_pair", inside="192.0.2.9", outside="")
     post("/firewall/actions/add", kind="block_ip", target="192.0.2.9", minutes="0")
     post("/firewall/actions/protected", protected="\n".join(f"10.0.{n}.1" for n in range(65)))
     post("/adblock/feeds/add", name="", url="", preset="")
@@ -1006,6 +1051,7 @@ def _actions_pages(client, csrf, tmp_path):
         client.post("/firewall/actions/add", data={"csrf": csrf, "kind": kind, "target": target,
                                                    "minutes": minutes, "reason": "test"})
     client.post("/firewall/actions/2/release", data={"csrf": csrf})
+    client.post("/firewall/actions/4/extend", data={"csrf": csrf, "minutes": "240"})
     priv.act["live"][0]["seconds_left"] = 30            # "under a minute"
     priv.act["recent"].append(dict(priv.act["recent"][0], id=9, released_at=None, released_by=None))
     texts.append(client.get("/firewall/actions").text)

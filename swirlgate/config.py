@@ -619,6 +619,10 @@ class BrainGrants:
 
 
 BRAIN_APIS = ("openai", "anthropic")
+# What the agent lets the model's answers do, low to high (swirlagent/powers.py), and the setting that leaves it to a measurement
+BRAIN_LEVELS = ("explains", "judges", "full")
+BRAIN_LEVEL_UNMEASURED = "judges"
+BRAIN_POWERS = ("measured", *BRAIN_LEVELS)
 BRAIN_FALLBACKS = ("act", "notify")
 BRAIN_POLL_KEYS = ("poll_management", "poll_monitoring", "poll_defense")   # seconds between polls, per mode
 BRAIN_WINDOW_MIN = 15                 # the shortest daily window, minutes
@@ -656,6 +660,7 @@ class BrainModel:
     context_tokens: int = 32768
     allow_external: bool = False
     temperature: float = 0.2          # what the agent asks the model with (0-2); a server's own default is not used
+    powers: str = "measured"          # what the agent lets its answers do: BRAIN_POWERS
 
 
 def model_endpoint(url) -> tuple[str, int, str] | None:
@@ -832,11 +837,12 @@ class Brain:
     poll_management: int = 30         # seconds between the brain's polls in each mode (5-3600)
     poll_monitoring: int = 30
     poll_defense: int = 10
-    actions_per_hour: int = 20        # the most block_ip + isolate_device the brain may start in any rolling hour (1-200)
+    actions_per_hour: int = 20        # the most timed actions of any kind the brain may start in any rolling hour (1-200)
     max_action_minutes: int = 240     # the longest lifetime the brain may ask for (1-1440); above it is refused, not clamped
     start_minutes: int = 15           # how long the model may take to answer after a switch online (1-60) before it is told
     window: str | None = None         # "HH:MM-HH:MM", the firewall's local time, may cross midnight: online inside
     wake_mac: str | None = None       # the model's machine: a unicast MAC, sent a Wake-on-LAN packet at a switch online
+    incident_reads: bool = False      # `host_view` of a triggered address holds every section, in any mode (swirlgate/mcp.py)
 
 
 
@@ -3066,6 +3072,8 @@ def _validate_brain_modes(b: Brain, err) -> None:
             err("brain.wake_mac", "must look like aa:bb:cc:dd:ee:ff")
         elif int(mac[:2], 16) & 1 or mac == "00:00:00:00:00:00":
             err("brain.wake_mac", "a unicast MAC: the network card of the machine the model runs on (not multicast, not broadcast, not zero)")
+    if not isinstance(b.incident_reads, bool):
+        err("brain.incident_reads", "true or false")
     if b.thresholds is not None:
         _validate_brain_thresholds(b.thresholds, err)
     if b.grants is None:
@@ -3106,6 +3114,8 @@ def _validate_brain_model(m: BrainModel, err, retired_address=None) -> None:
             or not 0 <= m.temperature <= 2:
         err("brain.model.temperature", "0-2 (a number); the Anthropic API takes at most 1, so the agent sends "
                                        "min(temperature, 1) there")
+    if m.powers not in BRAIN_POWERS:
+        err("brain.model.powers", f"one of {', '.join(BRAIN_POWERS)}")
     if not isinstance(m.allow_external, bool):
         err("brain.model.allow_external", "true or false")
         return
@@ -3336,11 +3346,14 @@ def dumps(cfg: Config, keep_retired: bool = False) -> str:
         data["brain"] = {**kept, **_clean(cfg.brain)}
         for key, default in (("may_enter", "defense"), ("defense_minutes", 60), ("fallback", "act"), ("digest_hour", 7),
                              ("poll_management", 30), ("poll_monitoring", 30), ("poll_defense", 10),
-                             ("actions_per_hour", 20), ("max_action_minutes", 240), ("start_minutes", 15)):
+                             ("actions_per_hour", 20), ("max_action_minutes", 240), ("start_minutes", 15),
+                             ("incident_reads", False)):
             if data["brain"].get(key) == default:
                 del data["brain"][key]
         if isinstance(data["brain"].get("model"), dict) and data["brain"]["model"].get("temperature") == 0.2:
             del data["brain"]["model"]["temperature"]                 # the default stays out of the file
+        if isinstance(data["brain"].get("model"), dict) and data["brain"]["model"].get("powers") == "measured":
+            del data["brain"]["model"]["powers"]
         th = data["brain"].get("thresholds")
         if th is not None:
             th = {k: v for k, v in th.items() if v != BRAIN_THRESHOLDS[k][0]}

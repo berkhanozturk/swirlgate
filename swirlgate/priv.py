@@ -278,18 +278,24 @@ def _actions(verb: str, argv: list[str], paths: apply.Paths, run: apply.Run) -> 
     now = time.time()
     bridged = actions.bridge_table(paths.real(actions.RENDERED))  # isolates go into both tables then
     netdev = actions.netdev_table(paths.real(actions.RENDERED))   # and into the netdev one
+    pairs = actions.pair_sets(paths.real(actions.RENDERED))
 
     def refuse(msg: str) -> int:
         print(json.dumps({"error": msg}))
         return 2
 
-    def audit(name: str, a: actions.Action, out: dict, peer: str | None = None) -> None:
-        if not _audit(name, f"{a.kind} {a.target} {a.minutes} \u2014 {a.reason}", a.released_by or a.actor):
+    def audit(name: str, a: actions.Action, out: dict, peer: str | None = None, reason: str | None = None) -> None:
+        if name == "action.extend":
+            ends = " -> ".join(time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t)) for t in (a.end_before, a.expires_at))
+            detail, actor = f"action {a.id}: {a.kind} {a.target}, end {ends} \u2014 {reason}", a.extended_by
+        else:
+            detail, actor = f"{a.kind} {a.target} {a.minutes} \u2014 {a.reason}", a.released_by or a.actor
+        if not _audit(name, detail, actor):
             out["audit"] = "the audit line could not be written"
         # The same helper tells the owner, so the CLI, the console and the brain say the same thing.
         # An action that ran out says nothing (the helper is not running then). Never raises.
         # An action the brain started is the brain's news too: a channel that wants only `brain` gets it as well.
-        notify.emit("actions", actions.severity(name, a), *actions.announcement(name, a, peer),
+        notify.emit("actions", actions.severity(name, a), *actions.announcement(name, a, peer, reason),
                     also=("brain",) if actions.by_brain(a) else (),
                     source="actions", spool=paths.real(notify.SPOOL_DIR), state=paths.real(notify.STATE_PATH))
 
@@ -310,9 +316,28 @@ def _actions(verb: str, argv: list[str], paths: apply.Paths, run: apply.Run) -> 
                 print(json.dumps(out))
                 return 0
             try:
-                req = json.loads(_stdin("action-add", 4096))
+                req = json.loads(_stdin(verb, 4096))
             except ValueError:
                 return refuse("the request is not one JSON object")
+            if verb == "action-extend":
+                types = {"id": int, "minutes": int, "reason": str, "actor": str, "max_total_minutes": int}
+                if not isinstance(req, dict) or set(req) - set(types) or not {"id", "minutes"} <= set(req) \
+                        or any(not isinstance(v, types[k]) or isinstance(v, bool) for k, v in req.items()):
+                    return refuse("the request is {id, minutes, reason, actor, max_total_minutes} "
+                                  "(id and minutes required)")
+                a = actions.extend(conn, req["id"], req["minutes"], reason=req.get("reason", ""),
+                                   actor=textclean.clean(req.get("actor"), 64) or "root",
+                                   max_total_minutes=req.get("max_total_minutes", actions.MAX_MINUTES), run=nft,
+                                   now=now, bridged=bridged, netdev=netdev)
+                out = {"action": a.as_dict(now)}
+                try:                        # the device's address is for the message: without a config it goes without
+                    cfg = config.loads(paths.running.read_text())[0]
+                    peer = actions.peer_of(a.kind, a.target, cfg, paths.root)
+                except (OSError, ValueError):
+                    peer = None
+                audit("action.extend", a, out, peer, req.get("reason", ""))
+                print(json.dumps(out))
+                return 0
             types = {"kind": str, "target": str, "minutes": int, "reason": str, "actor": str, "force": bool}
             if not isinstance(req, dict) or set(req) - set(types) or not {"kind", "target"} <= set(req) \
                     or any(not isinstance(v, types[k]) or (k == "minutes" and isinstance(v, bool))
@@ -328,7 +353,7 @@ def _actions(verb: str, argv: list[str], paths: apply.Paths, run: apply.Run) -> 
             a = actions.add(conn, cfg, req["kind"], req["target"], req.get("minutes", actions.DEFAULT_MINUTES),
                             actor=textclean.clean(req.get("actor"), 64) or "root", reason=req.get("reason", ""), run=nft,
                             force=req.get("force", False), now=now, root=paths.root, bridged=bridged, netdev=netdev,
-                            on_trial=_config_on_trial(paths))
+                            on_trial=_config_on_trial(paths), pairs=pairs)
         except actions.ActionError as e:
             return refuse(str(e))
         out = {"action": a.as_dict(now)}
@@ -375,7 +400,7 @@ def main(argv: list[str] | None = None, paths: apply.Paths | None = None, run: a
         print(USAGE, file=sys.stderr)
         return 2
     verb = argv[0]
-    if verb in ("actions-status", "action-add", "action-release"):
+    if verb in ("actions-status", "action-add", "action-extend", "action-release"):
         return _actions(verb, argv, paths, run)
     if verb == "secrets-sweep":
         # After the console discarded its staged copy (and after a staged record was deleted): the secrets stored
@@ -475,6 +500,14 @@ def main(argv: list[str] | None = None, paths: apply.Paths | None = None, run: a
             rank = None
         print(json.dumps(suricata_alerts.window(*parsed, rank=rank)))
         return 0
+    if verb == "suricata-host":
+        from swirlgate.addons import suricata_alerts
+        parsed = suricata_alerts.window_args(argv[1:])
+        if parsed is None or parsed[1] is None:
+            print(json.dumps({"error": "minutes: 1-1440, host: an address"}))
+            return 2
+        print(json.dumps(suricata_alerts.host_window(*parsed)))
+        return 0
     if verb == "zeek-status":
         from swirlgate.addons import zeek_status
         print(json.dumps(zeek_status.status(run)))
@@ -483,6 +516,21 @@ def main(argv: list[str] | None = None, paths: apply.Paths | None = None, run: a
         # The minute timer's window of inside connections per local origin (activity data: 0640).
         from swirlgate import addon_summary
         print(json.dumps(addon_summary.read_scans(paths.real(addon_summary.SCANS))))
+        return 0
+    if verb == "zeek-conns":
+        from swirlgate import config
+        from swirlgate.addons import suricata_alerts, zeek_conns
+        wanted = zeek_conns.main_args(argv[1:])
+        if wanted is None:
+            print(json.dumps({"error": f"an address, and minutes: 1-{zeek_conns.MINUTES_MAX}"}))
+            return 2
+        try:
+            inside = suricata_alerts.inside_networks(config.loads(paths.running.read_text())[0])
+        except (OSError, ValueError):
+            # without the networks every inside host would be called an outside peer
+            print(json.dumps({"error": "no applied configuration"}))
+            return 2
+        print(json.dumps(zeek_conns.origin(*wanted, inside, logs=paths.real(zeek_conns.ZEEK_LOGS))))
         return 0
     if verb in ("crowdsec-status", "crowdsec-capi-check"):
         from swirlgate.addons import crowdsec_status
@@ -586,6 +634,11 @@ def main(argv: list[str] | None = None, paths: apply.Paths | None = None, run: a
         _note(paths, staged, "pppoe", argv[1])
         print(json.dumps(out))
         return 0
+    if verb == "brain-alert-watch":
+        from swirlgate import alert_stamp
+        why = alert_stamp.follow(run, paths.root)
+        print(json.dumps({"error": why} if why else {"ok": True}))
+        return 2 if why else 0
     if verb == "suricata-source-secret":
         # The source name is the argument, the code comes from STDIN (never argv, never printed
         # back), the way the PPPoE password and the Console key arrive.

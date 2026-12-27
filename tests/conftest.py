@@ -105,6 +105,16 @@ def _fresh_report_queue():
 
 
 @pytest.fixture(autouse=True)
+def alert_watch(monkeypatch):
+    """A switch of the brain asks the root helper to start or stop a unit. No test reaches a helper of the machine it runs
+    on: the list has one entry for each time it was asked."""
+    from swirlgate import brain
+    asked = []
+    monkeypatch.setattr(brain, "follow_alert_watch", lambda: asked.append(1))
+    return asked
+
+
+@pytest.fixture(autouse=True)
 def _neighbour_probes():
     """The console's probe limits live for the process; every test starts with none spent."""
     from swirlgate import mcp

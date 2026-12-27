@@ -30,7 +30,8 @@ the parsed actions as kind/target/minutes, a "no model" flag). It never holds a 
 or its reasons: those are payload text and live in the report. Only incidents with a score of 3 or more are
 stored. Per incident it keeps:
 - `acted`: the actions this incident started (id, kind, target, minutes, when, by model, rule or calibration,
-  released, and `person` when a person released it, learnt from the firewall's `actions` each round);
+  released, and `person` when a person released it, learnt from the firewall's `actions` each round; `hold` and
+  `score` when a rule started it before the model looked, ruleshold.py);
 - `not_done`: the ones suggested and not done, with the agent's own reason;
 - `log`: a short record of what happened when (the agent's sentences, never a payload);
 - three flags: `defense` (it was handled in defense), `fallback` (the no-model rule was taken for it) and
@@ -42,7 +43,8 @@ stored. Per incident it keeps:
   grown;
 - `judged`: the shape of the evidence the model saw at its verdict (per code: the SIDs and addresses named, and the
   largest count), and `repeats`, `repeat_first`, `repeat_at`: how many times that same evidence came again after the
-  incident closed (see "Repeats" below).
+  incident closed (see "Repeats" below);
+- `times`: when its evidence began, was seen, judged and acted on (timing.py), each written once.
 The book's `defense` record (the mode the last round left, when defense began and was last renewed, when that was
 written) makes a restart in defense not an "entering defense" (pipeline.py). The file is written atomically: temp
 file, 0640, chowned to the agent's user when root writes it, rename. A missing or corrupt file is an empty book."""
@@ -55,7 +57,7 @@ import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import boxclock, log, paths
+from . import boxclock, log, paths, timing
 from .loop import shorten as _short
 from .signals import Signal
 
@@ -79,11 +81,13 @@ SIGNALS_MAX = 12                # the packet's signals per incident (latest per 
 ID_RE = re.compile(r"^[A-Za-z0-9-]{1,32}$")
 _CODE_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _HOST_RE = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
-_TARGET_RE = re.compile(r"^[A-Za-z0-9._:/-]{1,64}$")
+_TARGET_RE = re.compile(r"^[A-Za-z0-9._:/-]{1,64}(?:,[A-Za-z0-9._:/-]{1,64})?$")      # a closed path has two ends
+TARGET_MAX = 129
+PEERS_MAX = 64                  # the outside addresses kept per incident (the newest)
 VERDICTS = ("real", "false_alarm", "unclear")
 SEVERITIES = ("info", "warn", "urgent")
 MODES = ("stay", "management", "monitoring", "defense")
-ACTION_KINDS = ("block_ip", "isolate_device")
+ACTION_KINDS = ("block_ip", "isolate_device", "block_pair")
 ACTIONS_MAX = 3
 ACTED_MAX, NOT_DONE_MAX, LOG_MAX = 20, 20, 40
 TEXT_MAX = 300
@@ -180,6 +184,9 @@ class Incident:
     # Another device's isolation began between this incident's evidence (evidence.split_record): {mac, action, since, now,
     # old, new}; set at a verdict, read by the reports and the triage (evidence.split_line)
     split: dict | None = None
+    # The outside addresses the firewall's evidence showed as peers of its host at its looks, the newest last: what a
+    # verdict may close a path to (defense.peers_of)
+    peers: list = field(default_factory=list)
     repeats: int = 0                                # the same evidence again after it closed (Book.repeat_of)
     repeat_first: float | None = None
     repeat_at: float | None = None
@@ -205,6 +212,9 @@ class Incident:
     tester: bool = False
     # Its host is a protected host (by address, or by MAC as the firewall marks it): no rule acts on it
     protected_src: bool = False
+    # Its moments from the first evidence to the first action (timing.py); None: a book of an agent that kept none
+    times: dict | None = None
+    recorded: bool = False                          # its line is in incidents.jsonl (timing.record)
 
     @property
     def spared(self) -> bool:
@@ -221,6 +231,10 @@ class Incident:
         # Done now, so no longer "suggested, not done" (a first verdict in monitoring
         # proposed it, the second look under defense carried it out)
         self.not_done = [n for n in self.not_done if (n["kind"], n["target"]) != (entry["kind"], entry["target"])]
+
+    def saw_peers(self, addresses) -> None:
+        new = list(dict.fromkeys(addresses))
+        self.peers = ([p for p in self.peers if p not in new] + new)[-PEERS_MAX:]
 
     def not_doing(self, entry: dict) -> None:
         self.not_done = (self.not_done + [entry])[-NOT_DONE_MAX:]
@@ -277,7 +291,7 @@ def _retries(raw) -> dict:
     if not isinstance(raw, dict):
         return out
     for iid, r in list(raw.items())[:64]:
-        if not isinstance(iid, str) or not isinstance(r, dict) or r.get("kind") not in ("isolate_device", "block_ip") \
+        if not isinstance(iid, str) or not isinstance(r, dict) or r.get("kind") not in ACTION_KINDS \
                 or not isinstance(r.get("target"), str) or not isinstance(r.get("by"), str) \
                 or not all(_num(r.get(k)) for k in ("at", "minutes", "tries")):
             continue
@@ -688,10 +702,19 @@ def owed_of(row) -> dict | None:
     for x in a.get("actions") if isinstance(a.get("actions"), list) else []:
         if isinstance(x, dict) and x.get("kind") in ACTION_KINDS and isinstance(x.get("target"), str) \
                 and isinstance(x.get("minutes"), int) and not isinstance(x.get("minutes"), bool) and x["minutes"] >= 1:
-            actions.append({"kind": x["kind"], "target": x["target"][:64], "minutes": x["minutes"],
+            actions.append({"kind": x["kind"], "target": action_target(x)[:TARGET_MAX], "minutes": x["minutes"],
                             "reason": str(x.get("reason") or "")[:200] or "-"})
     return {"answer": {"verdict": a["verdict"], "severity": a["severity"], "mode": a["mode"],
                        "summary": a["summary"][:400], "reasons": reasons, "actions": actions[:3]}, **out}
+
+
+def action_target(action: dict):
+    """The target of a proposed action as one text: a `block_pair`'s two fields in the firewall's written form (one that
+    has it already is left as it is), any other kind's `target`."""
+    target, outside = action.get("target"), action.get("outside")
+    if action.get("kind") == "block_pair" and isinstance(target, str) and isinstance(outside, str):
+        return f"{target.strip()},{outside.strip()}"
+    return target
 
 
 def clean_verdict(verdict: dict | None) -> dict:
@@ -709,7 +732,7 @@ def clean_verdict(verdict: dict | None) -> dict:
     for a in verdict.get("actions") if isinstance(verdict.get("actions"), list) else []:
         if not isinstance(a, dict) or a.get("kind") not in ACTION_KINDS:
             continue
-        target, minutes = a.get("target"), a.get("minutes")
+        target, minutes = action_target(a), a.get("minutes")
         if not isinstance(target, str) or not _TARGET_RE.match(target):
             continue
         if isinstance(minutes, bool) or not isinstance(minutes, int) or minutes < 1:
@@ -732,6 +755,7 @@ class Book:
     def __init__(self) -> None:
         self.incidents: dict[str, Incident] = {}
         self.repeated: list[str] = []                # closed incidents the last `add` counted a repeat on
+        self.merged: list[Incident] = []             # incidents that ended in the noise one, for `take_ended`
         self._seq: dict[str, int] = {}               # date -> highest counter handed out (survives restarts)
         self.defense: dict = {}                      # {mode, entered_at, renewed_at, at} of the last round
         # When a person last set the mode by hand below defense (the firewall's clock)
@@ -852,6 +876,8 @@ class Book:
                     continue                # evidence already seen opens nothing (a closed incident stays closed)
                 inc = Incident(self._new_id(now), sig.host, now, now)
                 inc.prior_round = self.last_round       # the round before the one that opened it
+                inc.times = timing.begin([getattr(s, "at", None) for s in signals if s.host == sig.host
+                                          and getattr(s, "fresh", True)], fw_now)
                 self.incidents[inc.id] = inc
             if fresh:                       # only new evidence moves the last-signal time
                 inc.last_at = max(inc.last_at, now)
@@ -923,6 +949,12 @@ class Book:
                  and (counts(i) if counts is not None else not i.tester)]
         return max(times) if times else None
 
+    def take_ended(self, now: float) -> list[Incident]:
+        """The incidents of the triage score or more that ended (closed, or merged into the noise incident) and whose
+        times are not recorded yet. Asked before `expire`, which forgets some of them."""
+        ended, self.merged = self.merged + [i for i in self.incidents.values() if not i.is_open(now)], []
+        return [i for i in ended if i.score >= TRIAGE_SCORE and i.times is not None and not i.recorded]
+
     def expire(self, now: float) -> None:
         """Closed incidents below the triage score are forgotten; the rest are dropped after 7 days."""
         for iid, inc in list(self.incidents.items()):
@@ -946,6 +978,7 @@ class Book:
         merged = others[:take]
         if noise is None:
             noise = Incident(self._new_id(now), NOISE_HOST, min(i.opened_at for i in merged), now)
+            noise.times = timing.merged([i.times for i in merged])
             self.incidents[noise.id] = noise
         for inc in merged:
             for code, weight in inc.codes.items():
@@ -970,6 +1003,7 @@ class Book:
             noise.timed = noise.timed or inc.timed
             noise.code_unsure = sorted(set(noise.code_unsure) | set(inc.code_unsure))
             noise.urgent_told = noise.urgent_told or inc.urgent_told
+            self.merged.append(inc)
             del self.incidents[inc.id]
 
     def as_dict(self) -> dict:
@@ -1010,9 +1044,10 @@ class Book:
                                "verdict_owed": i.verdict_owed,
                                "rule_seen": i.rule_seen,
                                "was_spared": i.was_spared, "fw_spared": i.fw_spared,
-                               "timed": i.timed, "judged": i.judged, "split": i.split, "repeats": i.repeats,
+                               "timed": i.timed, "judged": i.judged, "split": i.split, "peers": i.peers, "repeats": i.repeats,
                                "repeat_first": i.repeat_first, "repeat_at": i.repeat_at,
-                               "repeat_seen": i.repeat_seen}
+                               "repeat_seen": i.repeat_seen, "times": i.times,
+                               "recorded": i.recorded}
                               for i in sorted(keep, key=lambda i: i.opened_at)]}
 
     def save(self, path: Path | None = None) -> None:
@@ -1159,7 +1194,7 @@ def _from_row(row) -> Incident | None:
                                and all(_num(vp.get(k)) for k in ("at", "seen")) else None)
         inc.verdict_owed = owed_of(row.get("verdict_owed"))
         for flag in ("defense", "fallback", "reported", "told", "protected_rule", "urgent_told", "untold",
-                     "held_told", "tester", "timed", "protected_src", "until_lifted", "was_spared"):
+                     "held_told", "tester", "timed", "protected_src", "until_lifted", "was_spared", "recorded"):
             setattr(inc, flag, row.get(flag) is True)
         ev = row.get("evidence_at")
         inc.evidence_at = float(ev) if _num(ev) else None       # a book of an older agent: its last_at stands for it
@@ -1188,6 +1223,7 @@ def _from_row(row) -> Incident | None:
                      if isinstance(sp, dict) and isinstance(sp.get("mac"), str) and len(sp["mac"]) <= 64
                      and _count(sp.get("action")) and _num(sp.get("since")) and isinstance(sp.get("old"), list)
                      and isinstance(sp.get("new"), list) else None)
+        inc.peers = [p for p in _list(row, "peers") if _text(p) and len(p) <= 64][-PEERS_MAX:]
         n_rep = row.get("repeats")
         inc.repeats = n_rep if isinstance(n_rep, int) and not isinstance(n_rep, bool) and n_rep >= 0 else 0
         for key in ("repeat_first", "repeat_at", "repeat_seen"):
@@ -1200,6 +1236,7 @@ def _from_row(row) -> Incident | None:
         inc.defense_score = ds if isinstance(ds, int) and not isinstance(ds, bool) and ds >= 0 else None
         first = row.get("first_failed_at")
         inc.first_failed_at = float(first) if _num(first) else (inc.failed_at if inc.failures else None)
+        inc.times = timing.clean(row.get("times"))
         return inc
     except (KeyError, TypeError, ValueError, OverflowError):
         return None
@@ -1245,14 +1282,21 @@ def _count(v) -> bool:
     return isinstance(v, int) and not isinstance(v, bool) and v >= 1
 
 
+# How a rule's hold stands (ruleshold.py): no verdict yet, lengthened, not lengthened by a verdict
+# (it runs out; a false alarm also releases it, `released`), or a lengthening refused.
+HOLD_STATES = ("open", "lengthened", "unclear", "false_alarm", "refused")
+
+
 def _acted_ok(a) -> bool:
     return (isinstance(a, dict) and a.get("kind") in ACTION_KINDS and isinstance(a.get("target"), str)
             and bool(_TARGET_RE.match(a["target"])) and _count(a.get("minutes")) and _num(a.get("at"))
             and a.get("by") in ("model", "rule", "calibration") and isinstance(a.get("released"), bool)
-            and (a.get("id") is None or _count(a.get("id"))) and isinstance(a.get("person", False), bool))
+            and (a.get("id") is None or _count(a.get("id"))) and isinstance(a.get("person", False), bool)
+            and a.get("hold") in (None, *HOLD_STATES) and _num(a.get("score", 0))
+            and isinstance(a.get("untold", False), bool))
 
 
 def _not_done_ok(a) -> bool:
     return (isinstance(a, dict) and a.get("kind") in ACTION_KINDS and isinstance(a.get("target"), str)
-            and 0 < len(a["target"]) <= 64 and a["target"].isprintable() and _count(a.get("minutes"))
+            and 0 < len(a["target"]) <= TARGET_MAX and a["target"].isprintable() and _count(a.get("minutes"))
             and _text(a.get("why")))

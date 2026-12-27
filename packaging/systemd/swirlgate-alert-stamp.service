@@ -1,0 +1,84 @@
+# Tells the brain that there is something to look at: it follows Suricata's eve.json and, when an alert of the highest
+# severity names an inside address, counts one up in a file the console reads (swirlgate/alert_stamp.py). It parses
+# what strangers on the wire can shape, all day long, so every line below says what the process cannot do once it is
+# taken over. What is left to it: read Suricata's log and wake the brain, which looks at most every few seconds.
+#
+# Enabled while the brain is online, and only then (`follow` in swirlgate/alert_stamp.py: the brain's switch and an
+# apply call it; nothing else starts or stops this unit).
+[Unit]
+Description=swirlgate: notice a severe Suricata alert for the brain (swirlgate/alert_stamp.py)
+# suricata-prep makes the group that may read the log
+After=swirlgate-render.service swirlgate-suricata-prep.service swirlgate-suricata.service
+# written by an apply (and at boot) while the configuration has a brain and Suricata switched on
+ConditionPathExists=/run/swirlgate/alert-networks
+ConditionPathExists=/usr/bin/suricata
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/python3 -I -m swirlgate.alert_stamp watch
+Restart=on-failure
+RestartSec=10
+# A user of its own, not Suricata's and not the console's: neither can then be reached from here, and nobody but this
+# unit writes the stamp. The group is what reads the log (0640 in a 0750 directory), without any capability.
+User=swirlgate-alert-stamp
+Group=swirlgate-alert-stamp
+SupplementaryGroups=suricata
+# The stamp's directory: this user's, readable by the console. It outlives the unit, so the counter goes on.
+RuntimeDirectory=swirlgate-alert-stamp
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+UMask=0022
+
+# --- the network: none ---
+PrivateNetwork=yes
+RestrictAddressFamilies=none
+IPAddressDeny=any
+
+# --- the files ---
+ProtectSystem=strict
+# Of /run its own directory and the list of networks: not the root helper's sockets, the system bus, Suricata's command
+# socket (which its group may use) or the console's.
+TemporaryFileSystem=/run:ro
+BindPaths=/run/swirlgate-alert-stamp
+BindReadOnlyPaths=/run/swirlgate/alert-networks
+InaccessiblePaths=-/etc/swirlgate -/var/lib/swirlgate -/var/lib/swirlagent -/var/lib/suricata
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+
+# --- the kernel and the other processes ---
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+
+# --- what it may become ---
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+RemoveIPC=yes
+
+# --- what it may use ---
+# One look reads at most 64 MiB (addon_summary.MAX_READ), and splitting that into lines takes about as much again.
+MemoryMax=384M
+OOMScoreAdjust=500
+TasksMax=4
+CPUWeight=50
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

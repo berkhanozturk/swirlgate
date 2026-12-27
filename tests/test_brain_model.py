@@ -17,7 +17,7 @@ from tests.test_web_brain import agent_client, call, pair_token, peer_client, rp
 from tests.web_util import env  # noqa: F401
 
 POLL = {"digest_hour": 7, "poll_management": 30, "poll_monitoring": 30, "poll_defense": 10}
-LIMITS = {"max_action_minutes": 240, "actions_per_hour": 20}
+LIMITS = {"max_action_minutes": 240, "actions_per_hour": 20, "extend_actions": True}
 NO_LISTS = {"protected": [], "testers": []}
 KEY = "test-key-NOT-a-real-secret-0123"
 MODEL = '\n[brain.model]\napi = "anthropic"\nurl = "https://api.example.net/v1"\nmodel = "big-one"\nallow_external = true\n'
@@ -219,7 +219,9 @@ def test_brain_config_hands_the_paired_brain_its_model_without_the_key(mbox):
     assert r["isError"] is False
     assert r["structuredContent"] == {"model": {"api": "anthropic", "url": "https://api.example.net/v1", "model": "big-one",
                                                 "context_tokens": 32768},
-                                      "fallback": "act", "actions": NO_LISTS, "limits": LIMITS, "poll": POLL}
+                                      "fallback": "act", "actions": NO_LISTS, "limits": LIMITS, "poll": POLL,
+                                      "powers": {"setting": "measured", "outside": True, "measure": None},
+                                      "incident_reads": False}
 
 
 def test_brain_config_carries_the_poll_intervals_and_their_settings(mbox):
@@ -263,7 +265,8 @@ def test_brain_config_without_a_model(mbox):
     token = paired(mbox)
     running.write_text(LAN_BRAIN.replace('[brain]\n', '[brain]\nfallback = "notify"\n') + GRANTS)
     out = call(bc, token, "brain_config")["result"]["structuredContent"]
-    assert out == {"model": None, "fallback": "notify", "actions": NO_LISTS, "limits": LIMITS, "poll": POLL}
+    assert out == {"model": None, "fallback": "notify", "actions": NO_LISTS, "limits": LIMITS, "poll": POLL,
+                   "incident_reads": False}
 
 
 def test_brain_config_carries_the_protected_list_and_the_testers(mbox):

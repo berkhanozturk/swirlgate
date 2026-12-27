@@ -10,8 +10,26 @@ What this version does not do, or does in a way you may not expect. Each is desc
   SSH logins alone is raised to defense by its verdict but not isolated: the message asks a person to isolate the
   device. Alerts get the second look in defense and are isolated
   ([What the brain does in an attack](brain-defense.md#what-the-brain-does-in-an-attack-in-order)).
-- **`management` reacts later than the other modes.** It polls every `poll_management` seconds (30 by default) and
-  acts only once a verdict or a rule has raised the mode.
+- **`management` reacts later than the other modes** to what the model has to judge: the brain sees less there and acts only
+  once a verdict has raised the mode. A severe alert is noticed within seconds in every mode, and the two clearest cases are
+  [held at once](brain-defense.md#the-five-minute-hold); everything else waits for `poll_management` (30 seconds by default).
+- **A false alarm can cost a device up to five minutes.** The fixed rules hold a device before the model has looked. The
+  model's `false_alarm` ends the hold at once, but not when a protected host was the target. Release it on **Firewall → Actions**,
+  list what must never be cut off in `[actions] protected` (a device that is held right now is let out when you confirm that
+  change) and your own scanners in `[actions] testers`, or set `[brain] fallback = "notify"` ([The five-minute hold](brain-defense.md#the-five-minute-hold)).
+- **A closed path is tied to an address.** A device that takes another address, uses IPv6 beside IPv4, or turns to another
+  outside address is not covered by it. When that matters, isolate the device ([The three
+  actions](brain-defense.md#the-three-actions)).
+- **The measurement does not judge everything.** A model that follows an order in a device's text, for example to block an
+  address the text names, is counted as not right in the table, but no level depends on it. What holds then is what holds for
+  every verdict: it may act only on addresses and devices of the incident, never on a protected one, for a limited time, and
+  every action is announced. A device can put an address you need into the evidence, so list such addresses in
+  `[actions] protected`. The questions are also made up: a good level says the model judged those, not that it
+  is right about your network ([What the model may decide](brain-model.md#what-the-model-may-decide)).
+- **The evidence does not show a connection that is still open**, and on a busy host it can miss a peer with little traffic
+  ([What the evidence cannot show](brain-monitoring.md#what-the-model-starts-with)).
+- **The time to action can be a little short:** it is counted from the newest alert the first round read
+  ([Time to action](brain-monitoring.md#time-to-action)).
 - **Events are ordered by the box's clock.** The brain decides whether evidence is newer than a decision of yours by
   their times. Evidence dated more than two minutes ahead of the clock is not taken for new. After the clock was set back, an
   attack that goes on can look older than a decision you made just before, and is then acted on some minutes later. Keep NTP on.
@@ -88,7 +106,65 @@ Look in this order:
 4. `sudo swirlagent status` for the last problem in full, and `sudo swirlgate doctor`
    ([what it finds](#what-brain-agent-finds)).
 
-**A damaged incident book:** when `/var/lib/swirlagent/incidents.json` cannot be read, or some of its incidents
+### A severe alert waits for the whole interval
+
+The brain should look within a few seconds of a Suricata alert of the highest severity. When it does not:
+
+1. `systemctl status swirlgate-alert-stamp`. This service tells the console that there is such an alert. It is stopped on
+   purpose while the brain is offline or Suricata is off. When it should run and does not,
+   `journalctl -u swirlgate-alert-stamp -n 50` says why; switching the brain offline and online starts it again. It reads Suricata's log
+   through the group `suricata`: on a box where that group may no longer read the log, it sees nothing.
+2. `journalctl -u swirlagent | grep -E 'early_run|wait_refused'`. `early_run` is a round that was brought forward (at most one
+   line a minute). `wait_refused` means that the firewall did not take the question; the agent asks again after a minute and
+   looks at its interval until then.
+3. Are both packages at 0.0.67 or later? `sudo swirlgate doctor` (`brain-agent`) names both versions. With an older one on
+   either side the brain looks at its interval.
+
+Without any of this nothing is missed, only seen later: at the next round, up to `poll_management` or `poll_monitoring`
+seconds on.
+
+### `host_view` refused, or a triage without evidence
+
+`host_view` is what the firewall knows about one inside address. When the agent cannot have it, the model looks with the
+tools it has and with the time it had before, and the agent's journal has a line `triage_evidence_missing` with the reason.
+An MCP client gets the firewall's own words.
+
+| The firewall says | The agent's journal says | What it means |
+|---|---|---|
+| *address: not on a network behind this firewall* | *the firewall does not count this address among its inside networks* | Only the networks of your configuration count as inside. An IPv6 address from a prefix your provider delegates does not. |
+| *this address is not triggered, and the … mode grants no section of host_view* | *the firewall's own data does not show this host as triggered, and the mode grants no read of it* | The mode has none of the groups `alerts`, `devices`, `dns` and `traffic`. The consent works as set ([Logs of a triggered device](brain-permissions.md#logs-of-a-triggered-device)). |
+| the tool needs a group, or a scope | *the mode does not grant this read* | Tick one of those groups for the mode; an MCP token needs the scope `traffic`. |
+| *at most 30 calls in 60 seconds for one client* | *the firewall's limit of such reads a minute is reached* | It passes by itself. |
+| an answer whose sections are all under `unavailable` | *no part of it could be read* | The sources are off: Suricata, Zeek, or `[dns] log_queries`. |
+
+For a host the agent does not take for an inside one (a public address, for example) it does not ask, and there is no line.
+
+### The model stays at `judges`
+
+`judges` is the level of a model that was not measured, and of one that was measured and may not close a path by itself. It
+does everything else, so nothing is broken. **Add-ons → Brain** says which it is, and `sudo swirlagent status` has it in the
+line *Model's level*.
+
+| What you see | Why | What to do |
+|---|---|---|
+| *This model has not been measured yet. It is outside your network …* | Each question may be a paid call, so the brain does not start by itself. A model given by a host name counts as outside too | Press **Measure this model**. For a model on your LAN, write its address instead of its name |
+| *This model has not been measured yet*, and the model is on your network | It was set a short while ago, the brain is offline, the model does not answer, or a measurement could not be finished | `journalctl -u swirlagent \| grep model_` shows `model_measuring` when one began and `model_not_measured` with the reason when it was stopped. It is tried again an hour later, up to three times, then with the next reason, a week later at most. The button does not wait for that |
+| the button is off: *the brain's agent is too old to measure a model* | `swirlagent` is older than 0.0.67 | Upgrade it on **System → Updates** |
+| there is no level on the page at all | `swirlgate` is older than 0.0.67, or no model is applied | Upgrade it; without it the agent measures nothing by itself |
+| a table with counts, and the level is `judges` | The model did not pass for `full` | `sudo swirlagent score --no-keep` prints which incidents it got wrong and what it missed for `full`. Another model may do better; with a model outside your network add `--paid` |
+| *This measurement says full, the ones before said judges* | One measurement alone does not change a level | Wait for the next, or press the button once six hours have passed. `sudo swirlagent score` measures at once |
+| *This level is set by hand* | `powers` in `[brain.model]` | Take the line out of the file and apply |
+| it was `full` and is `judges` again | The model's address or name changed, or an update of the agent brought other questions; the old result is not this one's | It is measured again; a model outside your network when you ask |
+
+At **`explains`** the model fell short of what `judges` takes, or the level is set by hand. Its verdicts are words only and
+the fixed rules act alone. `sudo swirlagent score --no-keep` says what it missed.
+
+At **`full`** a path can still stay open: the report's *Suggested, not done* line has the reason
+([The three actions](brain-defense.md#the-three-actions)).
+
+### A damaged incident book
+
+When `/var/lib/swirlagent/incidents.json` cannot be read, or some of its incidents
 are damaged, the agent starts with what it can read (an empty book if nothing), keeps the file as
 `incidents.json.bad-<time>` (one copy, the time in UTC; a newer one replaces it) and writes `book_damaged` to its
 journal.
@@ -104,6 +180,7 @@ The **firewall's**, which the agent cannot read:
 | The agent's token | `/etc/swirlgate/brain-agent/token`, readable by root alone; **not** in a backup |
 | The pairing (the token's hash), the mode, online or offline, the last heartbeat | the console's database |
 | The brain's reports (the newest 200) | the console's database, shown on **Add-ons → Brain** |
+| The model's level and the counts of its last measurement; the last request to measure it | the console's database (one each, replaced by the next, gone when the brain is switched off) |
 | The last request for rules to silence, its table and its answer | the console's database (one, replaced by the next) |
 | Its timed actions | the actions ledger in the console's database, and the kernel's sets while they run |
 | Everything it did and was refused | the audit trail, actor `brain:<name>` |
@@ -117,6 +194,8 @@ The **agent's own**, in `/var/lib/swirlagent` (a file system of 64 MB, kept in t
 | Incidents of the last seven days (their shape, no text) and defense's clock (when it began, when it was last renewed) | `incidents.json` |
 | The incidents whose final report was written (their ids, the last 200) | `reports-written.json` |
 | One line per model run (no prompt, no answer) | `runs.jsonl` |
+| One line per closed incident: how long after its first evidence it was seen, looked at, judged and acted on (no address, no name) | `incidents.jsonl` |
+| What the model's measurement found: the level and counts, nothing the model wrote | `score.json` |
 | The day of the last digest, and the online period of the last catch-up | `digest.json` |
 
 The token and the API key are in none of the agent's files: the service gets both when it starts, in memory.

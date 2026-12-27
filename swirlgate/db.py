@@ -177,6 +177,39 @@ MIGRATIONS = [
     DELETE FROM brain;
     DELETE FROM settings WHERE key IN ('brain_pair_code', 'brain_mac_seen', 'brain_mac_conflict', 'suricata_proposals');
     """,
+    # A timed action's last lengthening (swirlgate/actions.py `extend`): when, and by whom; no row: never lengthened. A
+    # table of its own, not columns of `actions`: older versions make their record of every column that table has,
+    # and one they do not know would stop them after a downgrade. Filed under the id and the start: ids can come again.
+    """
+    CREATE TABLE actions_extended (
+        action_id   INTEGER NOT NULL,
+        created_at  INTEGER NOT NULL,
+        extended_at INTEGER NOT NULL,
+        extended_by TEXT NOT NULL,
+        PRIMARY KEY (action_id, created_at)
+    );
+    """,
+    # A third kind of timed action, 'block_pair'. SQLite cannot change a CHECK in place, so the ledger is made again
+    # with the wider list. Its columns stay as they are: older versions make their record of every column it has, and
+    # pass over a row whose kind they do not know.
+    """
+    CREATE TABLE actions_wide (
+        id          INTEGER PRIMARY KEY,
+        kind        TEXT NOT NULL CHECK (kind IN ('block_ip', 'isolate_device', 'block_pair')),
+        target      TEXT NOT NULL,
+        created_at  INTEGER NOT NULL,
+        expires_at  INTEGER NOT NULL,
+        actor       TEXT NOT NULL,
+        reason      TEXT NOT NULL DEFAULT '',
+        released_at INTEGER,
+        released_by TEXT
+    );
+    INSERT INTO actions_wide (id, kind, target, created_at, expires_at, actor, reason, released_at, released_by)
+        SELECT id, kind, target, created_at, expires_at, actor, reason, released_at, released_by FROM actions;
+    DROP TABLE actions;
+    ALTER TABLE actions_wide RENAME TO actions;
+    CREATE INDEX actions_expires ON actions (expires_at);
+    """,
 ]
 
 

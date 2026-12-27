@@ -87,9 +87,13 @@ def test_the_fallback_rule_isolates_for_the_ceiling():
 
 def test_brain_config_limits_reach_the_state_and_the_packet():
     ms = modelcfg.ModelState()
-    ch = Chan({"brain_config": {"model": None, "limits": {"max_action_minutes": 10, "actions_per_hour": 2}}})
+    ch = Chan({"brain_config": {"model": None, "limits": {"max_action_minutes": 10, "actions_per_hour": 2,
+                                                              "extend_actions": True}}})
     ms.fetch(ch)
-    assert ms.ceiling == 10
+    assert ms.ceiling == 10 and ms.extends is True
+    for older in ({}, {"limits": {"max_action_minutes": 10}}, {"limits": {"extend_actions": "yes"}}):
+        ms.fetch(Chan({"brain_config": {"model": None, **older}}))
+        assert ms.extends is False
     ms.fetch(Chan({"brain_config": {"model": None}}))
     assert ms.ceiling is None
     p = triage.packet(inc(), Chan(), "defense", ceiling=10)

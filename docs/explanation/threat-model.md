@@ -68,9 +68,11 @@ These are real, and they are the price of letting a model act at all.
   most `actions_per_hour` times an hour. An attacker can also get there without the model, by sending traffic
   under another device's address so that the evidence points at it. This is a denial of service against your
   own devices. It is announced at once, it ends by itself, and you end it early on **Firewall → Actions**.
-- **Call a real attack a false alarm.** The fixed rule for an attack on a protected device isolates the
-  attacker within a minute or two, unless the model calls it a false alarm. A steered model can say exactly that,
-  and can decline to act on an attack only it was asked to judge.
+- **Call a real attack a false alarm.** In the two clearest cases a fixed rule isolates the attacker for five minutes before
+  the model has read anything ([the five-minute hold](../guides/brain-defense.md#the-five-minute-hold)). A steered model can
+  still call it a false alarm. When a host on your protected list was the target, the isolation is then only not lengthened:
+  the device is back after the five minutes, and you have those minutes to step in. Otherwise the device is released at once,
+  as if the rule had waited for the verdict. You were told of the isolation at once, with an urgent message. And it can decline to act on an attack only it was asked to judge.
 - **Tell you something untrue.** A report or a digest is the model's writing and can repeat or invent
   things. The lines the brain writes itself, and the firewall's own messages, are the ones to trust.
 - **Keep the model busy.** The brain runs one model call at a time. Evidence built to take long delays the
@@ -78,7 +80,9 @@ These are real, and they are the price of letting a model act at all.
   it ask the model, and so what it can cost with a hosted one, is
   [limited per hour](../guides/brain-model.md#what-the-model-does-and-does-not-do).
 - **Read what you granted.** A brain that was taken over reads whatever its mode's groups allow, until you
-  switch it off. If you gave it `devices`, `dns` or `traffic`, that is what the people at home do on the network.
+  switch it off. If you gave it `devices`, `dns` or `traffic`, that is what the people at home do on the network. With
+  `incident_reads` it also reads that about a device the firewall itself shows as triggered, and the first such read is in the
+  audit trail.
 
 ## Narrowing it
 
@@ -87,7 +91,7 @@ These are real, and they are the price of letting a model act at all.
 | `[brain] may_enter = "monitoring"` | The brain can never enter defense by itself. It tells you, and a person decides. This is the setting to start with. |
 | `[actions] protected` | List what must never be cut off, by address **and** by MAC: your admin machine, a NAS, a gateway the box learns by DHCP. |
 | `[actions] testers` | Your own scanners are reported and never acted on. |
-| `[brain] fallback = "notify"` | The fixed rules only tell you. |
+| `[brain] fallback = "notify"` | Nothing is isolated before a verdict; without one you are only told. A steered model can then prevent an isolation altogether. |
 | `actions_per_hour`, `max_action_minutes` | Lower the rate and the longest lifetime. |
 | A model on your own network | What the brain reads goes to the model. With a hosted model it goes to that provider. |
 | Leave `block` and `isolate` unticked | The brain then looks and talks, and an injection can only make it say something wrong. |

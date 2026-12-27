@@ -1127,6 +1127,16 @@ def test_a_hosted_model_with_activity_groups_says_activity_data_leaves(tmp_path)
     assert c.level == "warn" and "activity data" not in c.detail
 
 
+def test_a_hosted_model_that_gets_a_triggered_devices_logs_is_told(tmp_path):
+    on, hosted = "\n[brain]\nincident_reads = true\n", model_text("https://203.0.113.9/v1", extra="allow_external = true\n")
+    c = model_check(tmp_path, MINIMAL + on + hosted)
+    assert c.level == "warn" and "while a device is triggered its logs go there too" in c.detail and "untick" in c.fix
+    c = model_check(tmp_path, MINIMAL + BRAIN + hosted)
+    assert "triggered" not in c.detail + c.fix
+    c = model_check(tmp_path, MINIMAL + on + model_text("http://192.168.40.20:8080/v1"))
+    assert c.level == "ok" and "triggered" not in c.detail
+
+
 def test_anthropic_without_a_key_fails_and_with_one_follows_the_place(tmp_path):
     hosted = model_text("https://203.0.113.9/v1", api="anthropic", extra="allow_external = true\n")
     c = model_check(tmp_path, MINIMAL + BRAIN + hosted)

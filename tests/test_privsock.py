@@ -122,6 +122,8 @@ def test_the_console_verbs_are_exactly_the_pinned_set():
         "ssh-failures",                           # inside sshd failures (a cursor; read only)
         "apply", "confirm", "rollback", "state", "addons", "suricata-alerts", "zeek-status",
         "suricata-window",                        # the brain's `alerts` (minutes, host; read only)
+        "suricata-host",                          # `host_view`'s alerts (minutes, one address; read only)
+        "zeek-conns",                             # `host_view`'s connections (one address, minutes; read only)
         "zeek-scans",                             # the brain's `scans` (the timer's 0640 file, read only)
         "crowdsec-status", "crowdsec-unban",      # the page's read and its one admin action
         "crowdsec-capi-check",                    # "check now", the same read with the CAPI cache skipped
@@ -135,8 +137,9 @@ def test_the_console_verbs_are_exactly_the_pinned_set():
         "notify-status", "notify-secret", "notify-test",   # the page's read, the secret as input only, a test message
         "doctor-accept", "doctor-withdraw",       # an accepted warning: one JSON object as input, the audit row is the helper's
         "secrets-sweep",                          # settles the secrets stored for records that never became real; no argument, no input
+        "brain-alert-watch",                      # no argument: root reads the brain's switch itself
         "brain-model-key",                        # the model's API key, as input only
-        "actions-status", "action-add", "action-release",   # timed actions (the helper validates again)
+        "actions-status", "action-add", "action-extend", "action-release",   # timed actions (the helper validates again)
         "wg-status", "ntp-status", "doh-status", "unbound-status", "netflow-status", "journal-status",
         "multiwan-status",                         # the uplinks used together: each one's state (read-only)
         "upnp-mappings", "upnp-remove",            # the open port mappings (read-only), and the admin's removal of one

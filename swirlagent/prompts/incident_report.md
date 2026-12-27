@@ -4,7 +4,7 @@ The packet is one incident that the brain handled in defense, now over or quiet:
 
 Answer with `finish`:
 - `title`: at most 120 characters, one line: what happened to which host.
-- `timeline`: at most 20 short lines in time order (each at most 200 characters), with the times from the packet as they are (local time, as `times` says; never convert them to UTC).
+- `timeline`: at most 20 short lines in time order (each at most 200 characters), with the times from the packet as they are (local time, as `times` says; never convert them to UTC). When the packet has `time_to_action`, that sentence is the first line, word for word, never translated: the agent measured it. Compute nothing from times yourself: no duration, no difference, in any field.
 - `done`: at most 10 lines: each action that was carried out, for how long, by whom (the model's verdict or the rule), and whether it was released early. An empty list when nothing was done.
 - `open`: at most 10 lines: what still runs (an action and when it ends), what is still unexplained.
 - `for_a_person`: at most 5 lines: what the owner should check or decide now, as instructions. Every action ends by itself; say where to release one early (Firewall > Actions) when that may be needed.

@@ -12,7 +12,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 
-from . import boxclock, calibration, log, paths, signals
+from . import boxclock, calibration, log, paths, powers, score, signals
 from .channel import ChannelDown, ToolRefused
 from .model import Model, ModelError
 
@@ -27,6 +27,11 @@ class ModelState:
         self.owner = calibration.NOBODY         # brain_config's `actions`: protected hosts, declared testers
         self.owner_since: float | None = None     # when `owner` was fetched as it is now (boxclock)
         self.ceiling: int | None = None         # brain_config's `limits.max_action_minutes` (None: not sent)
+        self.extends = False                    # ... and `limits.extend_actions`: the firewall can lengthen an action
+        self.settings: dict | None = None       # the model as brain_config names it, for what its score belongs to
+        self.powers = powers.MEASURED           # `[brain.model] powers`: a level the owner set, or "measured"
+        self.outside: bool | None = None        # is it outside the owner's network (None: an older firewall does not say)
+        self.measure: str | None = None         # changes when a person asks on the console for a measurement
         self.model_ok: bool | None = None
         self.model_unlisted: str | None = None    # the endpoint answers but its list does not name this model
         self.digest_hour = 7
@@ -36,6 +41,11 @@ class ModelState:
         self._temperature_refused: tuple | None = None
         self.poll_cfg: dict = {}               # brain_config's `poll` as sent (monitor.interval validates the poll_* keys)
         self._fetched: float | None = None
+
+    @property
+    def level(self) -> str:
+        """What the model's verdicts may do now (powers.py)."""
+        return powers.level_of(self.powers, score.in_force(self.settings))
 
     def __repr__(self) -> str:
         return f"ModelState({self.model!r})"
@@ -56,12 +66,18 @@ class ModelState:
         limits = cfg.get("limits") if isinstance(cfg.get("limits"), dict) else {}
         top = limits.get("max_action_minutes")
         self.ceiling = top if isinstance(top, int) and not isinstance(top, bool) and top >= 1 else None
+        self.extends = limits.get("extend_actions") is True
         self.thresholds = signals.Thresholds.from_config(cfg.get("thresholds"))
         poll = cfg.get("poll") if isinstance(cfg.get("poll"), dict) else {}
         self.poll_cfg = poll
         hour = poll.get("digest_hour")
         self.digest_hour = hour if isinstance(hour, int) and not isinstance(hour, bool) and 0 <= hour <= 23 else 7
+        said = cfg.get("powers") if isinstance(cfg.get("powers"), dict) else {}
+        self.powers = said["setting"] if said.get("setting") in powers.LEVELS else powers.MEASURED
+        self.outside = said["outside"] if isinstance(said.get("outside"), bool) else None
+        self.measure = said["measure"] if isinstance(said.get("measure"), str) else None
         raw = cfg.get("model")
+        self.settings = score.settings_of(raw) if isinstance(raw, dict) else None
         if not isinstance(raw, dict):
             if self.model is not None:
                 log.event("model_removed")

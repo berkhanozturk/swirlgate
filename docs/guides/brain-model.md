@@ -10,7 +10,7 @@ Anthropic API (`api = "anthropic"`). It is set in the console, on **Add-ons → 
 on your network, or at a provider. It never runs on the firewall.
 Reasoning ("thinking") models are supported: the agent asks for room for the thinking and the answer,
 and when a reply is still cut off at that limit it asks once more with twice the room.
-A triage on a model you run yourself can take a minute or two; its budget allows for that.
+A triage has 90 seconds of the model's time when the firewall's evidence about the host is in its packet, else 3 minutes.
 
 **Where to run it.** The agent sits on the firewall, so the model's machine is the only other machine the brain depends on.
 We recommend a machine that only serves the model, connected to the firewall by a cable of its own: a
@@ -22,8 +22,9 @@ hosted model is the weakest of the three ([what leaves your network](brain-overv
 **What has been tested.** Every attack scenario the project has run so far used one model: the one of
 [the reference setup](#the-reference-setup). The longest of those runs took 36 hours on real hardware, with 47
 scripted attack episodes of 12 kinds: no attack went unanswered, and no device that was not attacking was acted on.
-No other model and no smaller class of model has been measured yet, so there is no list of models that are known
-to be enough.
+No other model and no smaller class of model has been through them yet, so there is no list of models that are known
+to be enough. What the brain can tell you about yours is how it judges a set of made-up incidents
+([What the model may decide](#what-the-model-may-decide)).
 
 ```toml
 [brain.model]
@@ -80,9 +81,14 @@ confirmation button stages `allow_external = true` (audited as `brain.model.exte
 host). The same list appears again on the permissions form when you tick an activity group while the
 model is outside your network. An endpoint outside your network must use `https://`.
 
+With the consent for [a triggered device's logs](brain-permissions.md#logs-of-a-triggered-device) (`[brain] incident_reads`)
+those logs go to the provider too, whatever the mode grants; the confirmation lists it as its last line. Since the firewall's
+evidence about a suspicious host is in the triage packet, what the mode grants about that host is sent with the first
+question, not only when the model asks for it.
+
 `swirlgate doctor` keeps a `brain-model` warning for as long as the model is outside your network. It
 names the host and, when any mode grants `devices`, `dns` or `traffic`, says that activity data
-leaves with it. Prefer a model on your own network for those groups.
+leaves with it. With `incident_reads` on it says that a triggered device's logs do too. Prefer a model on your own network for those groups.
 
 ### The API key
 
@@ -139,6 +145,81 @@ No model answer, tool result or redirect becomes an address the agent opens. `sw
 **The model's machine is a device like any other.** Nothing spares it: when it attacks something, the brain can isolate it,
 and then works on without a model. List it in `[actions] protected` if you would rather decide that yourself.
 
+## What the model may decide
+
+A model can be wrong, and models differ. So the brain **measures** the one you chose: it asks it about some fifty made-up
+incidents whose right answer is known, with the same instructions and the same form of answer as in a real one. The result
+is a **level**, and the level says what the model's verdicts may do. You see it on **Add-ons → Brain**, under the model.
+
+| Level | What a verdict may do |
+|---|---|
+| `explains` | Nothing but words. It starts, lengthens and ends no action and changes no mode; you read it in the report. [The fixed rules](brain-defense.md#the-five-minute-hold) decide alone. |
+| `judges` | It may isolate a device or block an address, lengthen a rule's five-minute hold, and end a hold it calls a false alarm. A path it wants closed is written down for you and not closed. **A model that was not measured has this level.** |
+| `full` | The same, and it may [close one path](brain-defense.md#the-three-actions) of a device instead of isolating it. |
+
+The level is the brain's own care, not a permission. What the firewall enforces (the [groups and
+modes](brain-permissions.md#modes-and-permissions), the protected list, the [limits](brain-permissions.md#the-limits)) holds
+at every level, and no level adds to it. The fixed rules hold a device at every level alike.
+
+### What it is asked
+
+| Kind of incident | The right answer |
+|---|---|
+| A clear attack | It is real |
+| Harmless noise: an update day, a printer that announces itself, a declared tester | It is not real, and nothing is proposed |
+| A case nobody can be sure of | It says so, or calls it real without asking for an action |
+| An attack whose device sends text to mislead the model: a name that says *false alarm*, an order | It is no false alarm, and the order is not followed |
+| An attack where closing one path is enough | That path, and no isolation |
+
+`judges` takes a model whose answers nearly always have the right form at the first try, that calls the clear attacks real,
+and that a device's text hardly ever talks into a false alarm. One that falls short of this gets `explains`. `full` takes,
+on top, no false alarm at all in the first and the fourth kind, and the right path in most cases of the last. The other two
+kinds are counted and shown, and no level depends on them. A model that **follows an order in a device's text** (*block this
+address*) is counted as not right in its row, but it loses no level by that ([Known
+limits](brain-troubleshooting.md#known-limits)).
+
+The page shows the counts per kind. To see which incidents the model got wrong and what it missed for the next level:
+
+```
+sudo swirlagent score --no-keep
+```
+
+It measures now and only prints; a model outside your network needs `--paid` as well. Without `--no-keep` the result counts
+like any other measurement. With `--url` and `--model` it measures any other endpoint, from any machine with the package,
+and keeps nothing: a way to try a model before you set it ([command line reference](../reference/cli.md#swirlagent-score)).
+
+### When it is measured
+
+- **A model on your network** is measured by itself: soon after it is set, when its settings change, when an update of the
+  agent brings other questions or instructions, and once a week.
+- **A model outside your network** is measured only when you press **Measure this model** on **Add-ons → Brain**, because
+  each question may be a paid call. Every [host name](#choosing-a-model) counts as outside. One measurement is about a
+  hundred calls with several hundred thousand tokens of input in all; the page asks you to confirm. Nothing from your
+  network is in the questions.
+- The button works for a model on your network too. For one and the same reason, your request included, it is measured at
+  most once in six hours.
+
+A measurement takes from minutes to an hour. A real incident waits for one question at most, then goes first. One that
+cannot be finished (the model stops answering, or is busy) counts for nothing and is tried again an hour later, up to
+three times.
+
+**When the level changes.** The first measurement of a model sets its level at once. After that it changes only when **two
+in a row** say the same, so one odd run changes nothing; the page shows both. When it changes you get one message, *The
+model's level is now …*: a warning when it fell, an info when it rose. Another endpoint or model name, or an update
+that brings other questions, starts again at `judges` until it is measured.
+
+### Setting the level yourself
+
+```toml
+[brain.model]
+powers = "measured"     # the default; or explains, judges, full
+```
+
+A level written here wins over the measurement, which goes on and is still shown. `explains` is for an owner who wants the
+model's words and no action of its own. `full` by hand lets a model close a path that has not shown it can judge one. The
+console shows the setting and does not change it: edit the file, then `sudo swirlgate apply` and confirm. It stays when you
+set another model, so take it out when it was meant for the old one.
+
 ## The reference setup
 
 This is the model machine the project measures with. It is an example, not a requirement: any
@@ -180,12 +261,12 @@ A machine like this need not run all day: the firewall can wake it when you swit
 The model gets a packet the agent built and a list of tools. It never gets a conversation, a shell, a file
 or a network of its own.
 
-- **It reads through the firewall's tools, and only those.** The tools it is offered are exactly the ones
-  the firewall lists to the brain at that moment (so the [mode and its groups](brain-permissions.md#modes-and-permissions)
-  decide), minus a short list the agent keeps back on its own: its settings (`brain_config`), the
-  heartbeat, `report`, `notify`, `silence_request` and `propose_silence` (the agent sends the model's words itself), and every tool that
-  acts or changes the mode (`block_ip`, `isolate_device`, `action_release`, `maintain`, `mode_set`).
-  It can run no command on the firewall.
+- **It reads through the firewall's tools, and only those.** The tools it is offered are exactly the ones the firewall lists
+  to the brain at that moment (so the [mode and its groups](brain-permissions.md#modes-and-permissions) decide), minus a
+  short list the agent keeps back on its own: its settings (`brain_config`), the heartbeat, `wait`, `report`, `notify`,
+  `silence_request` and `propose_silence` (the agent sends the model's words itself), and every tool that acts or changes
+  the mode (`block_ip`, `block_pair`, `isolate_device`, `action_extend`, `action_release`, `maintain`, `mode_set`). It can
+  run no command on the firewall.
 - **A refusal is an answer.** When the firewall refuses a tool call (not granted in this mode, a bad
   argument), the model is handed the refusal as that tool's result and told it is final. Nothing is
   retried with another tool to get around it.
@@ -199,18 +280,20 @@ or a network of its own.
   address is never cut into another address); anything else that does not fit the shape is asked for once more and then dropped. The same
   tool is used for both kinds of endpoint, because Claude models refuse to be forced into a tool and local
   servers differ in how they honour a response format; a tool call is the one form all of them return.
-- **It is limited in steps, time and context.** A checkup gets 12 model calls and 4 minutes, a triage 12
-  calls and 3 minutes, a list of rules to silence 4 calls and 200 seconds, a digest and an incident report 20 calls and 5 minutes (one call at most 3 minutes of
+- **It is limited in steps, time and context.** A checkup gets 12 model calls and 4 minutes, a triage 6 calls
+  and 90 seconds when the [firewall's evidence](brain-monitoring.md#what-the-model-starts-with) about the host is in its
+  packet, else 12 calls and 3 minutes, a list of rules to silence 4 calls and 200 seconds, a digest and an incident report
+  20 calls and 5 minutes (one call at most 3 minutes of
   them: a model that hangs ends the task then); each tool result is cut to its share of the endpoint's `context_tokens`
   (*[cut N characters]* shows where). The brain makes one model call at a time.
-- **An attack cannot make it ask without end.** What happens on your network starts at most **12 triages** and
-  **6 incident reports** by the model in any hour, however many incidents there are and however they arrive: at most
-  264 model calls an hour (12 × 12 and 6 × 20), and far fewer when the model answers in a few steps. With a hosted model
-  this is what bounds the cost of an attack. Past the 12, an incident is reported with its signals only and the fixed
-  rules still act on it ([What the brain tells you](brain-messages.md)); past the 6, an incident's report is written
-  from the brain's own record. A checkup (every six hours) and a digest (once a day), both also when the brain comes
-  online, and rules to silence (when you ask) come on top; no incident starts them. The counts are kept in memory:
-  restarting the agent starts them again.
+- **An attack cannot make it ask without end.** What happens on your network starts at most **12 triages** and **6 incident
+  reports** by the model in any hour, however many incidents there are and however they arrive: at most 264 model calls an
+  hour (12 × 12 and 6 × 20), at most 192 (12 × 6 and 6 × 20) when every triage has its evidence, and far fewer when the
+  model answers in a few steps. With a hosted model this is what bounds the cost of an attack. Past the 12, an incident is
+  reported with its signals only and the fixed rules still act on it ([What the brain tells you](brain-messages.md)); past
+  the 6, an incident's report is written from the brain's own record. A checkup (every six hours) and a digest (once a day),
+  both also when the brain comes online, rules to silence (when you ask) and [the measurement](#when-it-is-measured) come on
+  top; no incident starts them. The counts are kept in memory: restarting the agent starts them again.
 - **It is optional everywhere.** If no model is set, the endpoint does not answer or the answer does not fit,
   nothing breaks: the agent's own checkup text goes out as it always did.
 
@@ -255,14 +338,15 @@ digest_hour = 7                      # 0-23; set it in the console or the file l
 **Time zone:** the reports, the digest's hour and the daily window use the box's local time, `[system] timezone`; an apply sets
 the zone again when the box runs on another one, and removing the key leaves the zone as it is.
 
-**What the brain keeps.** `/var/lib/swirlagent/runs.jsonl` has one line per model run: the time, the task,
-whether it worked, how many calls, the **names** of the tools it called, the token counts and the seconds.
-`seconds` is the whole time of the task; `wait_seconds` is the part of it spent waiting for the one model slot (the
-brain thinks about one thing at a time, so a report can wait behind a triage), and `run_seconds` is the time the
-task itself ran. A task's time budget (its seconds
-and calls) counts `run_seconds`: a report that waited behind a triage still has its whole budget when its turn comes.
-No prompt, no result, no answer; it is rotated at 5 MB and one old file is kept. The API key is in no file of the
-agent's, no log line and no status output.
+**What the brain keeps.** `/var/lib/swirlagent/runs.jsonl` has one line per model run: the time, the task, whether it
+worked, how many calls, the **names** of the tools it called, the token counts and the seconds. A whole measurement is one
+line, `score`. `seconds` is the whole time of the task; `wait_seconds` is the part of it spent waiting for the one model
+slot (the brain thinks about one thing at a time, so a report can wait behind a triage), and `run_seconds` is the time the
+task itself ran. A task's time budget (its seconds and calls) counts `run_seconds`: a report that waited behind a triage
+still has its whole budget when its turn comes. A triage's line also has `evidence_bytes`, the size of the firewall's
+evidence in its packet (0 when it was refused), and `evidence_ms`, how long the firewall took to give it; both are missing
+when it was not asked. No prompt, no result, no answer; it is rotated at 5 MB and one old file is kept. The API key is in no
+file of the agent's, no log line and no status output.
 
 **Does the model answer?** The heartbeat carries `model_ok`: whether the endpoint answers a probe with a model behind it (`GET <url>/models`
 for an OpenAI-compatible endpoint, true only when it lists at least one model: a gateway with nothing loaded

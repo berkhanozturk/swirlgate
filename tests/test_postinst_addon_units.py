@@ -49,6 +49,9 @@ def test_a_masked_unit_does_not_stop_the_package(tmp_path):
 
 
 def test_every_unit_a_downgrade_disables_is_enabled_by_the_way_back():
-    enables = " ".join(re.findall(r"systemctl enable (.*)", (DEBIAN / "postinst").read_text())) + BLOCK
+    postinst = (DEBIAN / "postinst").read_text()
+    enables = " ".join(re.findall(r"systemctl enable (.*)", postinst)) + BLOCK
+    if "swirlgate.alert_stamp follow" in postinst:                    # it enables its unit for a brain that is online
+        enables += " swirlgate-alert-stamp.service"
     assert "swirlgate-upsmon.service" in disabled_by_a_downgrade()
     assert not [u for u in disabled_by_a_downgrade() if u not in enables.split()]

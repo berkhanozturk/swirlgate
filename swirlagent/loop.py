@@ -36,7 +36,8 @@ Every run appends one line to `runs.jsonl` in the state directory (rotated at 5 
 task, the outcome, the steps, the tool names, the token counts and the seconds: `seconds` is the whole time from the
 call, `wait_seconds` the part of it spent waiting for the one model slot (before the first step, and between steps
 while a triage went first) and `run_seconds` the rest, the time the task itself ran. A line from an older agent has
-only `seconds`. No prompt, no result."""
+only `seconds`. A triage that asked the firewall for its host's evidence (triage.py) also has `evidence_bytes`, its
+size in the packet (0: refused), and `evidence_ms`, how long the firewall took. No prompt, no result."""
 from __future__ import annotations
 
 import json
@@ -63,8 +64,8 @@ CHARS_PER_TOKEN = 4
 # The firewall decides what the brain may do; this is the agent's own second belt. These never reach the
 # model in any task: the model's key (`brain_config`), the heartbeat, and the tools the *agent* uses
 # to report and to answer a request (the model's words go out through the caller's code, not by the model's hand).
-NEVER = frozenset({"brain_config", "heartbeat", "report", "notify", "silence_request", "propose_silence"})
-ACT = frozenset({"block_ip", "isolate_device", "action_release", "mode_set", "maintain"})
+NEVER = frozenset({"brain_config", "heartbeat", "wait", "report", "notify", "silence_request", "propose_silence"})
+ACT = frozenset({"block_ip", "block_pair", "isolate_device", "action_extend", "action_release", "mode_set", "maintain"})
 DENY = {"checkup": NEVER | ACT, "digest": NEVER | ACT, "triage": NEVER | ACT, "incident_report": NEVER | ACT}
 TOOLLESS = frozenset({"silence"})       # tasks whose packet is all there is: the model gets `finish` and nothing else
 
@@ -79,8 +80,11 @@ TRIAGE_SCHEMA = {
         "mode": {"type": "string", "enum": ["stay", "management", "monitoring", "defense"]},
         "actions": {"type": "array", "maxItems": 3, "items": {
             "type": "object", "additionalProperties": False, "required": ["kind", "target", "minutes", "reason"],
-            "properties": {"kind": {"type": "string", "enum": ["block_ip", "isolate_device"]},
+            "properties": {"kind": {"type": "string", "enum": ["block_ip", "block_pair", "isolate_device"]},
                            "target": {"type": "string", "minLength": 1, "maxLength": 64},
+                           # A block_pair's outside end (its `target` is the inside one). Not required: the other kinds have
+                           # none, and the gate says what a pair without it lacks
+                           "outside": {"type": "string", "minLength": 1, "maxLength": 64},
                            "minutes": {"type": "integer", "minimum": 1, "maximum": 1440},
                            "reason": {"type": "string", "minLength": 1, "maxLength": 200}}}}}}
 SCHEMAS = {
@@ -106,7 +110,7 @@ SCHEMAS = {
 }
 
 # The free-text fields of each answer: trimmed to their maxLength rather than refused. Only these; an
-# action's `target`, every enum and every number stay strict.
+# action's `target` and `outside`, every enum and every number stay strict.
 TRIM = {
     "triage": ("summary", "reasons[]", "actions[].reason"),
     "checkup": ("summary", "first_step"),
@@ -115,6 +119,9 @@ TRIM = {
     "silence": ("proposals[].reason",),
 }
 ELLIPSIS = "…"
+# A field's name a model is seen to write for another one: read as that one when the right name is absent. Only where the
+# two cannot be told apart by their place: a triage's `reasons` sits beside actions that each carry a `reason`.
+ALIASES = {"triage": {"reason": "reasons"}}
 
 
 def quoted(text, limit: int = 300) -> str:
@@ -155,7 +162,9 @@ class Budget:
 
 
 # A digest's answer runs past 4096 tokens (thinking included) with a thinking model: it gets the report's room.
-BUDGETS = {"checkup": Budget(12, 240), "triage": Budget(12, 180), "digest": Budget(20, 300, 8192),
+BUDGETS = {"checkup": Budget(12, 240), "digest": Budget(20, 300, 8192),
+           # For a packet that holds the evidence a model reads first; one without it gets triage.WITHOUT_EVIDENCE
+           "triage": Budget(6, 90),
            # A final report (title, timeline, done, open) with a thinking model needs more than 4096 tokens: 8192 fits it,
            # and the retry stays.
            "incident_report": Budget(20, 300, 8192), "investigation": Budget(40, 900),
@@ -238,6 +247,7 @@ class Outcome:
     tokens: dict = field(default_factory=lambda: {"input": 0, "output": 0})
     seconds: float = 0.0
     waited: float = 0.0                 # of `seconds`, the time spent waiting for the model slot
+    peers: list[str] = field(default_factory=list)      # a triage's: the outside addresses its evidence showed (triage.py)
 
 
 def clean_text(value: str, cap: int = UNTRUSTED_MAX) -> str:
@@ -274,6 +284,23 @@ def wrap_untrusted(result: dict) -> dict:
         if isinstance(path, str):
             _wrap_path(out, path.split("."))
     return out
+
+
+def compact(value) -> str:
+    """JSON as the model is given it."""
+    return json.dumps(value, separators=(",", ":"))
+
+
+def _window(model) -> int:
+    """The characters a whole conversation may take."""
+    return max(1024, int(model.context_tokens * CHARS_PER_TOKEN * CONTEXT_USE))
+
+
+def packet_room(model, task: str) -> int:
+    """The characters of a packet's JSON that are not cut: half the window, or what the task's prompt leaves of a small
+    one (a packet of half would end the task before its first step)."""
+    window = _window(model)
+    return min(window // 2, max(500, window - len(system_prompt(task)) - 500))
 
 
 def cut(text: str, limit: int) -> str:
@@ -354,6 +381,18 @@ def _trim_one(value, schema: dict, where: str, trimmed: list):
     return shorten(value, limit)
 
 
+def rename_fields(task: str, answer: dict) -> tuple[dict, list[str]]:
+    """`answer` with the top-level fields of `ALIASES[task]` under their right names; and the names that were wrong. A
+    field whose right name is there too stays as it is, and the schema refuses it."""
+    if not isinstance(answer, dict):
+        return answer, []
+    wrong = [a for a, name in ALIASES.get(task, {}).items() if a in answer and name not in answer]
+    if not wrong:
+        return answer, []
+    names = ALIASES[task]
+    return {names[k] if k in wrong else k: v for k, v in answer.items()}, wrong
+
+
 def trim_answer(task: str, schema: dict, answer: dict) -> tuple[dict, list[tuple[str, int]]]:
     """A copy of `answer` with its free-text fields (`TRIM[task]`) cut to their maxLength; and what was cut
     (the field's path, its length before)."""
@@ -376,13 +415,19 @@ def runs_file() -> Path:
     return paths.state_dir() / "runs.jsonl"
 
 
-def record_run(task: str, out: Outcome, *, wall: Callable[[], float] = time.time) -> None:
-    """One line, names and counts only. A failure to write is a log line, never a failed task."""
-    path = runs_file()
-    line = json.dumps({"at": int(wall()), "task": task, "ok": out.ok, "why": out.why[:WHY_MAX], "steps": out.steps,
-                       "tools": out.tools, "tokens_in": out.tokens["input"], "tokens_out": out.tokens["output"],
-                       "seconds": round(out.seconds, 1), "wait_seconds": round(out.waited, 1),
-                       "run_seconds": round(max(out.seconds - out.waited, 0.0), 1)}) + "\n"
+def record_run(task: str, out: Outcome, *, wall: Callable[[], float] = time.time, figures: dict | None = None) -> None:
+    """One line, names and counts only (`figures`: the caller's own numbers, by name). A failure to write is a log line,
+    never a failed task."""
+    append_line(runs_file(), {"at": int(wall()), "task": task, "ok": out.ok, "why": out.why[:WHY_MAX], "steps": out.steps,
+                              "tools": out.tools, "tokens_in": out.tokens["input"], "tokens_out": out.tokens["output"],
+                              "seconds": round(out.seconds, 1), "wait_seconds": round(out.waited, 1),
+                              "run_seconds": round(max(out.seconds - out.waited, 0.0), 1), **(figures or {})}, "runs_not_written")
+
+
+def append_line(path: Path, record: dict, failed: str) -> None:
+    """One JSON line at the end of a log in the state directory, rotated at RUNS_MAX with one old file. `failed`: the
+    log event when it cannot be written; it never raises for that."""
+    line = json.dumps(record) + "\n"
     try:
         try:
             if path.stat().st_size >= RUNS_MAX:
@@ -396,7 +441,7 @@ def record_run(task: str, out: Outcome, *, wall: Callable[[], float] = time.time
         with os.fdopen(fd, "a") as f:
             f.write(line)
     except OSError as e:
-        log.event("runs_not_written", error=type(e).__name__)
+        log.event(failed, error=type(e).__name__)
 
 
 def _size(messages: list[dict]) -> int:
@@ -406,13 +451,16 @@ def _size(messages: list[dict]) -> int:
 
 def run(task: str, packet: dict, *, channel, model: Model, budget: Budget | None = None,
         clock: Callable[[], float] = time.monotonic, wall: Callable[[], float] = time.time,
-        on_slot: Callable[[], None] | None = None) -> Outcome:
-    """Run one task to an answer or a failure. Waits for the one model slot (up to the budget's seconds). `on_slot` is called once the slot is this task's: the time before it was another task's call."""
+        on_slot: Callable[[], None] | None = None, slot_wait: float | None = None,
+        figures: dict | None = None) -> Outcome:
+    """Run one task to an answer or a failure. Waits for the one model slot (up to `slot_wait`, else the budget's
+    seconds). `on_slot` is called once the slot is this task's: the time before it was another task's call. `figures`:
+    numbers for its line in runs.jsonl."""
     budget = budget or BUDGETS.get(task) or BUDGETS["checkup"]
     started = clock()
     out = Outcome(False)
     asked_at = _mono()                  # the real clock, so a task's own `clock` sees no extra reading
-    got = _LOCK.acquire(urgent=task == "triage", timeout=budget.seconds)
+    got = _LOCK.acquire(urgent=task == "triage", timeout=budget.seconds if slot_wait is None else slot_wait)
     out.waited = _mono() - asked_at
     if not got:
         out.why = "busy"
@@ -433,7 +481,35 @@ def run(task: str, packet: dict, *, channel, model: Model, budget: Budget | None
             if slot["held"]:
                 _LOCK.release()
     out.seconds = clock() - started
-    record_run(task, out, wall=wall)
+    record_run(task, out, wall=wall, figures=figures)
+    return out
+
+
+class _NoTools:
+    """The channel of a task that is asked without a firewall."""
+
+    @staticmethod
+    def tools() -> list[dict]:
+        return []
+
+
+def ask(task: str, packet: dict, *, model: Model, budget: Budget, slot_wait: float) -> Outcome:
+    """One packet through the task's own prompt, schema and limits, with nothing but `finish` to call: no tool, no
+    firewall, no line in runs.jsonl. It waits for the model slot behind every triage, whatever the task."""
+    out = Outcome(False)
+    asked_at = _mono()
+    if not _LOCK.acquire(urgent=False, timeout=slot_wait):
+        out.why = "busy"
+        return out
+    out.waited = _mono() - asked_at
+    started = _mono()
+    try:
+        _run(task, packet, _NoTools, model, budget, out, _mono, started)
+    except Exception as e:                          # noqa: BLE001 — as in `run`
+        out.ok, out.why = False, f"error: {type(e).__name__}"
+    finally:
+        _LOCK.release()
+    out.seconds = _mono() - started
     return out
 
 
@@ -451,12 +527,15 @@ def _run(task, packet, channel, model, budget, out, clock, started, slot=None) -
     deny = DENY.get(task, NEVER | ACT)
     tools = [t for t in listed if t["name"] != FINISH and t["name"] not in deny and task not in TOOLLESS]
     allowed = {t["name"] for t in tools}
-    window = max(1024, int(model.context_tokens * CHARS_PER_TOKEN * CONTEXT_USE))
+    window = _window(model)
     share = max(500, model.context_tokens * CHARS_PER_TOKEN // (2 * budget.steps))
-    body = json.dumps(wrap_untrusted(packet), separators=(",", ":"))
+    body = compact(wrap_untrusted(packet))
     messages: list[dict] = [{"role": "system", "text": system},
                             {"role": "user", "text": f"Task: {task}\n\nThe packet (JSON):\n"
-                                                     + cut(body, window // 2)}]
+                                                     + cut(body, packet_room(model, task))}]
+    if task == "triage":
+        # A packet full of evidence leaves less for the results of the tools: their shares together still fit
+        share = max(500, min(share, (window - _size(messages)) // budget.steps))
     nudged = retried = widened = False
     max_tokens = budget.max_tokens
     while True:
@@ -511,6 +590,9 @@ def _run(task, packet, channel, model, budget, out, clock, started, slot=None) -
             if call.name == FINISH:
                 args = call.args
                 if not call.invalid:
+                    args, wrong = rename_fields(task, args)
+                    for name in wrong:
+                        log.event("answer_field_renamed", task=task, field=name)
                     args, trimmed = trim_answer(task, schema, args)
                     for where, before in trimmed:
                         log.event("answer_trimmed", task=task, field=where, **{"from": before})

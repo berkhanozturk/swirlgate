@@ -1,8 +1,8 @@
 """What the paired brain may DO, and the limits it has while doing it.
 
-Four tools change something: `block_ip`, `isolate_device`, `action_release`, `maintain`. None of them is a
-new power. Each asks the root helper for exactly what the console's own buttons ask for (the verbs
-`action-add`, `action-release`, `blocklist-update`, `blockfeed-update`, `updates-refresh`), so the engine
+Six tools change something: `block_ip`, `block_pair`, `isolate_device`, `action_extend`, `action_release`, `maintain`.
+None of them is a new power. Each asks the root helper for exactly what the console's own buttons ask for (the verbs
+`action-add`, `action-extend`, `action-release`, `blocklist-update`, `blockfeed-update`, `updates-refresh`), so the engine
 (swirlgate/actions.py) checks the request as it checks a person's. On top of that the brain has, checked
 HERE and always BEFORE the engine:
 
@@ -11,15 +11,17 @@ HERE and always BEFORE the engine:
   lifetime   `minutes` above `[brain] max_action_minutes` is refused, never shortened
   protected  the always-protected addresses (gateways, DNS, …), before the rest
   tester     a target in `[actions] testers` (or tied to one by its lease), refused like a protected one
-  limit      at most `[brain] actions_per_hour` block_ip + isolate_device in any rolling hour, counted from
+             (of a pair: either end, for both rules)
+  limit      at most `[brain] actions_per_hour` block_ip + block_pair + isolate_device in any rolling hour, counted from
              the ledger rows (table `actions`) whose actor is `brain:<name>`, so a restart forgets nothing.
              The first refusal in an hour sends one urgent notification.
   cooldown   `maintain`: each task at most once every 10 minutes (the time of the last try is kept in
              `settings`)
 
 There is no `force`: the argument does not exist in a schema, and the request this module builds never
-carries it, so a protected target is refused by the engine and stays refused. `action_release` ends only
-an action whose actor is this brain's.
+carries it, so a protected target is refused by the engine and stays refused. `action_release` ends, and
+`action_extend` lengthens, only an action whose actor is this brain's. A lengthening is no new action: the hourly limit
+does not count it, and the action's whole length stays within `max_action_minutes`.
 
 Every refusal is audited as `brain.refused`, detail `<tool>: <rule> — <what the model was told>`. Reasons
 are model-written text: stored as text, shown escaped. Nothing from the brain reaches a command line: the
@@ -39,9 +41,18 @@ from swirlgate import actions, audit, brain_reports, config, db, netparse, notif
 from swirlgate.mcp_tokens import Client
 
 BLOCK_IP, ISOLATE_DEVICE, ACTION_RELEASE, MAINTAIN = "block_ip", "isolate_device", "action_release", "maintain"
-GROUP_OF = {BLOCK_IP: "block", ISOLATE_DEVICE: "isolate"}          # the group of an action's kind
-KIND_OF = {BLOCK_IP: actions.BLOCK, ISOLATE_DEVICE: actions.ISOLATE}
-GROUP_OF_KIND = {actions.BLOCK: "block", actions.ISOLATE: "isolate"}
+ACTION_EXTEND = "action_extend"
+BLOCK_PAIR = "block_pair"
+EXTEND_MIN = 5                                  # minutes: the shortest a lengthened action may run from now
+GROUP_OF = {BLOCK_IP: "block", BLOCK_PAIR: "block", ISOLATE_DEVICE: "isolate"}          # the group of an action's kind
+KIND_OF = {BLOCK_IP: actions.BLOCK, BLOCK_PAIR: actions.PAIR, ISOLATE_DEVICE: actions.ISOLATE}
+GROUP_OF_KIND = {KIND_OF[tool]: group for tool, group in GROUP_OF.items()}
+
+# The first agent that keeps `block_pair`, `action_extend` and `wait` from its model. An agent keeps the tools it knows
+# from the model by name and hands it the rest of the list, so an older one would let the model itself close a path or
+# lengthen an action, past the agent's own checks, or sit out the seconds of a `wait`.
+AGENT_KNOWS = (0, 0, 67)
+_AGENT_VERSION_RE = re.compile(r"([0-9]+(?:\.[0-9]+)*)(?:[~+-].*)?")
 
 HOUR = 3600
 COOLDOWN = 600                                  # seconds between two runs of one maintenance task
@@ -66,6 +77,15 @@ ENGINE_WINDOW = 600
 REFUSALS_KEY = "brain_refusals_notified_at"
 
 Priv = Callable[..., tuple[int, dict]]
+
+
+def agent_knows(version: str) -> bool:
+    """Is the agent of this version (its last heartbeat's) one that keeps the newer act tools from its model? The numbers
+    decide. A pre-release (`~` and what follows) counts as its release: it is built from the same tree, and a pair of candidates
+    must behave as the release will. No version, one that does not parse and a checkout's `0.0.0+dev` do not count: an
+    agent that cannot be shown to know a tool would hand it to the model."""
+    m = _AGENT_VERSION_RE.fullmatch(version or "")
+    return m is not None and tuple(int(n) for n in m.group(1).split(".")) >= AGENT_KNOWS
 
 
 class Refused(Exception):
@@ -192,9 +212,9 @@ def used_this_hour(conn: sqlite3.Connection, actor: str, now: float, record: boo
     boot = actions._boot_id() if boot is None else boot
     started = actions.started_this_boot(conn, boot)
     ids = sorted({int(k.split(":")[0]) for k in started if k.split(":")[0].isdigit()})
-    rows = conn.execute(f"SELECT id, created_at FROM actions WHERE actor = ? AND kind IN (?, ?) AND "
+    rows = conn.execute(f"SELECT id, created_at FROM actions WHERE actor = ? AND kind IN ({', '.join('?' * len(KIND_OF))}) AND "
                         f"(created_at > ? OR id IN ({', '.join('?' * len(ids))})) ORDER BY created_at, id",
-                        (actor, actions.BLOCK, actions.ISOLATE, int(now) - HOUR, *ids)).fetchall()
+                        (actor, *KIND_OF.values(), int(now) - HOUR, *ids)).fetchall()
     out, first_seen = [], {}
     for r in rows:
         key = f"{r[0]}:{r[1]}"
@@ -247,19 +267,23 @@ def _not_done_notice(conn, actor: str, tool: str, target: str, device, why: str,
     NOT_DONE_PER_HOUR an hour, in the box's own room (it knows the refusal itself: a brain's budget cannot swallow
     it). Its audit row `brain.notify.notdone` (`isolate <target> | …`, or `block <target> | …` for a block_ip) is
     also the dedupe of the brain's own `about: {"isolate": …}` message for that device (mcp._about reads both),
-    which then goes as an ordinary one."""
-    key = f"{'block' if tool == BLOCK_IP else 'isolate'} {target} |"
+    which then goes as an ordinary one. A pair's notice is keyed by the pair: it says nothing of the device as a
+    whole, so it never stands in for a message about it."""
+    key = f"{'isolate' if tool == ISOLATE_DEVICE else 'block'} {target} |"
     # Once an hour per device, counted since the device was last held or freed (actions.last_change), under
     # every name of the device (an action on its MAC counts for its address and back).
     all_names = names() if names else {target}
-    if tool == BLOCK_IP and actions.blocked_now(conn, {target}, time.time()) is not None:
+    device_target, _, outside = target.partition(",") if tool == BLOCK_PAIR else (target, "", "")
+    if tool != ISOLATE_DEVICE and actions.blocked_now(conn, {outside or target}, time.time()) is not None:
         return          # the very address is blocked already (an outside one: fully held)
     # The same rule as the brain's message (mcp._about): lease and neighbour table
     isolating = any(a.kind == actions.ISOLATE for a in actions.live(conn, time.time()))   # else nothing is held
-    if isolating and actions.held_target(conn, target, all_names, seen() if seen else (), time.time()) is not None:
+    if isolating and actions.held_target(conn, device_target, all_names, seen() if seen else (), time.time()) is not None:
         # An isolation of this MAC runs now (a person's, say): no "NOT isolated" (a block of an address never
         # holds a device).
         return
+    if tool == BLOCK_PAIR:
+        all_names = {target}
     since = max(int(time.time()) - HOUR, actions.last_change(conn, all_names, time.time()))
     # A notice in the same second as an action's end counts as after it.
     # A notice dated after now is of a clock set back since: it is no notice of this hour (here and in the box's count).
@@ -273,9 +297,9 @@ def _not_done_notice(conn, actor: str, tool: str, target: str, device, why: str,
     if any(str(r[0]).startswith(keys) for r in rows) or box >= NOT_DONE_PER_HOUR:
         return
     shown = device()
-    verb = "blocked" if tool == BLOCK_IP else "isolated"
+    verb = "isolated" if tool == ISOLATE_DEVICE else "blocked"
     # The advice for an address the brain wanted blocked is to block it.
-    advice, title = ("block it", LIMIT_TITLE_BLOCK) if tool == BLOCK_IP else ("isolate it", LIMIT_TITLE)
+    advice, title = ("isolate it", LIMIT_TITLE) if tool == ISOLATE_DEVICE else ("block it", LIMIT_TITLE_BLOCK)
     audit.record(conn, "swirlgate", "brain.notify.notdone", notify.shorten(f"{key} {why}", 200))
     notify.emit("brain", "urgent", notify.shorten(f"NOT {verb} {shown}: {title}", notify.TITLE_MAX),
                 f"NOT {verb}: {shown}. {actor} asked for {tool} and the firewall refused it (rule limit): {why}. If "
@@ -366,13 +390,22 @@ def always_protected(cfg: config.Config) -> list:
     return found
 
 
+def _ends(tool: str, target: str) -> list:
+    """The addresses a target names, as networks: a block's one, a pair's two, none for a MAC (nor for what is no
+    address: the engine says what is wrong with it)."""
+    nets = []
+    for part in target.split(",") if tool == BLOCK_PAIR else [target]:
+        try:
+            nets.append(netparse.parse_net(part, unmap=True))
+        except ValueError:
+            pass
+    return nets
+
+
 def _refuse_if_always_protected(conn, actor, tool, cfg, target: str, now: float) -> None:
-    try:
-        net = netparse.parse_net(target, unmap=True)
-    except ValueError:
-        return                                  # the engine says what is wrong with it
+    ends = _ends(tool, target)
     for p in always_protected(cfg):
-        if p.version == net.version and net.overlaps(p):
+        if any(p.version == net.version and net.overlaps(p) for net in ends):
             _turned_down(actor, now, tool, target)
             raise refuse(conn, actor, tool, "protected", PROTECTED_MESSAGE)
 
@@ -382,12 +415,8 @@ def _owner_protected(cfg, tool: str, target: str, root: Path | None) -> bool:
     limit the firewall says nothing about it to the owner (the brain is still told "limit"). Read only when a
     notice would go out."""
     nets, macs = actions._protected(cfg)
-    if tool == BLOCK_IP:
-        try:
-            net = netparse.parse_net(target, unmap=True)
-        except ValueError:
-            return False
-        return any(p.version == net.version and net.overlaps(p) for p in nets)
+    if tool != ISOLATE_DEVICE:
+        return any(p.version == net.version and net.overlaps(p) for net in _ends(tool, target) for p in nets)
     if target in macs:
         return True
     try:
@@ -434,18 +463,15 @@ def _refuse_if_tester(conn, actor, tool, cfg, target: str, now: float, root: Pat
     if tool == ISOLATE_DEVICE:
         hit = target in macs or any(mac == target and in_nets(ip) for ip, mac in pairs)
     else:
-        try:
-            net = netparse.parse_net(target, unmap=True)
-        except ValueError:
-            net = None
+        ends = _ends(tool, target)
 
         def inside(ip: str) -> bool:
             try:
                 a = netparse.parse_net(ip, unmap=True)
             except ValueError:
                 return False
-            return net is not None and a.version == net.version and a.overlaps(net)
-        hit = in_nets(target) or any(mac in macs and inside(ip) for ip, mac in pairs)
+            return any(a.version == net.version and a.overlaps(net) for net in ends)
+        hit = any(in_nets(str(net)) for net in ends) or any(mac in macs and inside(ip) for ip, mac in pairs)
     if hit:
         _turned_down(actor, now, tool, target)
         raise refuse(conn, actor, tool, "tester", TESTER_MESSAGE)
@@ -545,24 +571,38 @@ def _note_incident(conn, reason) -> None:
 
 
 def device_text(kind: str, target: str, cfg: config.Config, root: Path | None) -> str:
-    """The target as the owner finds the device: the MAC with its address, or the address with its MAC."""
+    """The target as the owner finds the device: the MAC with its address, or the address with its MAC (of a pair: the
+    inside address)."""
     try:
         target = actions.normalise(kind, target)
     except actions.ActionError:
         return actions._shown(target)                 # never raw text from the brain in the box's own message
     peer = actions.peer_of(kind, target, cfg, root) if root is not None else None
-    return f"{target} ({peer})" if peer else target
+    return actions.shown_target(kind, target, peer)
+
+
+def _pair(conn, actor, args: dict) -> str:
+    """The two arguments of a pair as its one written form. A comma in one of them is refused here: it would make the
+    other argument a third part."""
+    ends = [_text(conn, actor, BLOCK_PAIR, name, args.get(name)) for name in ("inside", "outside")]
+    for name, end in zip(("inside", "outside"), ends, strict=True):
+        if "," in end:
+            raise refuse(conn, actor, BLOCK_PAIR, "arguments", f"{name}: one value, at most 64 characters")
+    return actions.pair_text(*ends)
 
 
 def start(conn: sqlite3.Connection, client: Client | None, cfg: config.Config, priv: Priv, tool: str, args: dict,
           now: float, root: Path | None = None) -> dict:
-    """block_ip / isolate_device: check, count, ask the engine. `now` is the caller's clock; `root` the
+    """block_ip / block_pair / isolate_device: check, count, ask the engine. `now` is the caller's clock; `root` the
     filesystem root the leases are read from, to name the device in a notification."""
     actor = gate(conn, client, tool, (GROUP_OF[tool],))
     brain = _brain_cfg(conn, actor, tool, cfg)
     _note_incident(conn, args.get("reason"))
-    target_key = "address" if tool == BLOCK_IP else "mac"
-    target = _text(conn, actor, tool, target_key, args.get(target_key))
+    if tool == BLOCK_PAIR:
+        target = _pair(conn, actor, args)
+    else:
+        target_key = "address" if tool == BLOCK_IP else "mac"
+        target = _text(conn, actor, tool, target_key, args.get(target_key))
     minutes = _minutes(conn, actor, tool, args.get("minutes"), brain.max_action_minutes)
     reason = _reason(conn, actor, tool, args.get("reason"))
     try:                                    # the engine's own shape checks, without the root helper
@@ -571,9 +611,10 @@ def start(conn: sqlite3.Connection, client: Client | None, cfg: config.Config, p
         _turned_down(actor, now, tool, target)
         raise refuse(conn, actor, tool, "engine", str(e)[:300]) from None
     _too_many_turn_downs(conn, actor, tool, now, target)
-    if tool == BLOCK_IP:
+    if tool != ISOLATE_DEVICE:
         _refuse_if_always_protected(conn, actor, tool, cfg, target, now)
     _refuse_if_tester(conn, actor, tool, cfg, target, now, root)
+    device = target.partition(",")[0]       # of a pair: the inside end
     # The lock covers the decision only, never the root helper: a slow or hung helper must not hold every other
     # thread of the console. A request in flight is counted as a place taken (`_PENDING`) until its row exists.
     later: list = []                        # the NOT-done notice reads the neighbour table: after the lock
@@ -581,14 +622,14 @@ def start(conn: sqlite3.Connection, client: Client | None, cfg: config.Config, p
         with _LOCK:
             _limit(conn, actor, tool, brain.actions_per_hour, now, _PENDING.get(actor, 0),
                    device=lambda: device_text(KIND_OF[tool], target, cfg, root), target=target,
-                   names=lambda: actions.device_names(target, cfg, root),
+                   names=lambda: actions.device_names(device, cfg, root),
                    tell=lambda: not _owner_protected(cfg, tool, target, root),
-                   seen=lambda: _seen_on(priv, target), later=later)
+                   seen=lambda: _seen_on(priv, device), later=later)
             _PENDING[actor] = _PENDING.get(actor, 0) + 1
     finally:
         for notice in later:
             isolating = any(a.kind == actions.ISOLATE for a in actions.live(conn, time.time()))
-            seen_now = _seen_on(priv, target) if isolating else set()          # no lock: it asks the root helper
+            seen_now = _seen_on(priv, device) if isolating else set()          # no lock: it asks the root helper
             with _LOCK:
                 notice(seen_now)
     try:
@@ -606,12 +647,9 @@ def start(conn: sqlite3.Connection, client: Client | None, cfg: config.Config, p
             "limit": {"per_hour": brain.actions_per_hour, "used": count_last_hour(conn, actor, now)}}
 
 
-def release(conn: sqlite3.Connection, client: Client | None, cfg: config.Config, priv: Priv, args: dict,
-            now: float) -> dict:
-    """action_release: only an action this brain started, and only if the brain holds the group of its kind."""
-    tool = ACTION_RELEASE
-    actor = gate(conn, client, tool, ("block", "isolate"))
-    action_id, reason = args.get("id"), _reason(conn, actor, tool, args.get("reason"))
+def _own_action(conn, client: Client, actor: str, tool: str, action_id, done: str) -> int:
+    """The id of an action this brain started and holds the group of, or the refusal. `done`: what the tool does with
+    one ("released", "lengthened")."""
     if isinstance(action_id, bool) or not isinstance(action_id, int) or not 1 <= action_id < 2**63:
         raise refuse(conn, actor, tool, "arguments", "id: the number of an action")
     row = conn.execute("SELECT kind, actor, released_at, expires_at FROM actions WHERE id = ?",
@@ -620,11 +658,46 @@ def release(conn: sqlite3.Connection, client: Client | None, cfg: config.Config,
         raise refuse(conn, actor, tool, "unknown", f"there is no action {action_id}")
     if row["actor"] != actor:
         raise refuse(conn, actor, tool, "not_own",
-                     f"action {action_id} was not started by this brain: only its own actions can be released here")
+                     f"action {action_id} was not started by this brain: only its own actions can be {done} here")
     group = GROUP_OF_KIND.get(row["kind"])
     if group is None or not client.allows(group):
         raise refuse(conn, actor, tool, "group",
                      f"the {client.mode} mode does not grant {group}, the group of action {action_id}")
+    return action_id
+
+
+def extend(conn: sqlite3.Connection, client: Client | None, cfg: config.Config, priv: Priv, args: dict,
+           now: float) -> dict:
+    """action_extend: an action this brain started runs for `minutes` from now. The engine (actions.extend) has the
+    rules: it still runs, its new end is later, and its whole length stays within the brain's ceiling."""
+    tool = ACTION_EXTEND
+    actor = gate(conn, client, tool, ("block", "isolate"))
+    brain = _brain_cfg(conn, actor, tool, cfg)
+    _note_incident(conn, args.get("reason"))
+    reason, minutes, ceiling = _reason(conn, actor, tool, args.get("reason")), args.get("minutes"), brain.max_action_minutes
+    if isinstance(minutes, bool) or not isinstance(minutes, int) or minutes < EXTEND_MIN:
+        raise refuse(conn, actor, tool, "arguments", f"minutes: a whole number from {EXTEND_MIN} up")
+    if minutes > ceiling:
+        raise refuse(conn, actor, tool, "lifetime",
+                     f"minutes: the ceiling for the brain is {ceiling} ([brain] max_action_minutes); you asked for "
+                     f"{minutes}. Nothing was changed")
+    action_id = _own_action(conn, client, actor, tool, args.get("id"), "lengthened")
+    code, out = priv("action-extend", input=json.dumps({"id": action_id, "minutes": minutes, "reason": reason,
+                                                        "actor": actor, "max_total_minutes": ceiling}))
+    if code or not isinstance(out, dict) or not isinstance(out.get("action"), dict):
+        _engine(conn, actor, tool, out)
+    a = out["action"]
+    return {"extended": True, "id": action_id, "kind": a.get("kind"), "target": a.get("target"), "minutes": minutes,
+            "expires_at": a.get("expires_at"), "actor": actor}
+
+
+def release(conn: sqlite3.Connection, client: Client | None, cfg: config.Config, priv: Priv, args: dict,
+            now: float) -> dict:
+    """action_release: only an action this brain started, and only if the brain holds the group of its kind."""
+    tool = ACTION_RELEASE
+    actor = gate(conn, client, tool, ("block", "isolate"))
+    reason = _reason(conn, actor, tool, args.get("reason"))
+    action_id = _own_action(conn, client, actor, tool, args.get("id"), "released")
     code, out = priv("action-release", str(action_id), input=actor + "\n")
     if code or not isinstance(out, dict) or not isinstance(out.get("action"), dict):
         _engine(conn, actor, tool, out)

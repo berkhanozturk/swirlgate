@@ -208,12 +208,19 @@ entries and last error.
 ![Firewall → Actions](../images/console/actions.png#gh-light-mode-only)
 ![Firewall → Actions](../images/console/actions-dark.png#gh-dark-mode-only)
 
-A timed action blocks an address or isolates a device **for a while**, 1 minute to 24 hours, and then
+A timed action blocks an address, closes one path or isolates a device **for a while**, 1 minute to 24 hours, and then
 ends by itself. It is not configuration: it takes effect at once, with no apply, and it never changes
 `swirlgate.toml`.
 
 - **Block an address** drops an IPv4 or IPv6 address (or a prefix no wider than /16, IPv6 /32) in
   both directions, the same places a block feed's list is dropped.
+- **Block one path** (a pair) takes one inside address and one outside address (or an outside prefix, with the
+  same limit) and drops only what goes between the two through the box, in both directions, open connections
+  included. Everything else of the device goes on, and other devices still reach the outside address. The inside
+  address must be in a network behind the box and the outside one must not be. A pair is tied to the device's
+  address: a device that takes another address, or that also uses an IPv6 address, is not covered there. When that
+  matters, isolate the device, which goes by its MAC. A pair that a running block of the outside address, or a
+  running isolation of the device, covers already is refused, and the message names that action.
 - **Isolate a device** treats a MAC address like a quarantine entry: it keeps its DHCP lease and
   nothing else. Nothing it sends is forwarded, and nothing reaches it, in either direction: not from
   the devices on the box's other bridged LAN ports, not what the box routes to it (the replies of a
@@ -225,6 +232,13 @@ The time is kept by the kernel, so an action ends on time even if every swirlgat
 A running action **survives an apply and a reboot** until its time is up: the apply and the boot
 put it back with the time it has left. Nothing lasts longer than 24 hours; for something permanent
 use a quarantine or a block feed.
+
+**Lengthen** beside an action you started yourself lets it run longer: for the time you pick, counted from now. It never
+shortens one (that is **Release**), and the action's whole length, what has passed included, stays within 24 hours. The
+target is never let through in between. The list then says who lengthened it and until when it runs, the audit trail has a
+row `action.extend` with the old and the new end, and a notification says how long it runs from now. The brain can
+lengthen only its own actions, within `[brain] max_action_minutes` for the whole length. After a restart of the box a
+lengthened action comes back with the time it had left, like any other.
 
 The time left is counted on the box's own steady clock (its uptime), not on the date and time it shows. It is the clock
 the kernel's own timeouts run on, which stands still while the box is suspended, so the ledger and the kernel's set cannot
@@ -276,7 +290,7 @@ when the set has let go as well.
 
 **Firewall → Actions** lists what is *Running* (the target, a device name when the address or MAC is a
 lease or a static lease, the time left, who started it and why), adds one (what, address or MAC,
-10 minutes to 24 hours, a reason) and shows the last 50 that *Ended* and how: expired, or released by
+10 minutes to 24 hours, a reason; a path has its own form with the two addresses) and shows the last 50 that *Ended* and how: expired, or released by
 someone. *Release* ends one now. Only administrators add and release; viewers see the tables. A name
 a device announced itself is marked as the device's own word. The page does not refresh by itself.
 
@@ -287,6 +301,7 @@ own networks; no button when both are inside).
 
 **Protected targets.** Addresses, prefixes and MAC addresses in `[actions] protected` are never
 blocked or isolated by an action, and neither are the box's own addresses and ports and loopback.
+A path is refused when either of its ends is one of them.
 The list is configuration, so it is staged like any other edit (the form at the bottom of the
 Actions page, one value per line) and applied; a target inside a protected prefix is protected too.
 The page refuses a protected target with a message and has no way around it. An administrator who
@@ -294,8 +309,11 @@ needs one anyway uses `--force` on the command line. The list is read from the c
 a change that is applied and waits for its confirmation: a host you add is protected from the apply on, a host you
 remove stays protected until you confirm, and a rollback takes back what was only on trial.
 
-A host added to the list while an action against it is running is released at the next reload of the actions (a boot,
-or the hourly check), with *released by [actions] protected* in the ended list.
+A host added to the list while an action against it is running is released when you confirm the change, with *released by
+[actions] protected* in the ended list. Not at the apply: a release cannot be taken back, and the change may still be
+rolled back. To let the device out before that, use *Release*. A device the list protects only by an address, and whose
+address the firewall does not know at that moment, stays isolated; list its MAC as well. What could not be released at
+the confirm is tried again at the hourly check and at a boot.
 
 A protected host is spared by either half of its identity. An address or prefix on the list also protects the
 device that holds it: an isolation of a MAC is refused when the firewall's own tables (the DHCP leases, the
@@ -322,6 +340,7 @@ From a shell on the box (as root, with no apply either):
 ```sh
 swirlgate action list
 swirlgate action block 203.0.113.9 --minutes 30 --reason "scanning the web server"
+swirlgate action pair 192.0.2.10 203.0.113.9 --minutes 30 --reason "uploads to an unknown host"
 swirlgate action isolate 02:00:00:00:00:02 --minutes 240
 swirlgate action release 3
 ```

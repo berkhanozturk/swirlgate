@@ -11,7 +11,7 @@ The paired brain's token (`swirlgate_brain_…`) is accepted here too, but only 
 agent's own socket and only while `[brain]` is in the running config (swirlgate/brain.py); no other token is
 accepted on that socket. The brain's calls are audited as `brain:<name>`:
 a read tool as one counted row an hour (`×N`), anything else on every call, except `heartbeat`, which is
-every few seconds and would drown the log.
+every few seconds and would drown the log, and `wait`, which is asked all the time and tells nothing.
 """
 from __future__ import annotations
 
@@ -151,6 +151,9 @@ def register(app: FastAPI) -> None:
                 audit.record(conn, actor, "brain.config", "")
             return
         if spec is not None and not spec.available(client):          # no group in this mode / scope
+            if spec.granted(client):                   # an act tool of the brain's its agent is too old for
+                brain_act.refuse(conn, actor, tool, "agent", mcp.tool_too_new(spec, client))
+                return
             if client.kind == "brain" and spec.act:
                 brain_act.refuse(conn, actor, tool, "group", f"needs the group {spec.needs}")
                 return
@@ -228,7 +231,7 @@ def register(app: FastAPI) -> None:
         # a thread of its own: `maintain` waits for a root helper that can take minutes (a block list refresh), and the
         # console must keep answering meanwhile (as the pages do: their handlers are plain `def`)
         response, tool = await run_in_threadpool(mcp.handle, message, client, ctx)
-        if tool is not None and not (client.kind == "brain" and tool == "heartbeat"):
+        if tool is not None and not (client.kind == "brain" and tool in ("heartbeat", "wait")):
             failed = ("protocol" if "error" in response else "tool" if (response.get("result") or {}).get("isError")
                       else "") if response else ""
             record_call(conn, client, tool, failed, ctx.refused)

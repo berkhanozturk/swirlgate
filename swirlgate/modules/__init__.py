@@ -27,7 +27,7 @@ class Module(Protocol):
 
 def all_modules() -> list[Module]:
     # Imported here so a broken module does not break `import swirlgate.modules`.
-    from swirlgate.modules import (backup, brain_agent, console_tls, crowdsec, ddns, dhcp, doh, firewall, hostname, ipsec,
+    from swirlgate.modules import (alert_stamp, backup, brain_agent, console_tls, crowdsec, ddns, dhcp, doh, firewall, hostname, ipsec,
                                    journal_export, keymap, logs, metrics, multiwan, network, netflow, mdns, ntp,
                                    openvpn, pppoe, sqm, ssh_keys, suricata, timezone, unbound, upnp, ups, zeek)
     # doh before dhcp: when both files change, the proxy is up before dnsmasq sends it the first query.
@@ -44,7 +44,8 @@ def all_modules() -> list[Module]:
     # metrics after firewall: the exporters restart once the rules that say who may ask them are loaded.
     # brain_agent after firewall: the agent restarts once the rules that hold it are loaded; and after dhcp, whose
     # dnsmasq answers for the model's name.
+    # alert_stamp after suricata: what it starts follows the log of an engine that is up already.
     return [hostname.MODULE, timezone.MODULE, keymap.MODULE, network.MODULE, ipsec.MODULE, firewall.MODULE, doh.MODULE, unbound.MODULE, dhcp.MODULE, ntp.MODULE, brain_agent.MODULE, pppoe.MODULE,
-            sqm.MODULE, multiwan.MODULE, netflow.MODULE, mdns.MODULE, upnp.MODULE, journal_export.MODULE, ssh_keys.MODULE, suricata.MODULE,
+            sqm.MODULE, multiwan.MODULE, netflow.MODULE, mdns.MODULE, upnp.MODULE, journal_export.MODULE, ssh_keys.MODULE, suricata.MODULE, alert_stamp.MODULE,
             zeek.MODULE, crowdsec.MODULE, openvpn.MODULE, ups.MODULE, backup.MODULE, console_tls.MODULE, ddns.MODULE, metrics.MODULE,
             logs.MODULE]   # logs last: its tune restarts journald and may stop/start the add-ons

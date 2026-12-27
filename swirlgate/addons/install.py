@@ -10,6 +10,7 @@ import re
 import sqlite3
 import stat
 import subprocess
+import sys
 import tempfile
 import tomllib
 import time
@@ -386,6 +387,20 @@ def _pairing(make: bool, root: Path, actor: str) -> None:
         raise AddonError(f"{what} ({type(e).__name__}: {e})") from None
 
 
+def _alert_watch(run: Run, root: Path) -> None:
+    """The unit that notices severe alerts for the brain runs for one that is online, and a pairing begins online. A
+    failure is said and costs the switch nothing: the brain looks at its ordinary interval without the unit."""
+    from swirlgate import alert_stamp
+    why = alert_stamp.follow(run, root)
+    if why:
+        print(f"swirlgate: the brain's watch for severe alerts: {why}", file=sys.stderr)
+
+
+def _end_pairing(run: Run, root: Path, actor: str) -> None:
+    _pairing(False, root, actor)
+    _alert_watch(run, root)
+
+
 # Held while the brain is switched on or off. In /run itself, which only root can write.
 BRAIN_LOCK = "run/swirlgate-brain-switch.lock"
 
@@ -437,7 +452,7 @@ def _switch_brain_on(a: Addon, run: Run, root: Path, actor: str) -> dict:
                 undo.clear()                     # refused before apt unpacked anything: nothing to take off
             raise
         step = "pairing the agent with the console"
-        undo.append(("ending the pairing", lambda: _pairing(False, root, actor)))
+        undo.append(("ending the pairing", lambda: _end_pairing(run, root, actor)))
         undo.append(("stopping the agent", lambda: run(["systemctl", "disable", "--now", BRAIN_UNIT])))
         # One that runs holds the token this pairing replaces, and would be refused with it until its restart below
         run(["systemctl", "stop", BRAIN_UNIT])
@@ -456,6 +471,7 @@ def _switch_brain_on(a: Addon, run: Run, root: Path, actor: str) -> dict:
             except AddonError as why:
                 left.append(f"{what} failed too: {why}")
         raise AddonError("\n".join([f"the brain was not switched on: {step} failed. {e}", *left])) from None
+    _alert_watch(run, root)
     return status(a.name, run, root) | ({"warning": warning} if warning else {})
 
 
@@ -744,7 +760,7 @@ def _remove(name: str, run: Run, root: Path, delete: bool, actor: str) -> dict:
     if name == "brain":
         # Before the package goes: from here on the token is dead, also when apt then fails.
         try:
-            _pairing(False, root, actor)
+            _end_pairing(run, root, actor)
         except AddonError as e:
             raise AddonError(f"the agent is stopped, but {e}; its package was not removed") from None
     verb = "purge" if delete else "remove"

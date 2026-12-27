@@ -1,6 +1,6 @@
-"""Firewall → Actions: timed actions, block an address or isolate a device for a while.
+"""Firewall → Actions: timed actions, block an address, close one path or isolate a device for a while.
 
-An action is not config: it goes straight to the root helper (`action-add`, `action-release`, like Block
+An action is not config: it goes straight to the root helper (`action-add`, `action-extend`, `action-release`, like Block
 feeds' "Update now"), so nothing is staged and no apply is needed. The helper validates the request again
 (the box's own addresses, the protected list, the lifetime), writes the audit line and the notification,
 and the page shows its refusal as its own error. The actor is the signed-in user. A page cannot pass
@@ -17,7 +17,7 @@ from fastapi import Depends, FastAPI, Form, Request
 from fastapi.responses import HTMLResponse
 
 from swirlgate import config, status, users
-from swirlgate.actions import BLOCK, KINDS
+from swirlgate.actions import ISOLATE, KINDS, PAIR, pair_text
 from swirlgate.config import Actions, Config
 from swirlgate.web.pages import FormError, editor
 
@@ -50,10 +50,11 @@ def register(app: FastAPI) -> None:
         for a in items if isinstance(items, list) else []:
             if not isinstance(a, dict):
                 continue
-            who = (by_ip if a.get("kind") == BLOCK else by_mac).get(str(a.get("target")))
+            inside, _, outside = str(a.get("target")).partition(",") if a.get("kind") == PAIR else ("", "", "")
+            who = (by_mac if a.get("kind") == ISOLATE else by_ip).get(inside or str(a.get("target")))
             left = int(a.get("seconds_left") or 0)
             out.append(a | {"device": who[0] if who else None, "device_chosen": bool(who and who[1]),
-                            "hours": left // 3600, "mins": left % 3600 // 60})
+                            "inside": inside, "outside": outside, "hours": left // 3600, "mins": left % 3600 // 60})
         return out
 
     def actions_page(request: Request, session: users.Session, status_code: int = 200,
@@ -77,11 +78,16 @@ def register(app: FastAPI) -> None:
 
     @app.post("/firewall/actions/add", dependencies=[Depends(check_origin)])
     def actions_add(request: Request, csrf: str = Form(""), kind: str = Form(""), target: str = Form(""),
+                    inside: str = Form(""), outside: str = Form(""),
                     minutes: int = Form(30), reason: str = Form(""), back: str = Form(""),
                     session: users.Session = Depends(admin), conn: sqlite3.Connection = Depends(get_conn)):
         check_csrf(session, csrf)
         if kind not in KINDS:
-            return actions_page(request, session, 400, "pick what to do: block an address or isolate a device")
+            return actions_page(request, session, 400, "pick what to do: block an address, close one path or isolate a device")
+        if kind == PAIR:
+            if not inside.strip() or not outside.strip():
+                return actions_page(request, session, 400, "give both ends: an inside address and an outside address")
+            target = pair_text(inside, outside)
         if minutes not in MINUTES:
             return actions_page(request, session, 400, "pick one of the lifetimes in the list")
         req = {"kind": kind, "target": target.strip(), "minutes": minutes, "reason": reason.strip()[:200],
@@ -90,6 +96,19 @@ def register(app: FastAPI) -> None:
         if code or not isinstance(out, dict) or "action" not in out:
             return refused(request, session, out)
         return h["back"](back if back in BACK else "/firewall/actions")
+
+    @app.post("/firewall/actions/{action_id}/extend", dependencies=[Depends(check_origin)])
+    def actions_extend(request: Request, action_id: RowId, csrf: str = Form(""), minutes: int = Form(0),
+                       session: users.Session = Depends(admin), conn: sqlite3.Connection = Depends(get_conn)):
+        """A person lengthens an action of their own: `minutes` from now (the engine refuses anyone else's)."""
+        check_csrf(session, csrf)
+        if minutes not in MINUTES:
+            return actions_page(request, session, 400, "pick one of the lifetimes in the list")
+        code, out = stage.priv("action-extend", input=json.dumps(
+            {"id": action_id, "minutes": minutes, "actor": session.user.username}))
+        if code or not isinstance(out, dict) or "action" not in out:
+            return refused(request, session, out)
+        return h["back"]("/firewall/actions")
 
     @app.post("/firewall/actions/{action_id}/release", dependencies=[Depends(check_origin)])
     def actions_release(request: Request, action_id: RowId, csrf: str = Form(""),

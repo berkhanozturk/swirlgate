@@ -1,6 +1,6 @@
 # The brain: what it watches, signals and incidents
 
-What does the brain watch, when does something become an incident, and how does a verdict come about? This page covers the polling, the signals and their thresholds, incidents and verdicts. The other pages are listed in [the map of the guide](brain.md#the-pages).
+What does the brain watch, when does something become an incident, and how does a verdict come about? This page covers the polling, the signals and their thresholds, incidents and verdicts, and how long it all took. The other pages are listed in [the map of the guide](brain.md#the-pages).
 
 ## Monitoring
 
@@ -29,8 +29,19 @@ heartbeat carries a stamp of the running configuration, and when it changes the 
 ten-minute refresh. Lowering `poll_management` from 300 to 30 therefore brings the next round 30 seconds after the
 last one, not after the 300 it was waiting for.
 
-**`poll_management` is 30 seconds by default.** A first signal in `management` is noticed in about 30 to 60
-seconds. The cost is small: a round is a handful of
+**A severe alert does not wait for the interval.** Between two rounds the brain waits for the firewall to say that
+something changed. A Suricata alert of the highest severity from or to an inside address, or a failed or refused sign-in to
+the console, starts the next round within a few seconds, in every mode, at most one such round every five seconds. The
+firewall says only *that* something changed; the round then reads what it was, as always.
+
+Everything else is seen at the interval: alerts of a lower severity, failed SSH logins, an uplink that went down, and Zeek's
+scan summary ([how soon a scan reaches the brain](#how-soon-a-scan-reaches-the-brain)). The alerts are noticed by a small
+service of the firewall's, `swirlgate-alert-stamp.service`, which runs while the brain is online and Suricata is on
+([what it can and cannot do](../explanation/hardening.md#in-place-root-in-the-add-ons-log-directories)). Without it, or
+with an older `swirlgate` or `swirlagent` that does not know this, the brain looks at its interval only.
+
+**`poll_management` is 30 seconds by default.** Any other signal is noticed in about 30 to 60
+seconds in `management`. The cost is small: a round is a handful of
 reads of the firewall (no model call: the model is asked only once fixed rules made an incident), so with 30 seconds the box
 does ten times the reading of 300 in `management` (the console's brain call counts on the Audit page grow
 with it), and each round's `alerts` window is one minute instead of five (rounds overlap; the rules compare two
@@ -40,15 +51,12 @@ Set `poll_management` to
 `300` for a slower pace. A value that equals the default is not written to the file, so a box whose file has no
 `poll_management` line polls every 30 seconds.
 
-**How quickly it reacts depends on the mode it is in when an attack starts.** In `management` the brain reads
-the firewall only every `poll_management` seconds, and it acts only after a verdict or a rule has raised the
-mode to defense; so from `management` a reaction takes longer (with the default 30 seconds, mostly the model's
-time and the mode's raise; minutes with `poll_management = 300`) than from
-`monitoring`, and from `monitoring` longer than when defense is already on. If you want the brain to answer
-quickly, set it to `monitoring` on the page (or lower `poll_management`). An attack on a
-[protected host](brain-defense.md#testers-and-attacks-on-protected-hosts) is the exception once it is seen: in a mode that grants no
-`isolate` the rule for it raises defense and isolates at once, without waiting for the model (see
-[Incidents and verdicts](#incidents-and-verdicts)).
+**How quickly it reacts depends on the attack.** In the two clearest cases, a severe alert together with a spreading pattern
+or a scan, and an attack on a [protected host](brain-defense.md#testers-and-attacks-on-protected-hosts), a fixed rule
+isolates the device [for five minutes at once](brain-defense.md#the-five-minute-hold) in the round that sees it, in any mode
+and without waiting for the model. Anything else waits for the model's verdict. There the mode matters: from `management`
+the brain sees less and has to raise the mode before it acts, and a signal that does not start a round by itself waits for
+`poll_management` (minutes with `poll_management = 300`). What each incident really took is measured: [Time to action](#time-to-action).
 
 Each round reads `alerts` (a window of the interval in whole minutes, at least one), `events` (from a mark),
 `uplink` and, at most every five minutes, `doctor`. In `monitoring` and `defense` it also reads `counters`
@@ -96,7 +104,8 @@ the sum of them: Zeek logs an unanswered attempt a few seconds after it, a timer
 counts the `scans` tool answers from, and the agent reads that answer on its next round (`poll_management` or the
 mode's own interval, 30 seconds by default). A scan that starts at a random moment therefore reaches the brain after
 about 5 seconds, plus up to 60 seconds for the timer and up to 30 for the round: from a few seconds to about a minute and a half,
-on average close to a minute. The brain's rule that isolates a scan of a protected host acts at the round that sees it,
+on average close to a minute. Zeek's summary does not bring a round forward. The rule that isolates for a scan (of a protected
+host, or together with a severe alert) acts at the round that sees it,
 so that wait is the time to the action; the model's speed is not part of it. A shorter poll interval shortens only
 the last step and costs a read, and so an audit row, per round; the timer's period is the firewall's. The `last_at`
 of a `scans` row is the time of the origin's newest connection, so evidence is always dated by when it happened and
@@ -371,20 +380,26 @@ is made) does not use up one of the 3 and adds no report; no retry comes once th
 old.
 
 A triage never waits past its time budget: each call to the model gives up when the budget does, so a
-model that hangs (accepts and answers nothing) holds the brain's one model slot for 3 minutes at most.
+model that hangs (accepts and answers nothing) holds the brain's one model slot for 90 seconds at most when the triage
+has its [evidence](#what-the-model-starts-with), else for 3 minutes.
 
-The rules
-do not wait for it: while a model call runs, the brain keeps polling the firewall (every 15 seconds), and a new
-attack that the [fallback rule](brain-defense.md#when-the-model-does-not-answer) or the rule for attacks on protected hosts covers
-gets that rule at once, as with no model verdict (the message says the model was busy with which incident); the
-model still looks at it afterwards; when its verdict comes, the message starts with what the rule already did
+**The rules do not wait for it.** An incident that the [fallback rule](brain-defense.md#when-the-model-does-not-answer) or the
+rule for attacks on protected hosts covers is held for five minutes
+before the model is asked ([The five-minute hold](brain-defense.md#the-five-minute-hold)). While a model call runs, the brain
+keeps polling the firewall (every 15 seconds), and a new attack, or one that becomes such a case during its own call, is held
+at once too. The model still looks at it, and its verdict decides how the hold ends. A model that hangs does not let a hold run
+out: with no verdict it is lengthened about a minute before its end.
+
+Where [there is no hold](brain-defense.md#the-five-minute-hold) (an older version on either side, or `max_action_minutes`
+below 10), a new attack gets its rule at once while the model is busy with another incident, as with no model verdict (the message says
+the model was busy with which incident). When the verdict comes, the message starts with what the rule already did
 (*Done: isolated … by the rule while the model was answering*), since the model read the firewall before that
 (an action is listed once, also when the verdict asks for the same one), and
 the *no model verdict* warning that a hung call would add after the rule's urgent message is not sent (the report
 still says it). Nor is it sent after a rule's urgent *NOT isolated …* when the rule could do nothing (shadow mode,
 the model off): that message already says no model looked.
 
-The incident whose own call is running waits for its verdict 45 seconds of that call, then
+Without a hold, the incident whose own call is running waits for its verdict 45 seconds of that call, then
 its rule acts the same way, so a hung model never holds an isolation past about a minute. Only its own triage counts:
 while the model slot is still held by another task (a checkup, a digest, a final report that hangs), its rule acts
 at the next look (15 seconds), with *the model was busy with another task*.
@@ -396,20 +411,14 @@ incident, the verdict says it did not see it (*… this verdict did not see it*)
 the next poll (when that next look adds nothing of its own, because what it asks for already runs,
 its words go to its report, not a second urgent).
 
-Where the mode grants no `isolate`
-(`management`, and `monitoring` with the grants the page proposes) a verdict cannot isolate anyway, so the rule for
-attacks on protected hosts does not wait for one at all: it raises defense and isolates before the model is asked,
-and the model's verdict follows (*Done: isolated … by the rule before the model was asked*).
+The rules decide on the mode the firewall holds when they act, not the one the round began with: when a person lowers the
+mode while a round runs, the rule raises defense again itself (up to `may_enter`), and a verdict acts on the mode the
+firewall holds once it is answered. A `false_alarm` releases the model's own actions and a rule's [five-minute
+hold](brain-defense.md#the-five-minute-hold) (not when a protected host was the target), never another action of a rule. At
+the model's level `explains` it releases nothing.
 
-The rules decide on
-the mode the firewall holds when they act, not the one the round began with: when a person lowers the mode while a
-round runs, the rule raises defense again itself (up to `may_enter`), and a verdict acts on the mode the firewall
-holds once it is answered. That holds for a slow
-model too: a model that needs more than 45 seconds for an attack those rules cover does not get to call it a false
-alarm before the rule acts (its later `false_alarm` releases only its own actions, as ever).
-
-The same holds for
-every other model call, not only a triage: a final report, a digest, the catch-up and a checkup run beside the
+The watching waits for no
+other model call either: a final report, a digest, the catch-up and a checkup run beside the
 watching and never hold it, and defense is renewed (or left on quiet) while a triage runs. The brain has one model
 slot, and a triage that waits for it goes first: a report, a digest or a checkup gives the slot to it between two of
 its own steps and goes on afterwards.
@@ -472,27 +481,75 @@ At most 20 incidents are open at a
 time; beyond that the lowest ones are merged into one "noise" incident, so a flood of small alarms is one
 question, not two hundred. At most 12 triage runs happen in an hour.
 
-The model gets the incident's signals and their facts, the current mode, the timed actions running now
+<a id="what-the-model-starts-with"></a>
+**What the model starts with.** The model gets the incident's signals and their facts, the current mode, the timed actions
+running now (a rule's [hold](brain-defense.md#the-five-minute-hold) of this device is marked as such)
 and, when you granted `devices`, the host's lease row (its name is device-chosen text, fenced as
 untrusted); a host with a static address and no lease gets its neighbour-table row instead (`neighbour`: its
 address and the one MAC the firewall's table holds for it, when `neighbours` is granted, as in defense), so a model can name its device. From your [protected list and testers](brain-defense.md#testers-and-attacks-on-protected-hosts) it also says
 whether the host is a declared tester or protected, and which protected hosts its severe alerts or its scan were aimed
-at. It may look further with the mode's read tools (12 calls, 3 minutes) and answers in a fixed
-shape, the **verdict**:
+at.
+
+Before the model is asked, the agent also reads what the firewall knows about the host in the last 15 minutes, in
+[one answer](mcp.md#one-host-in-one-answer) (`host_view`), and puts it in the packet as **evidence**: its newest alerts with
+their peers and ports, where it connected, the names it asked for, its lease and the timed actions on it, as far as the mode's
+groups allow or [the consent for a triggered device](brain-permissions.md#logs-of-a-triggered-device) does. With the grants the
+page proposes that is the alerts and the actions in `management`, and every part in `monitoring` and `defense`. When the
+firewall refuses it, the packet says why there is none.
+
+What the evidence cannot show:
+
+- **A connection that is still open.** Zeek writes a connection when it ends, so a long upload or a channel held open is not
+  there yet. The answer says so, and the model is told that missing data is not an all-clear.
+- **A quiet peer on a busy host.** The outside peers are the 20 with the most bytes. A regular one with few bytes can be left
+  out; the answer then says that the list was cut, not what is missing.
+- **An address the firewall does not count as inside.** Only the networks in your configuration are. An IPv6 address from a
+  prefix your provider delegates is not among them, and a host with a public inside address gets no evidence either.
+
+A model with a small `context_tokens` gets a shortened list, and the packet says what was left out.
+
+The model may look further with the mode's read tools (6 calls and 90 seconds with evidence, 12 calls and 3 minutes
+without) and answers in a fixed shape, the **verdict**:
 
 - `verdict`: `real`, `false_alarm` or `unclear`; `severity`: `info`, `warn` or `urgent`;
 - a `summary` (400 characters) and up to five `reasons`;
 - the `mode` it wants: `stay`, `management`, `monitoring` or `defense`;
-- up to three proposed `actions` (`block_ip`, `isolate_device`, with a target and minutes).
+- up to three proposed `actions` (`block_pair`, `block_ip`, `isolate_device`, with a target and minutes; a `block_pair` also
+  names the outside address).
 
 Outside defense, proposed actions are only recorded and shown in the report under *Suggested, not done*,
-with the reason. In defense, a `real` and `urgent` verdict's actions are carried out, within limits: see
+with the reason. In defense, a `real` and `urgent` verdict's actions are carried out, within limits and as far as the model's
+[level](brain-model.md#what-the-model-may-decide) goes: see
 [Defense](brain-defense.md#defense).
+
+### Time to action
+
+Every incident keeps how long it took: from its first evidence to the round that saw it, to the verdict, and to the start of
+the first timed action. The times are the firewall's own, and the agent does the arithmetic, never the model. You find it in
+three places:
+
+- **The final report** of an incident handled in defense (**Add-ons → Brain**) begins its timeline with it, for example *From the first evidence to
+  the isolation by the rule: 13 s. Seen after 12 s, verdict after 38 s.* This sentence is always in English. For a hold it
+  names the start of the hold, not of its lengthening.
+- **`sudo swirlagent status`** sums it up for the last 24 hours and the last 7 days: how many incidents ended with an action,
+  and the median and the longest time to it, for the rule and for the model apart.
+- **`/var/lib/swirlagent/incidents.jsonl`** has one line per closed incident with the seconds to each step. No address, MAC or
+  name is in it.
+
+How to read it:
+
+- **It can be a little short.** The clock starts at the newest alert the first round read, not at the first packet: an attack
+  that had been running for some seconds is measured from there.
+- An incident is counted when it closes, 15 minutes after its last signal, so `status` lags by that much.
+- One that stayed below the triage score (3) has no line and is not counted.
+- *Not known* stands where the firewall's clock was set back in between or an answer gave no time.
 
 ### When the mode changes by itself
 
 - A verdict that asks for a higher mode is followed only when it is **`real`**. An **`unclear`** one may raise
-  the mode to `monitoring`, never to `defense`. A **`false_alarm`** never changes the mode. Going down is
+  the mode to `monitoring`, never to `defense`. A **`false_alarm`** never changes the mode; when a
+  [hold](brain-defense.md#the-five-minute-hold) had raised it to defense before the model looked, it stays there until defense
+  ends on its own quiet time. Going down is
   open to `real` and `unclear` verdicts, but not below a mode a person set while that is the firewall's last change
   (see [Who changes the mode](brain-permissions.md#who-changes-the-mode); *Mode: wanted management, not lowered: a person set defense (&lt;user&gt;)*),
   and never while another open incident still needs the mode that runs: in defense, an incident of score 5 or more with new evidence in the last 20 minutes that may

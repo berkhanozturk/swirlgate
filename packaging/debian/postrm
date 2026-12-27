@@ -212,6 +212,9 @@ os.setxattr(path, name, raw[:4] + b"".join(struct.pack("<HHI", *e) for e in left
         deluser --system swirlgate-ppp >/dev/null 2>&1 || true
         udevadm control --reload >/dev/null 2>&1 || true
     fi
+    # The user that read Suricata's log for the brain, and the directory it could write
+    rm -rf /run/swirlgate-alert-stamp
+    getent passwd swirlgate-alert-stamp >/dev/null && deluser --system swirlgate-alert-stamp >/dev/null 2>&1 || true
     # The agent's user came with this package for the rules that are gone now. An agent that is still installed keeps it.
     if [ "$(dpkg-query -W -f '${db:Status-Status}' swirlagent 2>/dev/null)" != installed ]; then
         getent passwd swirlagent >/dev/null && deluser --system swirlagent >/dev/null 2>&1 || true

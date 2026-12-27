@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from swirlagent import loop
+from swirlagent import loop, triage
 from swirlagent.channel import ChannelDown, ToolRefused
 from swirlagent.model import ModelError, Reply, ToolCall
 
@@ -351,10 +351,11 @@ def test_a_reply_without_a_call_that_was_not_cut_is_still_no_answer():
 
 
 def test_the_time_budgets_fit_a_local_thinking_model():
-    # A local model with thinking on (~95 tok/s, a 4.6K-token prompt) needs 4 steps for one triage: 12 s + 8 s +
-    # 36 s (3281 tokens) + 5 s = about 61 s, which a 60 s budget does not fit. 180 s is the model's read timeout
-    # for one call.
-    assert loop.BUDGETS["triage"] == loop.Budget(12, 180)
+    # A local model with thinking on (~95 tok/s, a 4.6K-token prompt) needs 4 steps for one triage that has to read for
+    # itself: 12 s + 8 s + 36 s (3281 tokens) + 5 s = about 61 s, which a 60 s budget does not fit. 180 s is the model's
+    # read timeout for one call.
+    assert loop.BUDGETS["triage"] == loop.Budget(6, 90)
+    assert triage.WITHOUT_EVIDENCE == loop.Budget(12, 180)
     assert loop.BUDGETS["checkup"] == loop.Budget(12, 240)
     assert loop.BUDGETS["incident_report"].seconds >= 180
 
@@ -371,6 +372,22 @@ def test_a_too_long_summary_is_trimmed_and_the_verdict_accepted(capsys):
     err = capsys.readouterr().err
     assert "answer_trimmed task=triage field=summary from=900" in err
     assert "answer_trimmed task=triage field=reasons[1] from=250" in err
+
+
+def test_reasons_written_as_reason_are_read_and_not_asked_for_again(capsys):
+    said = {k: v for k, v in VERDICT.items() if k != "reasons"} | {"reason": ["one", "two"]}
+    out = go(ScriptedModel(reply(call("finish", said))), task="triage")
+    assert out.ok and out.steps == 1 and out.answer == {**VERDICT, "reasons": ["one", "two"]}
+    assert "answer_field_renamed task=triage field=reason" in capsys.readouterr().err
+
+
+def test_a_reason_beside_reasons_is_refused_and_an_action_keeps_its_own_reason():
+    both = {**VERDICT, "reason": ["one"]}
+    m = ScriptedModel(reply(call("finish", both)), reply(call("finish", VERDICT)))
+    out = go(m, task="triage")
+    assert out.ok and out.steps == 2 and out.answer == VERDICT
+    assert loop.rename_fields("triage", VERDICT) == (VERDICT, [])
+    assert loop.rename_fields("checkup", {"reason": ["x"]}) == ({"reason": ["x"]}, [])
 
 
 def test_a_bad_enum_is_still_rejected():

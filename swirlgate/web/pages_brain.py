@@ -8,11 +8,13 @@
   POST /brain/mode     set the mode (management, monitoring, defense) with a reason; no limit (not while offline)
   POST /brain/online   switch the brain online or offline: runtime state like the mode, not staged
   POST /brain/schedule, /brain/grants, /brain/model, /brain/model/remove
-                       stage [brain] window and wake_mac, may_enter, defense_minutes and [brain.grants], and
+                       stage [brain] window and wake_mac, may_enter, defense_minutes, incident_reads and [brain.grants], and
                        [brain.model]. An endpoint outside the network is not staged at once: the page answers
                        with a confirmation that lists what would leave, per mode, from the grants; only the
                        confirm button stages `allow_external = true` (audit `brain.model.external`). The first of
                        these forms makes the [brain] section
+  POST /brain/model/measure  ask the agent to measure the applied model (swirlgate/brain_score.py); one outside the
+                       network is confirmed first, because its calls are paid. Runtime state, nothing is staged
   POST /brain/model/key  the model's API key to `swirlgate-priv brain-model-key` on stdin; never staged,
                        audited without it, never shown again
 """
@@ -24,7 +26,7 @@ import time
 from fastapi import Depends, FastAPI, Form, Request
 from fastapi.responses import HTMLResponse
 
-from swirlgate import audit, brain, brain_act, brain_model, brain_reports, config, users
+from swirlgate import audit, brain, brain_act, brain_model, brain_reports, brain_score, config, mcp, users
 from swirlgate.config import BRAIN_APIS, BRAIN_MODES, GRANTABLE, Brain, BrainGrants, BrainModel, Config
 from swirlgate.web.pages import FormError, SecretStep, editor
 
@@ -54,13 +56,17 @@ def section(cfg: Config) -> Brain:
 
 
 def permissions(staged: Config) -> dict:
-    """The Permissions matrix's state: the staged grants (or the proposal, the first time), may_enter, the clock."""
+    """The Permissions form's state: the staged grants (or the proposal, the first time), may_enter, the clock, and the
+    consent to share a triggered device's logs with the numbers that trigger."""
     b = staged.brain
     grants = {m: set(getattr(b.grants, m) if b is not None and b.grants is not None else PROPOSED_GRANTS[m])
               for m in BRAIN_MODES}
     return {"modes": BRAIN_MODES, "grants": grants, "staged": b is not None and b.grants is not None,
             "may_enter": b.may_enter if b is not None else "defense",
-            "defense_minutes": b.defense_minutes if b is not None else 60}
+            "defense_minutes": b.defense_minutes if b is not None else 60,
+            "incident_reads": b is not None and b.incident_reads, "bar": mcp.INCIDENT_ALERTS, "minutes": mcp.INCIDENT_MINUTES,
+            # who else gets a triggered device's logs: the model's host, when it is outside the network
+            "external_host": config.model_endpoint(b.model.url)[0] if is_external(b) else None}
 
 
 # What a model can be shown, by group. The activity groups are the ones that say what people and devices do.
@@ -160,6 +166,7 @@ def register(app: FastAPI) -> None:
         view["perm"] = permissions(staged)
         view["schedule"] = schedule(staged, running, now)
         view["model"] = model_view(staged, running, app.state.sys_root)
+        view["score"] = brain_score.view(conn, running, now)
         view["thresholds"] = thresholds_view(staged, running)
         return page(request, "brain.html", session, status_code, v=view, error=error, confirm=confirm, notice=notice,
                     reports=brain_reports.newest(conn))
@@ -242,9 +249,11 @@ def register(app: FastAPI) -> None:
                 fields = [(f"g_{m}_{g}", "on") for m in BRAIN_MODES for g in new_grants[m]]
                 fields += [("may_enter", str(form.get("may_enter", ""))),
                            ("defense_minutes", str(form.get("defense_minutes", ""))), ("confirm_external", "on")]
+                fields += [("incident_reads", "on")] if form.get("incident_reads") else []
                 return brain_page(request, session, conn, 200, confirm={
                     "kind": "grants", "action": "/brain/grants", "fields": fields,
-                    "host": config.model_endpoint(before.model.url)[0], "leaks": leaks(before, new_grants)})
+                    "host": config.model_endpoint(before.model.url)[0], "leaks": leaks(before, new_grants),
+                    "incident": bool(form.get("incident_reads"))})
 
         def fn(cfg: Config):
             try:
@@ -255,6 +264,7 @@ def register(app: FastAPI) -> None:
             b.may_enter = str(form.get("may_enter", ""))
             b.defense_minutes = minutes
             b.grants = BrainGrants(**new_grants)
+            b.incident_reads = bool(form.get("incident_reads"))      # ticking the box is the owner's consent
         return edit(request, session, conn, str(form.get("csrf", "")), "brain.grants", fn, "/brain",
                     lambda e: brain_page(request, session, conn, 400, e))
 
@@ -283,12 +293,14 @@ def register(app: FastAPI) -> None:
             # The key is not carried over in a hidden field: the confirmation asks for it again.
             return brain_page(request, session, conn, 200, confirm={
                 "kind": "model", "action": "/brain/model", "host": host, "leaks": leaks(staged.brain),
+                "incident": staged.brain is not None and staged.brain.incident_reads,
                 "fields": [*fields.items(), ("confirm", "on")], "ask_key": bool(secret)})
 
         def fn(cfg: Config):
             section(cfg).model = BrainModel(api=fields["api"], url=fields["url"], model=fields["model"],
                                            context_tokens=tokens, allow_external=where == "external",
-                                           temperature=old.temperature if old is not None else 0.2)
+                                           temperature=old.temperature if old is not None else 0.2,
+                                           powers=old.powers if old is not None else "measured")
         step = SecretStep("brain-model-key", (), secret, brain_model.check, ("brain.model.key", "set"))
         resp = edit(request, session, conn, csrf, "brain.model", fn, "/brain",
                     lambda e: brain_page(request, session, conn, 400, e), step)
@@ -305,6 +317,23 @@ def register(app: FastAPI) -> None:
             cfg.brain.model = None
         return edit(request, session, conn, csrf, "brain.model.remove", fn, "/brain",
                     lambda e: brain_page(request, session, conn, 400, e))
+
+    @app.post("/brain/model/measure", dependencies=[Depends(check_origin)])
+    def brain_model_measure(request: Request, csrf: str = Form(""), confirm: str = Form(""),
+                            session: users.Session = Depends(admin), conn: sqlite3.Connection = Depends(get_conn)):
+        h["check_csrf"](session, csrf)
+        running, now = running_config(stage), time.time()
+        if (why := brain_score.refusal(conn, running, now)) is not None:
+            return brain_page(request, session, conn, 400, why)
+        m = running.brain.model
+        if brain_score.outside(m) and not confirm:
+            return brain_page(request, session, conn, 200, confirm={
+                "kind": "measure", "host": config.model_endpoint(m.url)[0], "calls": brain_score.CALLS})
+        try:
+            brain_score.ask(conn, running, actor=session.user.username, now=now)
+        except brain_score.ScoreError as e:
+            return brain_page(request, session, conn, 400, str(e))
+        return h["back"]("/brain")
 
     @app.post("/brain/model/key", dependencies=[Depends(check_origin)])
     def brain_model_key(request: Request, csrf: str = Form(""), key: str = Form(""), remove: str = Form(""),

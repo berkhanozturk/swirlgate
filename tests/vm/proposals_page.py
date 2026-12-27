@@ -1,6 +1,8 @@
-"""The Suricata page's "Rules the brain would silence" as an admin uses it, one step per call, for bench.sh.
+"""The Suricata page's "Rules the brain would silence", and the model's level on the Brain page, as an admin uses them, one
+step per call, for bench.sh.
 
     proposals_page.py STATE signin | ask | says TEXT | show | offers SID | hides SID | stage SID | staged-only SID | discard | cleanup
+                             | brain-says TEXT | measure
 
 Run as root on the test machine. `signin` makes an admin account of its own (removed by `cleanup`) and keeps its
 session in STATE (0600). Exit status 0: the step did, or the page shows, what its name says."""
@@ -53,6 +55,10 @@ def main(path: str, step: str, *args: str) -> bool:
             return c.post(url, data={"csrf": token, **data}).status_code == 200
         if step == "ask":
             return post("/suricata/proposals/ask")
+        if step == "brain-says":
+            return args[0] in c.get("/brain").text
+        if step == "measure":
+            return post("/brain/model/measure")
         if step == "says":
             return args[0] in section(c)
         if step == "show":                           # for a person reading a failed run

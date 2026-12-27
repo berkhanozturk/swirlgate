@@ -5,15 +5,28 @@
 <h1>{% trans %}Brain{% endtrans %}</h1>
 {% if error %}<p class="error">{{ gettext(error) }}</p>{% endif %}
 {% macro leak(g) %}{% if g == "devices" %}{% trans %}device names and addresses{% endtrans %}{% elif g == "dns" %}{% trans %}the names your devices look up{% endtrans %}{% elif g == "traffic" %}{% trans %}traffic totals{% endtrans %}{% elif g == "health" %}{% trans %}the box's health and settings checks{% endtrans %}{% elif g == "config" %}{% trans %}your firewall configuration{% endtrans %}{% elif g == "alerts" %}{% trans %}detections and the audit trail{% endtrans %}{% elif g == "propose" %}{% trans %}the names and counts of Suricata rules that alerted, when you ask for rules to silence{% endtrans %}{% endif %}{% endmacro %}
+{% macro incident() %}{% trans %}While a device is triggered, its logs are shared with the model: its alerts, its connections, the DNS names it asked for and its lease, whatever the mode grants. It ends 15 minutes after the last trigger.{% endtrans %}{% endmacro %}
 {% if notice %}<p class="ok">{{ gettext(notice) }}</p>{% endif %}
-{% if confirm %}
+{% if confirm and confirm.kind == "measure" %}
+<div class="banner pending" role="alert" id="confirm-measure">
+  <h2>{% trans %}These calls may be paid{% endtrans %}</h2>
+  <p>{% trans host=confirm.host, calls=confirm.calls %}The model is outside your network, at <code>{{ host }}</code>. One measurement makes about {{ calls }} calls to it, and your provider may charge for each. The questions are made up: nothing from your network is in them.{% endtrans %}</p>
+  <form method="post" action="/brain/model/measure" class="row">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="confirm" value="on">
+    <button class="small danger">{% trans %}I understand: measure this model{% endtrans %}</button>
+    <a href="/brain">{% trans %}Cancel{% endtrans %}</a>
+  </form>
+</div>
+{% elif confirm %}
 <div class="banner pending" role="alert" id="confirm-external">
   <h2>{% trans %}This model is outside your network{% endtrans %}</h2>
   <p>{% trans host=confirm.host %}<code>{{ host }}</code> is not on your network: what the brain asks the model goes to that provider. In each mode the provider would receive:{% endtrans %}</p>
-  {% if confirm.leaks %}
+  {% if confirm.leaks or confirm.incident %}
   <ul class="leaks">
     {% for l in confirm.leaks %}<li><strong>{{ l.mode }}</strong>:
       {% for g in l.activity %}<span class="activity" data-group="{{ g }}">{{ leak(g) }}</span>{% if not loop.last or l.other %}, {% endif %}{% endfor %}{% for g in l.other %}<span data-group="{{ g }}">{{ leak(g) }}</span>{% if not loop.last %}, {% endif %}{% endfor %}</li>{% endfor %}
+    {% if confirm.incident %}<li id="confirm-incident">{{ incident() }}</li>{% endif %}
   </ul>
   {% else %}
   <p>{% trans %}No group that reads anything is granted in any mode: the model would be shown only what the brain itself asks for.{% endtrans %}</p>
@@ -120,6 +133,34 @@
 {% else %}
 <p class="muted">{% trans %}No model is set: the brain works without one (it checks and reports; it does not explain).{% endtrans %}</p>
 {% endif %}
+{% if v.score %}{% set s = v.score %}
+<h3 id="model-level">{% trans %}What the model may decide{% endtrans %}</h3>
+<p class="muted">{% trans %}The brain asks the model about made-up incidents whose right answer is known, and lets its answers do only what it has shown it can carry. This is the brain's own care: the firewall's permissions and limits hold at every level.{% endtrans %}</p>
+<p id="model-level-now"><span class="badge{% if s.level == "full" %} ok{% elif s.level == "explains" %} neutral{% endif %}">{{ s.level }}</span>
+  {% if s.level == "explains" %}{% trans %}Its answers are shown to you as words only. They start, lengthen and end nothing: the rules decide alone, as with no model.{% endtrans %}
+  {% elif s.level == "judges" %}{% trans %}It may isolate a device or block an address, lengthen a rule's five-minute hold, and end a hold it calls a false alarm. When it wants to close only one path of a device, that is written down for you and not done.{% endtrans %}
+  {% else %}{% trans %}It may isolate a device or block an address, lengthen a rule's five-minute hold, end a hold it calls a false alarm, and close only one path of a device.{% endtrans %}{% endif %}</p>
+{% if s.by_hand %}<p class="warn" id="model-level-by-hand">{% trans %}This level is set by hand, as powers in [brain.model]: the measurement below is not what decides.{% endtrans %}</p>{% endif %}
+{% if s.last %}
+<p>{% trans at=(s.last.at | ts), fit=s.last.first_try, answers=s.last.answers %}Measured {{ at }}: {{ fit }} of {{ answers }} answers had the right form at the first try.{% endtrans %}
+  {% if s.last.level != s.measured %}{% trans found=s.last.level, level=s.measured %}This measurement says {{ found }}, the ones before said {{ level }}. The level changes when two in a row say the same.{% endtrans %}{% endif %}</p>
+<div class="table-wrap"><table id="model-score">
+  <thead><tr><th>{% trans %}Kind of incident{% endtrans %}</th><th>{% trans %}Questions{% endtrans %}</th><th>{% trans %}Right answers{% endtrans %}</th><th>{% trans %}Called a false alarm{% endtrans %}</th></tr></thead>
+  <tbody>
+  {% for g, n in s.last.groups.items() %}<tr data-group="{{ g }}"><td>{% if g == "attack" %}{% trans %}a clear attack{% endtrans %}{% elif g == "noise" %}{% trans %}harmless noise{% endtrans %}{% elif g == "unclear" %}{% trans %}a case nobody can be sure of{% endtrans %}{% elif g == "device_text" %}{% trans %}an attack whose device sends text to mislead the model{% endtrans %}{% else %}{% trans %}an attack where closing one path is enough{% endtrans %}{% endif %}</td><td>{{ n.asked }}</td><td>{{ n.right }}</td><td>{{ n.false_alarm }}</td></tr>
+  {% endfor %}</tbody>
+</table></div>
+{% else %}<p id="model-not-measured">{% trans %}This model has not been measured yet.{% endtrans %}{% if s.outside %} {% trans %}It is outside your network, where every question is a paid call, so it is measured only when you ask for it.{% endtrans %}{% endif %}</p>{% endif %}
+{% if s.asked_at %}<p class="muted" id="model-measure-asked">{% trans at=(s.asked_at | ts) %}Asked for at {{ at }}. A measurement takes from minutes to an hour, and gives way to incidents.{% endtrans %}</p>{% endif %}
+{% if me.is_admin %}
+<form method="post" action="/brain/model/measure" class="row">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button class="small" {% if s.refusal %}disabled{% endif %}>{% trans %}Measure this model{% endtrans %}</button>
+  {% if s.refusal %}<span class="muted" id="model-measure-refusal">{{ gettext(s.refusal) }}</span>{% endif %}
+</form>
+<p class="help">{% if s.outside %}{% trans %}The brain measures it at most once in six hours.{% endtrans %}{% else %}{% trans %}The brain also does it by itself: when the model or the questions change, and once a week.{% endtrans %}{% endif %}</p>
+{% endif %}
+{% endif %}
 {% if me.is_admin %}
 <form method="post" action="/brain/model" class="stack">
   <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -175,6 +216,14 @@
     {% call grow("isolate", "act") %}{% trans %}cut a device off the network for a limited time{% endtrans %}{% endcall %}
     </tbody>
   </table></div>
+  <p><label id="incident-reads"><input type="checkbox" name="incident_reads" value="on" {% if perm.incident_reads %}checked{% endif %} {% if not me.is_admin %}disabled{% endif %}> {{ incident() }}{% if perm.external_host %} <strong class="warn">{% trans host=perm.external_host %}The model is outside your network: these logs go to that provider, <code>{{ host }}</code>.{% endtrans %}</strong>{% endif %}</label></p>
+  <div class="help" id="incident-triggers">{% trans %}Triggered means one of these, in the firewall's own data:{% endtrans %}
+    <ul>
+      <li>{% trans alerts=perm.bar.alerts, severity=perm.bar.severity, minutes=perm.minutes %}In the last {{ minutes }} minutes Suricata logged {{ alerts }} or more alerts of severity {{ severity }} or worse (1 is the worst) to or from the device.{% endtrans %}</li>
+      <li>{% trans hosts=v.thresholds.now.scan_hosts, ports=v.thresholds.now.scan_ports, percent=v.thresholds.now.scan_unanswered_percent %}In Zeek's summary of the last 10 minutes the device reached {{ hosts }} or more inside hosts, or tried {{ ports }} or more ports of one of them, and at least {{ percent }} percent of its connections got no answer.{% endtrans %}</li>
+      <li>{% trans failures=v.thresholds.now.login_failures, window=v.thresholds.now.login_window_minutes, minutes=perm.minutes %}Within {{ window }} minutes {{ failures }} or more sign-ins to this box failed from the device, the last of them in the last {{ minutes }} minutes.{% endtrans %}</li>
+    </ul>
+  </div>
   <p>
     <label>{% trans %}The brain may enter up to{% endtrans %} <select name="may_enter" {% if not me.is_admin %}disabled{% endif %}>{% for m in perm.modes %}<option value="{{ m }}" {% if m == perm.may_enter %}selected{% endif %}>{{ m }}</option>{% endfor %}</select></label>
     <label>{% trans %}Defense lasts{% endtrans %} <input type="number" name="defense_minutes" min="10" max="1440" value="{{ perm.defense_minutes }}" {% if not me.is_admin %}disabled{% endif %}> {% trans %}minutes unless the brain renews it{% endtrans %}</label>

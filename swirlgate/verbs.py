@@ -27,7 +27,7 @@ from dataclasses import dataclass
 
 # What a verb reads from stdin.
 STDIN_SECRET = "secret"      # one line: a password, key or token. Never on argv, never printed back
-STDIN_REQUEST = "request"    # one JSON object (action-add, doctor-accept, doctor-withdraw)
+STDIN_REQUEST = "request"    # one JSON object (action-add, action-extend, doctor-accept, doctor-withdraw)
 STDIN_ACTOR = "actor"        # the name of whoever asked, for the audit line (none: root)
 STDIN_BASE = "base"        # apply: the fingerprint of the running config the staged copy was made from (none: not checked)
 STDIN_CURSOR = "cursor"      # an optional journal cursor (none: the last ten minutes)
@@ -92,8 +92,12 @@ _ALL = (
     _ro("zeek-status", "Zeek node states and current log sizes"),
     # the brain's `alerts`: MINUTES (1-1440) and HOST (`any`)
     _ro("suricata-window", "the window's Suricata alerts as counted rows (HOST: any)", "MINUTES", "HOST"),
+    # `host_view`'s alerts: MINUTES (1-1440) and HOST, one address
+    _ro("suricata-host", "one address's Suricata alerts in the window: counts per rule and the newest rows", "MINUTES", "HOST"),
     # the brain's `scans` tool (the timer's file, 0640)
     _ro("zeek-scans", "per local origin, the last 10 minutes of connections to local hosts (counts, addresses)"),
+    # `host_view`'s connections: ADDRESS and MINUTES (1-60)
+    _ro("zeek-conns", "the connections one address started, from Zeek's log: totals and its outside peers", "ADDRESS", "MINUTES"),
     # root at a shell; the code on stdin, never argv
     Verb("suricata-source-secret", "store a rule source's secret code read from STDIN (NAME on argv, the code never)", argnames=("NAME",),
          stdin=STDIN_SECRET),
@@ -210,6 +214,8 @@ _ALL = (
     # the model's API key crosses as input, never argv
     _admin("brain-model-key", "store the brain's model API key read from STDIN (an empty line removes it)",
            stdin=STDIN_SECRET, clears=True),
+    # after a switch of the brain, online or offline. No argument: root reads the switch itself
+    _admin("brain-alert-watch", "run the watch for severe alerts while the brain is online and Suricata is on, else stop it", timeout=60),
     # timed actions. actions-status only reads, but it opens the console's SQLite database,
     # which writes its -wal/-shm beside it: not possible in the read-only helper's sandbox.
     Verb("actions-status", "timed actions: the live ones with seconds left, and the last 50 ended", console=True, quiet=True),
@@ -221,6 +227,9 @@ _ALL = (
     _admin("backup-run", "start the nightly backup now, in its own service"),
     # one JSON request on stdin; the helper validates it again
     _admin("action-add", "start a timed action (one JSON object on STDIN; validated again here)", stdin=STDIN_REQUEST),
+    # the same: {id, minutes, reason, actor, max_total_minutes}
+    _admin("action-extend", "let a running timed action run longer (one JSON object on STDIN; validated again here)",
+           stdin=STDIN_REQUEST),
     # an action id; the actor on stdin
     _admin("action-release", "end a timed action now (the actor on STDIN)", "ID", stdin=STDIN_ACTOR),
 )

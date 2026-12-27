@@ -14,6 +14,9 @@ from .device import NO_MAC_WHY, listed_to_act, neighbour_macs, norm_addr, norm_m
 from .loop import when_text
 
 
+BLOCKS = ("block_ip", "block_pair")       # the kinds that leave a device on its own network: neither covers an isolation
+
+
 def lease_mac_usable(channel, mac: str | None) -> bool:
     """May the lease's MAC stand for the device on the address? Yes where the neighbour table confirms it
     (host_tie), or where that MAC is not isolated now. A lease MAC that a running isolation holds may be another
@@ -35,7 +38,7 @@ def running_targets(channel, listed: set[str], blocks: bool = True) -> set[str]:
         return set()
     live = out.get("live") if isinstance(out, dict) else None
     return {t for t in (norm_target(a.get("target")) for a in live or [] if isinstance(a, dict)
-                        and (blocks or a.get("kind") != "block_ip")) if t}
+                        and (blocks or a.get("kind") not in BLOCKS)) if t}
 
 
 def held_isolate(channel, incident, ledger=None) -> dict | None:
@@ -158,7 +161,7 @@ def still_running(incident, now: float, blocks: bool = True) -> set[str]:
     """What this incident started and is not over yet (by its own clock); `blocks` False: without the blocks (a block of
     an address does not cover an isolation of its device)."""
     return {a["target"] for a in incident.acted if not a["released"] and now < a["at"] + a["minutes"] * 60
-            and (blocks or a["kind"] != "block_ip")}
+            and (blocks or a["kind"] not in BLOCKS)}
 
 
 def isolating(incident, now: float) -> bool:
