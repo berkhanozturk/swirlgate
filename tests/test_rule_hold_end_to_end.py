@@ -13,6 +13,7 @@ from pipeline_fakes import Scripted  # noqa: E402
 from test_decision_table import D, ISOLATE, MAC  # noqa: E402
 from test_decision_and_clock_cases import rnd  # noqa: E402
 
+from swirlagent.modelcfg import ModelState  # noqa: E402
 from swirlgate import actions, config  # noqa: E402
 from tests.test_brain_act import conn, refusals, run_tool, sent  # noqa: E402,F401  (fixtures)
 from tests.test_hold_end_to_end import attack, rig  # noqa: E402
@@ -23,13 +24,16 @@ WARN = {**ISOLATE, "severity": "warn", "actions": [], "mode": "stay"}
 
 @pytest.fixture
 def held(conn, tmp_path, monkeypatch):  # noqa: F811
-    """(answer, ceiling) -> the rig in defense, with `action_extend` listed and answered by the firewall's own tool."""
-    def make(answer, ceiling=240):
-        cfg, clock, engine, ctx, ch, p = rig(conn, tmp_path, monkeypatch, "defense", "defense", answer)
+    """(answer, ceiling, mode) -> the rig, with `action_extend` answered by the firewall's own tool and listed in defense,
+    and what the agent knows of the limits read from the firewall's own `brain_config`."""
+    def make(answer, ceiling=240, mode="defense"):
+        cfg, clock, engine, ctx, ch, p = rig(conn, tmp_path, monkeypatch, mode, "defense", answer)
         cfg.brain.max_action_minutes = ceiling
         text = config.dumps(cfg)
         ctx.running_text = lambda: text
-        p.model_state.ceiling = ceiling
+        known = ModelState()
+        known.fetch(type("Config", (), {"call": lambda self, tool: run_tool(tool, ctx)})())
+        p.model_state.ceiling, p.model_state.extends = known.ceiling, known.extends
         call, tools = ch.call, ch.tools
 
         def through(tool, args=None):
@@ -42,7 +46,7 @@ def held(conn, tmp_path, monkeypatch):  # noqa: F811
                 return run_tool("action_extend", ctx, **args)
             except mcp.ToolError as e:
                 raise ToolRefused(str(e)) from None
-        ch.call, ch.tools = through, lambda: tools() + [{"name": "action_extend"}]
+        ch.call, ch.tools = through, lambda: tools() + [{"name": "action_extend"}] * (ch.mode == "defense")
         return clock, engine, ch, p
     return make
 
@@ -70,6 +74,18 @@ def test_a_real_verdict_moves_the_end_of_the_one_action(conn, sent, held, answer
         f"delete element inet swirlgate act_isolate {{ {MAC} }}\n"
         f"add element inet swirlgate act_isolate {{ {MAC} timeout {minutes * 60}s }}\n"]
     assert refusals(conn) == [] and [m for m in sent.msgs if "[brain]" in m[2]] == []
+
+
+@pytest.mark.parametrize("mode", ["management", "monitoring"])
+def test_from_a_lower_mode_the_rule_raises_defense_holds_and_the_verdict_lengthens(conn, sent, held, mode):  # noqa: F811
+    clock, engine, ch, p = held(WARN, mode=mode)
+    assert not {"isolate_device", "action_extend"} & {t["name"] for t in ch.tools()}
+    attack(p, ch, clock, 0)
+    acts = [t for t, _ in ch.calls if t in ("mode_set", "isolate_device", "action_extend")]
+    assert ch.mode == "defense" and acts == ["mode_set", "isolate_device", "action_extend"]
+    [row] = rows(conn)
+    assert "a five-minute hold by the rule" in row["reason"] and row["extended_by"] == "brain:test"
+    assert row["expires_at"] - row["created_at"] == 1800 and refusals(conn) == []
 
 
 def test_a_false_alarm_ends_by_itself_after_five_minutes(conn, sent, held):  # noqa: F811

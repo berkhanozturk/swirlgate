@@ -1826,7 +1826,11 @@ def _brain_config(ctx: Context, args: dict) -> dict:
     owner = {"protected": list(a.protected) if a else [], "testers": list(a.testers) if a else []}
     # The limits, so the agent asks for what it may have (min(30, ceiling)) and the rules still act
     # under a short ceiling; the firewall still refuses anything above it.
-    limits = {"max_action_minutes": b.max_action_minutes, "actions_per_hour": b.actions_per_hour}
+    # `extend_actions`: this firewall can lengthen a running action (action_extend). It is no grant: the tool list shows
+    # that tool only in a mode that grants the action's kind, so in a lower mode the agent could not tell what it will
+    # find after a raise. An older firewall does not send it.
+    limits = {"max_action_minutes": b.max_action_minutes, "actions_per_hour": b.actions_per_hour,
+              "extend_actions": True}
     out = {"model": model, "fallback": b.fallback, "actions": owner, "limits": limits,
            "poll": {"digest_hour": b.digest_hour, "poll_management": b.poll_management,
                     "poll_monitoring": b.poll_monitoring, "poll_defense": b.poll_defense}}
@@ -2126,7 +2130,8 @@ TOOLS = (
          writes=True, required=("request",)),
     Tool("brain_config", "brain", "The owner's model for the brain (api, url, model, context_tokens, temperature when it is not 0.2, and for a model given "
          "by name the `addresses` this box resolved it to), what to do when the model does not answer ('fallback'), the owner's protected hosts and declared "
-         "testers ('actions'), the polling settings, the counts behind the scan, failed-sign-in, alert, refusal and DNS-burst signals ('thresholds', present only when one is not its default). The model's API "
+         "testers ('actions'), the limits on actions ('limits'; `extend_actions`: this firewall has `action_extend`, in the modes "
+         "that grant it), the polling settings, the counts behind the scan, failed-sign-in, alert, refusal and DNS-burst signals ('thresholds', present only when one is not its default). The model's API "
          "key is not here: the agent has it as a credential of its systemd unit.", _brain_config),
     Tool("mode_get", "brain", "The brain's current mode: since when, set by whom and why, the highest mode it may enter on "
          "its own, when defense runs out, the permission groups it has now, the mode before the last change ('from'), "

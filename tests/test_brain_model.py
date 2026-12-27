@@ -17,7 +17,7 @@ from tests.test_web_brain import agent_client, call, pair_token, peer_client, rp
 from tests.web_util import env  # noqa: F401
 
 POLL = {"digest_hour": 7, "poll_management": 30, "poll_monitoring": 30, "poll_defense": 10}
-LIMITS = {"max_action_minutes": 240, "actions_per_hour": 20}
+LIMITS = {"max_action_minutes": 240, "actions_per_hour": 20, "extend_actions": True}
 NO_LISTS = {"protected": [], "testers": []}
 KEY = "test-key-NOT-a-real-secret-0123"
 MODEL = '\n[brain.model]\napi = "anthropic"\nurl = "https://api.example.net/v1"\nmodel = "big-one"\nallow_external = true\n'

@@ -191,12 +191,12 @@ def _act(dfn, channel, incident, mode: str, now: float, lease: dict | None, reas
         # `leases`/`neighbours`; defense's grants may: read it again now
         tie = defense.host_tie(channel, host)
         mac = defense.norm_mac(tie.get("mac")) if isinstance(tie, dict) else None
-    if "isolate_device" not in listed:
+    if lacks := defense.lacking(listed, hold):
         incident.rule_cause = "not_granted"
-        lines.append(f"isolate_device is not granted, so nothing was isolated. A person should isolate {host}.")
+        lines.append(f"{lacks} is not granted, so nothing was isolated. A person should isolate {host}.")
         if mac is not None:
             dfn.not_doing(incident, {"kind": "isolate_device", "target": mac, "minutes": defense.rule_minutes(dfn.ceiling),
-                                     "why": defense.not_granted_why("isolate_device")}, rule=True)
+                                     "why": defense.not_granted_why(lacks)}, rule=True)
     elif mac is None and (held := defense.held_isolate(channel, incident)) is not None:
         # Read in defense, the address is held (a running isolation flushed it): the held line,
         # no latch, nothing for a person, no message (the callers return); the look is not counted (pipeline `_one`)

@@ -1,8 +1,8 @@
 """The rule's hold: a rule isolates first, for five minutes, and the model's verdict decides how that ends.
 
 Where the fallback rule or the rule for attacks on protected hosts applies to an incident, and the firewall can lengthen
-a running action (it lists `action_extend`), the rule does not wait for a verdict: it isolates the host for HOLD_MINUTES
-before the model is asked (`Pipeline._hold_first`; the conditions and the exceptions are the rules' own). Then:
+a running action (`possible`), the rule does not wait for a verdict: it isolates the host for HOLD_MINUTES before the
+model is asked (`Pipeline._hold_first`; the conditions, the exceptions and the raise of the mode are the rules' own). Then:
 
 - `real`: lengthened to the rule's minutes, or to the minutes the model gave for that device when the gate allows them;
 - `unclear`: lengthened to the rule's minutes when a protected host was the target; else it runs out, and one warn asks
@@ -32,10 +32,13 @@ SLACK_S = 10                    # what the firewall's count of an action may be 
 STATES = incidents.HOLD_STATES
 
 
-def possible(listed, ceiling: int | None) -> bool:
-    """May a rule hold first? Only when the firewall lists the tool that lengthens an action, and its ceiling for an
-    action's whole length leaves room for a lengthening at the hold's end."""
-    return {"isolate_device", TOOL} <= set(listed) and (ceiling is None or ceiling >= 2 * HOLD_MINUTES)
+def possible(listed, ceiling: int | None, mode: str, said: bool) -> bool:
+    """May a rule hold first? Only when the firewall can lengthen an action, and its ceiling for an action's whole length
+    leaves room for a lengthening at the hold's end. The tool list shows the tool only in a mode that grants it, so below
+    defense, where the rule raises the mode first, the firewall's own statement (`said`: brain_config's
+    `limits.extend_actions`) counts as well; in defense the list is the answer. An older firewall gives neither."""
+    return ({"isolate_device", TOOL} <= set(listed) or (said and mode != "defense")) \
+        and (ceiling is None or ceiling >= 2 * HOLD_MINUTES)
 
 
 def running(incident, now: float) -> dict | None:

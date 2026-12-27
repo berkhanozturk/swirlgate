@@ -91,6 +91,7 @@ DEFENSE_SCORE = 5
 FALLBACK_CODES = calibration.FALLBACK_CODES
 FALLBACK_MINUTES = 30
 HOLD_MINUTES = 5                # what a rule isolates for before the model looks (ruleshold.py)
+HOLD_TOOLS = ("isolate_device", "action_extend")        # what a hold needs granted, in the order a refusal names them
 HOLD_HEAD = "a five-minute hold by the rule"    # how its reason begins; the ledger's row is recognised by it
 MODE_ORDER = ("management", "monitoring", "defense")
 # seconds; const() reads them, so tests can shorten them (SWIRLAGENT_TEST=1 only)
@@ -498,6 +499,12 @@ REFUSED_PREFIX = REFUSED_BY.split("{")[0]
 
 def not_granted_why(kind: str) -> str:
     return f"{kind} {NOT_GRANTED_WHY}"
+
+
+def lacking(listed: set[str], hold) -> str | None:
+    """The tool a rule needs and the firewall does not list now, or None. A hold needs its lengthening too: without it
+    nothing is started that could not be carried on."""
+    return next((t for t in (HOLD_TOOLS if hold else HOLD_TOOLS[:1]) if t not in listed), None)
 
 
 def no_mac(incident, host: str, listed: set[str], minutes: int) -> dict:
@@ -1663,13 +1670,13 @@ class Defense:
         mac = norm_mac(host)
         if spared_now is not None:
             pass
-        elif "isolate_device" not in listed:
+        elif lacks := lacking(listed, hold):
             incident.rule_cause = "not_granted"
-            steps.append("isolate_device is not granted, so nothing was isolated")
+            steps.append(f"{lacks} is not granted, so nothing was isolated")
             tie = norm_mac(host) or (lambda t: norm_mac(t.get("mac")) if isinstance(t, dict) else None)(host_tie(channel, host))
             if tie:
                 self.not_doing(incident, {"kind": "isolate_device", "target": tie, "minutes": rule_minutes(self.ceiling),
-                                          "why": not_granted_why("isolate_device")}, rule=True)
+                                          "why": not_granted_why(lacks)}, rule=True)
         else:
             if mac is None:                       # a static-address host is in the neighbour table
                 tie = host_tie(channel, host)

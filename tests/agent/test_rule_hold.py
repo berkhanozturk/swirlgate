@@ -104,11 +104,12 @@ def attacking(at=NOW - 3, host=HOST):
 class Run:
     """A pipeline driven round by round, the signals of each round given."""
 
-    def __init__(self, model=None, box=None, fallback="act", protected=(), testers=(), ok=True, ceiling=None):
+    def __init__(self, model=None, box=None, fallback="act", protected=(), testers=(), ok=True, ceiling=None,
+                 extends=False):
         self.box = box or Box()
         ms = MS(model, ok, fallback)
         ms.owner = Owner.from_config({"protected": list(protected), "testers": list(testers)})
-        ms.ceiling = ceiling
+        ms.ceiling, ms.extends = ceiling, extends
         self.p = Pipeline(ms, book=incidents.Book(), save=False)
         self.p._evaluate = lambda prev, cur, now: self.found
         if self.box.mode == "defense":          # defense goes on: this is no entering, with its second looks
@@ -510,10 +511,76 @@ def test_an_incident_no_rule_covers_is_not_held():
     assert r.box.told("isolate_device") == []
 
 
-def test_below_defense_the_default_grants_do_not_show_the_tool_and_the_rules_act_as_before():
-    """`action_extend` is granted with the groups of the action's kind, so a mode without them does not list it."""
-    box = Box("monitoring")
-    box.tools = lambda: [t for t in EVERY_TOOL if box.mode == "defense" or t["name"] not in (
-        "isolate_device", "block_ip", "action_extend", "action_release")]
-    Run(None, box).round(0, spreading())
+# --- from a mode whose grants do not show the act tools ----------------------------------------------------------
+
+ACT_TOOLS = ("isolate_device", "block_ip", "action_extend", "action_release")
+
+
+def granted(mode, **kw):
+    """A firewall with the default grants: the act tools are listed in defense only."""
+    box = Box(mode, **kw)
+    every = box.listed
+    box.tools = lambda: [t for t in every if box.mode == "defense" or t["name"] not in ACT_TOOLS]
+    return box
+
+
+@pytest.mark.parametrize("signals", [spreading, attacking])
+@pytest.mark.parametrize("mode", ["management", "monitoring"])
+def test_with_the_default_grants_the_rule_raises_defense_and_holds_before_the_model_is_asked(mode, signals):
+    box, seen = granted(mode), []
+    model = Watched(verdict("real", "warn"), lambda: seen.append((box.mode, box.held())))
+    r = Run(model, box, protected=[DST], extends=True).round(0, signals())
+    assert seen == [("defense", [(MAC, 300)])] and model.calls == 1
+    names = box.names()
+    assert names.index("mode_set") < names.index("isolate_device") < names.index("action_extend")
+    assert len(box.told("mode_set")) == 1 and "a five-minute hold by the rule" in box.told("mode_set")[0]["reason"]
+    assert box.held() == [(MAC, 1800)] and len(box.told("isolate_device")) == 1 and r.notes() == []
+
+
+@pytest.mark.parametrize("mode", ["management", "monitoring"])
+def test_an_older_firewall_is_not_raised_before_the_verdict_and_the_rules_act_as_before(mode):
+    box, seen = granted(mode, extends=False), []
+    model = Watched(verdict("real", "warn"), lambda: seen.append((box.mode, box.told("mode_set"), box.held())))
+    Run(model, box).round(0, spreading())
+    assert seen == [(mode, [], [])]                           # nothing was raised or done when the model was asked
     assert [a["minutes"] for a in box.told("isolate_device")] == [30] and box.told("action_extend") == []
+    assert box.told("mode_set")[0]["reason"] == "rule ids.severe+ids.spread; the verdict took no action"
+
+
+def test_an_older_firewall_and_a_false_alarm_leave_the_mode_alone():
+    box = granted("monitoring", extends=False)
+    Run(Watched(verdict("false_alarm", "info")), box).round(0, spreading())
+    assert box.mode == "monitoring" and box.told("mode_set") == [] and box.told("isolate_device") == []
+
+
+def test_a_raise_the_firewall_refuses_ends_as_the_rules_refused_raise_does():
+    box = granted("monitoring", mode_set=ToolRefused("the brain may not enter defense: on its own it may go up to monitoring"))
+    r = Run(Watched(verdict("unclear", "info")), box, extends=True).round(0, spreading())
+    assert box.told("isolate_device") == [] and r.inc.acted == [] and r.inc.rule_pending["cause"] == "ceiling"
+    [n] = r.notes("urgent")
+    assert "NOT isolated" in n["title"] and "the firewall did not allow it" in n["text"]
+
+
+@pytest.mark.parametrize("signals", [spreading, attacking])
+@pytest.mark.parametrize("missing", ["isolate_device", "action_extend"])
+def test_a_tool_that_is_not_there_after_the_raise_leaves_no_half_made_hold(missing, signals):
+    box = granted("monitoring")
+    tools = box.tools
+    box.tools = lambda: [t for t in tools() if t["name"] != missing]
+    r = Run(Watched(verdict("unclear", "info")), box, protected=[DST], extends=True).round(0, signals())
+    assert box.mode == "defense" and box.told("isolate_device") == [] and r.inc.acted == []
+    assert r.inc.rule_pending["cause"] == "not_granted"
+    assert r.inc.not_done[0]["why"] == f"{missing} is not granted to the brain right now"
+    assert len(r.notes("urgent")) == 1
+
+
+def test_a_failed_triage_after_the_raise_is_not_asked_again_at_once():
+    """Entering defense looks at its incidents once more; the look that just failed was already one in defense."""
+    model = Scripted({"verdict": "maybe"})
+    r = Run(model, granted("monitoring"), extends=True).round(0, spreading())
+    calls = model.calls
+    Run(once := Scripted({"verdict": "maybe"})).round(0, spreading())
+    assert calls == once.calls
+    for at in range(10, 250, 10):
+        r.round(at)
+    assert model.calls == calls and [e["minutes"] for e in r.box.told("action_extend")] == [30]

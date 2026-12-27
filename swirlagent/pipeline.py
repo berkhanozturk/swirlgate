@@ -2491,15 +2491,16 @@ class Pipeline:
 
     def _hold_first(self, channel, inc, mode: str, now: float) -> str:
         """The rule's hold (ruleshold.py), before the model is asked: where the fallback rule or the rule for attacks on
-        protected hosts applies to the incident, `[brain] fallback` is "act" and the firewall lists what a hold needs.
-        Anywhere else nothing happens here, and the rules act when they always did. The list is the one of the mode
-        that runs: a mode that does not grant the isolation does not show the tool either. Returns the mode afterwards."""
+        protected hosts applies to the incident, `[brain] fallback` is "act" and the firewall can lengthen an action
+        (`ruleshold.possible`). Below defense the rule raises the mode first, as it always does. Anywhere else nothing
+        happens here, and the rules act when they always did. Returns the mode afterwards."""
         if inc.host == "box" or inc.verdict_owed is not None:
             return mode
         ruleshold.reopen(inc, now)
         if getattr(self.model_state, "fallback", None) == "notify" or not self._rule_may_act(inc, self.permit(inc, now)) \
                 or defense.tried_now(inc, now) \
-                or not ruleshold.possible(defense.listed_to_act(channel), self.defense.ceiling):
+                or not ruleshold.possible(defense.listed_to_act(channel), self.defense.ceiling, mode,
+                                          getattr(self.model_state, "extends", False) is True):
             return mode
         mode = ruleshold.start(self.defense, channel, inc, mode, now, calibration.owner_of(self.model_state),
                                self._usable_model() is not None)
@@ -2808,6 +2809,10 @@ class Pipeline:
         ruled = inc.protected_rule or inc.fallback      # a rule already took it while the model was busy
         ruled = ruled or defense.tried_now(inc, now)    # or tried it, held by a passing cause
         pending = inc.rule_pending
+        if mode == "defense" and ruleshold.undecided(inc, now) is not None:
+            # The hold raised the mode before this look: entering defense owes no second look on top of the one that just
+            # failed (the retry has its own time).
+            self.seen_in_defense.add(inc.id)
         mode, protected = self._rules(channel, inc, mode, now, cause)
         if not protected and inc.protected_src and not inc.tester:
             # The rules never act for a protected source; the message still names the protected hosts it attacked (and is
