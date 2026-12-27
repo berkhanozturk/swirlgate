@@ -5,7 +5,8 @@ running now and, when the firewall lists `leases` for this brain and the host is
 host's lease row (its host name is device-chosen text: wrapped as untrusted). When the firewall lists `host_view` and
 the host is an inside address, the packet also holds `evidence`: the firewall's answer about that address, read once,
 now, because it is what a model reads first; or `evidence_missing`, why there is none. `run()` is loop.run with task
-`triage` (6 steps and 90 s with evidence, else 12 and 180 s; the model slot ahead of a waiting digest); the answer's shape is `loop.TRIAGE_SCHEMA`.
+`triage` (6 steps and 90 s with evidence, else 12 and 180 s; the model slot ahead of a waiting digest); the answer's
+shape is `loop.TRIAGE_SCHEMA`.
 The proposed `actions` are parsed and stored with the verdict, never executed here. `Guard` allows at most 12
 triage runs in any hour, however the incidents arrive: whoever can make incidents would otherwise decide how often
 the model is asked, and a hosted model costs money per call. With the owner's lists (calibration.Owner), the incident says `host_is` "this host is a
