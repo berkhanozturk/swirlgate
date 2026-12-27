@@ -60,9 +60,9 @@ class TokenUnreadable(ChannelDown):
 class ToolRefused(Exception):
     """The server's `isError` result or JSON-RPC error; the message is the server's. `reason`: why, in
     the firewall's machine-readable words — "offline" (the brain is switched offline), "not_granted" (the mode or
-    the grants do not allow the tool), "unknown_tool", "arguments" — or None: the tool itself failed or refused
-    for a passing cause (the root helper, an hourly cap), or the firewall did not say. The firewall sends it as the
-    JSON-RPC error's `data.reason`; for an older one it is read from its fixed messages."""
+    the grants do not allow the tool), "unknown_tool", "arguments", or a tool's own (`TOOL_REASONS`) — or None: the tool
+    itself failed or refused for a passing cause (the root helper, an hourly cap), or the firewall did not say. The
+    firewall sends it as the JSON-RPC error's `data.reason`; for an older one it is read from its fixed messages."""
 
     def __init__(self, message: str = "", reason: str | None = None, mode: str | None = None) -> None:
         super().__init__(message)
@@ -72,9 +72,10 @@ class ToolRefused(Exception):
 
 REASONS = frozenset({"offline", "not_granted", "unknown_tool", "arguments"})
 MODES = frozenset({"management", "monitoring", "defense"})
-# A tool's own refusal because the box has the feature off (the firewall says `structuredContent.reason`
-# "feature_off"; an older one only these words, swirlgate/mcp.py DNS_QUERIES_OFF)
-TOOL_REASONS = frozenset({"feature_off"})
+# A tool's own refusal: "feature_off", the box has the feature off (the firewall says `structuredContent.reason`; an
+# older one only these words, swirlgate/mcp.py DNS_QUERIES_OFF); "not_triggered", `host_view` of an address that the
+# firewall's data does not show as triggered, in a mode that grants no section of it
+TOOL_REASONS = frozenset({"feature_off", "not_triggered"})
 _OLD_TOOL_REASONS = ((re.compile(r"^query logging is off on this box \(\[dns\] log_queries = false\)$"), "feature_off"),)
 # the mode in the fixed "not granted" words (swirlgate/mcp.py NOT_GRANTED): the fallback for an older firewall, which
 # does not send `data.mode`

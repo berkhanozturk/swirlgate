@@ -2,7 +2,9 @@
 
 `packet()` is what the model is shown: the incident's signals and their facts, the current mode, the timed actions
 running now and, when the firewall lists `leases` for this brain and the host is an inside address or MAC, that
-host's lease row (its host name is device-chosen text: wrapped as untrusted). `run()` is loop.run with task
+host's lease row (its host name is device-chosen text: wrapped as untrusted). When the firewall lists `host_view` and
+the host is an inside address, the packet also holds `evidence`: the firewall's answer about that address, read once,
+now, because it is what a model reads first; or `evidence_missing`, why there is none. `run()` is loop.run with task
 `triage` (12 steps, 180 s, the model slot ahead of a waiting digest); the answer's shape is `loop.TRIAGE_SCHEMA`.
 The proposed `actions` are parsed and stored with the verdict, never executed here. `Guard` allows at most 12
 triage runs in any hour, however the incidents arrive: whoever can make incidents would otherwise decide how often
@@ -15,10 +17,23 @@ from __future__ import annotations
 
 from collections import deque
 
-from . import calibration, loop
+from . import calibration, log, loop, signals
 from .channel import ToolRefused
 
 RUNS_PER_HOUR = 12
+EVIDENCE_MINUTES = 15               # the window the incident's own signals live in
+SECTIONS = ("device", "alerts", "connections", "dns", "actions")     # of `host_view`, each with the owner's grant
+# Why the packet has no evidence, in the agent's own words: a refusal's text is the firewall's and may change
+MISSING = {
+    "not_triggered": "the firewall's own data does not show this host as triggered, and the mode grants no read of it",
+    "not_granted": "the mode does not grant this read",
+    "unknown_tool": "the mode does not grant this read",
+    "offline": "the brain is switched offline",
+}
+MISSING_CAP = "the firewall's limit of such reads a minute is reached"
+MISSING_OUTSIDE = "the firewall does not count this address among its inside networks"
+MISSING_EMPTY = "no part of it could be read"
+MISSING_OTHER = "the firewall did not give it"
 
 
 class Guard:
@@ -116,6 +131,32 @@ def _running_actions(channel, incident=None) -> list[dict] | None:
             for a in out.get("live", []) if isinstance(a, dict)][:20]
 
 
+def _missing(e: ToolRefused) -> str:
+    text = str(e)
+    if e.reason in MISSING:
+        return MISSING[e.reason]
+    if text.startswith("host_view: at most "):
+        return MISSING_CAP
+    return MISSING_OUTSIDE if text.startswith("address: ") else MISSING_OTHER
+
+
+def _evidence(channel, host: str) -> dict:
+    """What the packet says of the firewall's view of the host: {"evidence": …}, {"evidence_missing": why}, or nothing
+    when it is not to be asked (`box`, `noise`, a MAC, an outside address, a firewall that does not list the tool)."""
+    if not signals._inside(host) or not _listed(channel, "host_view"):
+        return {}
+    try:
+        out = channel.call("host_view", {"address": host, "minutes": EVIDENCE_MINUTES})
+    except ToolRefused as e:
+        why = _missing(e)
+    else:
+        if any(isinstance(out.get(name), dict) for name in SECTIONS):
+            return {"evidence": loop.wrap_untrusted(out)}
+        why = MISSING_EMPTY
+    log.event("triage_evidence_missing", why=why)
+    return {"evidence_missing": why}
+
+
 def packet(incident, channel, mode: str, owner: calibration.Owner | None = None, ceiling: int | None = None,
            same: dict | None = None) -> dict:
     """Everything the model starts with. Signal facts are the rules' own (no device text outside a wrapper).
@@ -156,6 +197,7 @@ def packet(incident, channel, mode: str, owner: calibration.Owner | None = None,
     actions = _running_actions(channel, incident)
     if actions is not None:
         out["running_actions"] = actions
+    out.update(_evidence(channel, incident.host))       # last: a packet too long for the model is cut at its end
     return out
 
 
