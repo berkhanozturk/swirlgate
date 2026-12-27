@@ -734,8 +734,8 @@ EVERY_TOOL_A_BRAIN_MAY_SEE = sorted(BRAIN_OWN | {
     # propose: rules to silence, for a person to pick from
     "silence_request", "propose_silence",
     # the act groups
-    "maintain", "block_ip", "isolate_device", "action_extend", "action_release"})
-BY_GROUP = {"maintain": {"maintain"}, "block": {"block_ip", "action_extend", "action_release"},
+    "maintain", "block_ip", "block_pair", "isolate_device", "action_extend", "action_release"})
+BY_GROUP = {"maintain": {"maintain"}, "block": {"block_ip", "block_pair", "action_extend", "action_release"},
             "isolate": {"isolate_device", "action_extend", "action_release"}}
 
 
@@ -764,7 +764,7 @@ def test_each_act_group_adds_exactly_its_tools(group):
 
 
 def test_no_plain_token_of_any_scope_has_an_act_or_say_tool():
-    act = {"maintain", "block_ip", "isolate_device", "action_extend", "action_release", "notify", "silence_request", "propose_silence",
+    act = {"maintain", "block_ip", "block_pair", "isolate_device", "action_extend", "action_release", "notify", "silence_request", "propose_silence",
            *BRAIN_OWN}
     for scope in SCOPE_GROUPS:
         assert not act & {t.name for t in mcp.tools_for(Client(1, "t", scope))}, scope
@@ -772,7 +772,7 @@ def test_no_plain_token_of_any_scope_has_an_act_or_say_tool():
 
 def test_the_act_tools_say_they_change_something_harmlessly_and_the_read_tools_say_they_only_read():
     by = {t.name: t.annotations for t in mcp.TOOLS}
-    for name in ("block_ip", "isolate_device", "action_extend", "action_release", "maintain"):
+    for name in ("block_ip", "block_pair", "isolate_device", "action_extend", "action_release", "maintain"):
         assert by[name] == {"readOnlyHint": False, "destructiveHint": False}, name
     for name in ("status", "alerts", "actions", "leases", "config", "history", "mode_get", "brain_config"):
         assert by[name] == {"readOnlyHint": True}, name
@@ -785,14 +785,14 @@ def test_the_act_tools_say_they_change_something_harmlessly_and_the_read_tools_s
 
 
 def test_every_act_tool_is_the_only_kind_with_a_destructive_hint():
-    assert {t.name for t in mcp.TOOLS if "destructiveHint" in t.annotations} == {"block_ip", "isolate_device",
+    assert {t.name for t in mcp.TOOLS if "destructiveHint" in t.annotations} == {"block_ip", "block_pair", "isolate_device",
                                                                                  "action_extend", "action_release", "maintain"}
 
 
-@pytest.mark.parametrize("tool", ["block_ip", "isolate_device", "action_extend", "action_release", "maintain"])
+@pytest.mark.parametrize("tool", ["block_ip", "block_pair", "isolate_device", "action_extend", "action_release", "maintain"])
 def test_no_act_schema_can_carry_force_or_a_target_the_model_could_widen(tool):
     spec = next(t for t in mcp.TOOLS if t.name == tool)
-    assert set(spec.properties) <= {"address", "mac", "minutes", "reason", "id", "task"}
+    assert set(spec.properties) <= {"address", "mac", "inside", "outside", "minutes", "reason", "id", "task"}
     assert all(k in spec.properties for k in spec.required)
     assert not any("force" in k or "protect" in k for k in spec.properties)
 
