@@ -322,8 +322,7 @@ def test_main_load_reads_the_console_database(tmp_path, monkeypatch, cfg):
 
 def test_the_migration_creates_the_ledger(conn):
     cols = [r["name"] for r in conn.execute("PRAGMA table_info(actions)")]
-    assert cols == ["id", "kind", "target", "created_at", "expires_at", "actor", "reason", "released_at", "released_by",
-                    "extended_at", "extended_by"]
+    assert cols == ["id", "kind", "target", "created_at", "expires_at", "actor", "reason", "released_at", "released_by"]
     with pytest.raises(Exception):
         conn.execute("INSERT INTO actions (kind, target, created_at, expires_at, actor) VALUES ('rm', 'x', 1, 2, 'a')")
 

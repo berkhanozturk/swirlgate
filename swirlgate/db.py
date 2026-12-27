@@ -177,10 +177,17 @@ MIGRATIONS = [
     DELETE FROM brain;
     DELETE FROM settings WHERE key IN ('brain_pair_code', 'brain_mac_seen', 'brain_mac_conflict', 'suricata_proposals');
     """,
-    # A timed action's last lengthening (swirlgate/actions.py `extend`): when, and by whom. NULL: never lengthened.
+    # A timed action's last lengthening (swirlgate/actions.py `extend`): when, and by whom; no row: never lengthened. A
+    # table of its own, not columns of `actions`: versions up to 0.0.66 make their record of every column that table has,
+    # and one they do not know would stop them after a downgrade. Filed under the id and the start: ids can come again.
     """
-    ALTER TABLE actions ADD COLUMN extended_at INTEGER;
-    ALTER TABLE actions ADD COLUMN extended_by TEXT;
+    CREATE TABLE actions_extended (
+        action_id   INTEGER NOT NULL,
+        created_at  INTEGER NOT NULL,
+        extended_at INTEGER NOT NULL,
+        extended_by TEXT NOT NULL,
+        PRIMARY KEY (action_id, created_at)
+    );
     """,
 ]
 

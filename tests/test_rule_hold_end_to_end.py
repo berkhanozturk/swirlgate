@@ -48,7 +48,7 @@ def held(conn, tmp_path, monkeypatch):  # noqa: F811
 
 
 def rows(conn):  # noqa: F811
-    return [dict(r) for r in conn.execute("SELECT * FROM actions ORDER BY id")]
+    return [dict(r) for r in conn.execute(f"SELECT * FROM {actions.ROWS} ORDER BY id")]
 
 
 def rounds(p, ch, clock, since, until, every=10):

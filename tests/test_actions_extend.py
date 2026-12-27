@@ -60,7 +60,7 @@ class Kernel(Clocked):
 
     def state(self):
         """Everything a refused lengthening must leave as it was."""
-        return ([tuple(r) for r in self.conn.execute("SELECT * FROM actions ORDER BY id")],
+        return ([tuple(r) for table in ("actions", "actions_extended") for r in self.conn.execute(f"SELECT * FROM {table}")],
                 db.get_setting(self.conn, actions.CLOCK_KEY), copy.deepcopy(self.sets), copy.deepcopy(self.other))
 
 
@@ -352,8 +352,8 @@ class Failing:
         return getattr(self._conn, name)
 
 
-@pytest.mark.parametrize("what", ["UPDATE actions", "INSERT INTO settings", "COMMIT"],
-                         ids=["the_row", "the_record", "the_commit"])
+@pytest.mark.parametrize("what", ["UPDATE actions", "INSERT OR REPLACE INTO actions_extended", "INSERT INTO settings", "COMMIT"],
+                         ids=["the_row", "who_lengthened_it", "the_record", "the_commit"])
 def test_when_the_ledger_cannot_be_written_the_sets_get_the_old_time_back(box, what):
     a = box.isolate(1, 5)
     box.advance(60)
@@ -423,7 +423,11 @@ def test_the_messages_say_how_long_it_runs_from_now_and_who_lengthened_it(box):
         "Action 2 was lengthened by alice: it runs for 1 h from now. Reason: no reason given.")
 
 
-def test_a_ledger_of_the_version_before_gets_the_two_columns_empty(tmp_path):
+def ledger_columns(conn):
+    return [r["name"] for r in conn.execute("PRAGMA table_info(actions)")]
+
+
+def test_a_ledger_of_the_version_before_is_read_with_nothing_lengthened(tmp_path):
     raw = sqlite3.connect(tmp_path / "swirlgate.db")
     n = next(i for i, m in enumerate(db.MIGRATIONS) if "extended_at" in m)
     for script in db.MIGRATIONS[:n]:
@@ -433,6 +437,25 @@ def test_a_ledger_of_the_version_before_gets_the_two_columns_empty(tmp_path):
     raw.commit()
     raw.close()
     conn = db.connect(tmp_path)
-    a = actions.recent(conn) + actions.live(conn, 30)
-    assert [(x.extended_at, x.extended_by) for x in a] == [(None, None)]
+    assert [(x.extended_at, x.extended_by) for x in actions.recent(conn) + actions.live(conn, 30)] == [(None, None)]
     conn.close()
+
+
+def test_a_lengthening_adds_nothing_to_the_table_an_older_version_reads_whole(box):
+    """Versions up to 0.0.66 make their record of a row from every column of `actions`; one they do not know would stop
+    them after a downgrade. What they read of a lengthened action is its new end."""
+    a = box.isolate(1, 5)
+    before = box.row(a)
+    box.extend(a, 30)
+    assert box.row(a) == {**before, "expires_at": a.created_at + 1800}
+    assert ledger_columns(box.conn) == ["id", "kind", "target", "created_at", "expires_at", "actor", "reason",
+                                        "released_at", "released_by"]
+
+
+def test_a_lengthening_is_not_read_as_another_actions_that_got_its_id(box):
+    a = box.isolate(1, 5)
+    box.extend(a, 30)
+    box.conn.execute("DELETE FROM actions")                    # a ledger made again starts its ids from 1
+    box.advance(10)
+    b = box.isolate(2, 5)
+    assert b.id == a.id and b.extended_by is None and actions.live(box.conn, box.wall)[0].extended_by is None

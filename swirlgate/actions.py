@@ -105,6 +105,11 @@ class Action:
         return out
 
 
+# The rows of `actions` with their last lengthening, for every reader that makes an Action (`_row`).
+ROWS = ("(SELECT a.*, e.extended_at, e.extended_by FROM actions a LEFT JOIN actions_extended e "
+        "ON e.action_id = a.id AND e.created_at = a.created_at)")
+
+
 def _row(row: sqlite3.Row) -> Action:
     return Action(**{k: row[k] for k in row.keys() if k != "left"})
 
@@ -407,7 +412,7 @@ def recent(conn: sqlite3.Connection, limit: int = 50, now: float | None = None, 
     out: list[Action] = []
     with _snapshot(conn):          # one reading: an action added meanwhile is not "over" for lack of a time left
         left_of = remaining(conn, now, mono, boot)
-        for r in conn.execute("SELECT * FROM actions ORDER BY id DESC"):
+        for r in conn.execute(f"SELECT * FROM {ROWS} ORDER BY id DESC"):
             if len(out) >= max(0, int(limit)):
                 break
             if r["released_at"] is not None or r["id"] not in left_of:
@@ -576,7 +581,7 @@ def add(conn: sqlite3.Connection, cfg: config.Config, kind: str, target, minutes
             except Exception as e:         # noqa: BLE001 — "database is locked", say: no note
                 print(f"swirlgate: action {action_id}: the flushed addresses were not noted ({type(e).__name__})",
                       file=sys.stderr)
-    return _row(conn.execute("SELECT * FROM actions WHERE id = ?", (action_id,)).fetchone())
+    return _row(conn.execute(f"SELECT * FROM {ROWS} WHERE id = ?", (action_id,)).fetchone())
 
 
 def forget_neighbours(mac: str, run: Run = nft_run) -> list[str]:
@@ -698,7 +703,7 @@ def _running(conn: sqlite3.Connection, kind: str, targets, now: float) -> Action
     if not names:
         return None
     left_of = remaining(conn, now)
-    rows = conn.execute(f"SELECT * FROM actions WHERE kind = ? AND released_at IS NULL AND target IN "
+    rows = conn.execute(f"SELECT * FROM {ROWS} WHERE kind = ? AND released_at IS NULL AND target IN "
                         f"({', '.join('?' * len(names))}) ORDER BY expires_at DESC", (kind, *names)).fetchall()
     for r in rows:
         if r["id"] in left_of:
@@ -722,7 +727,7 @@ def release(conn: sqlite3.Connection, action_id, *, actor: str, run: Run = nft_r
     now = time.time() if now is None else now
     if isinstance(action_id, bool) or not isinstance(action_id, int):
         raise ActionError("an action id is a number")
-    row = conn.execute("SELECT * FROM actions WHERE id = ?", (action_id,)).fetchone()
+    row = conn.execute(f"SELECT * FROM {ROWS} WHERE id = ?", (action_id,)).fetchone()
     if row is None:
         raise ActionError(f"there is no action {action_id}")
     a = _row(row)
@@ -758,7 +763,7 @@ def release(conn: sqlite3.Connection, action_id, *, actor: str, run: Run = nft_r
         if done.rowcount == 0:
             raise ActionError(f"action {a.id} was already released")
         note_clock(conn, now, mono, boot)
-        return _row(conn.execute("SELECT * FROM actions WHERE id = ?", (a.id,)).fetchone())
+        return _row(conn.execute(f"SELECT * FROM {ROWS} WHERE id = ?", (a.id,)).fetchone())
 
 
 def _retime(run: Run, tables: list[str], set_name: str, elem: str, seconds: int, changed: list[str]) -> None:
@@ -838,7 +843,7 @@ def extend(conn: sqlite3.Connection, action_id, minutes, *, actor: str, reason: 
             now = time.time() if now is None else now
             mono = _mono() if mono is None else mono        # read under the lock: waiting for it takes time too
             boot = _boot_id() if boot is None else boot
-            row = conn.execute("SELECT * FROM actions WHERE id = ?", (action_id,)).fetchone()
+            row = conn.execute(f"SELECT * FROM {ROWS} WHERE id = ?", (action_id,)).fetchone()
             if row is None:
                 raise ActionError(f"there is no action {action_id}")
             a, key = _row(row), _key(row)
@@ -870,15 +875,16 @@ def extend(conn: sqlite3.Connection, action_id, minutes, *, actor: str, reason: 
             old_left = int(left + 0.999)
             try:
                 _retime(run, _tables(set_name, _bridged(bridged), _netdev(netdev)), set_name, elem, new_left, changed)
-                conn.execute("UPDATE actions SET expires_at = ?, extended_at = ?, extended_by = ? WHERE id = ?",
-                             (a.created_at + round(used + new_left), int(now), actor, a.id))
+                conn.execute("UPDATE actions SET expires_at = ? WHERE id = ?", (a.created_at + round(used + new_left), a.id))
+                conn.execute("INSERT OR REPLACE INTO actions_extended (action_id, created_at, extended_at, extended_by) "
+                             "VALUES (?, ?, ?, ?)", (a.id, a.created_at, int(now), actor))
                 if not _note(conn, now, mono, boot, False, {key: float(new_left)}, uncarried=key):
                     raise sqlite3.OperationalError("the look was not written")
             except ActionError as e:
                 raise ActionError(f"{e}{put_back()}") from None
             except (sqlite3.Error, OSError, subprocess.SubprocessError) as e:
                 raise ActionError(f"action {a.id} was not lengthened ({str(e)[-160:]}){put_back()}") from None
-            out = _row(conn.execute("SELECT * FROM actions WHERE id = ?", (a.id,)).fetchone())
+            out = _row(conn.execute(f"SELECT * FROM {ROWS} WHERE id = ?", (a.id,)).fetchone())
     except sqlite3.Error as e:              # the lock was not free, or the commit failed
         raise ActionError(f"action {action_id} was not lengthened ({str(e)[-160:]}){put_back()}") from None
     out.left, out.end_before = new_left, a.expires_at
@@ -1376,7 +1382,7 @@ def load_script(conn: sqlite3.Connection, now: float, bridged: bool = False, net
 
 
 def live_rows(conn: sqlite3.Connection, left_of: dict[int, int]) -> list[Action]:
-    return [_row(r) for r in conn.execute("SELECT * FROM actions WHERE released_at IS NULL ORDER BY id")
+    return [_row(r) for r in conn.execute(f"SELECT * FROM {ROWS} WHERE released_at IS NULL ORDER BY id")
             if r["id"] in left_of]
 
 
