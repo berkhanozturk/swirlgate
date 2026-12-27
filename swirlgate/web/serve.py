@@ -57,7 +57,7 @@ from uvicorn import config as uvicorn_config
 from uvicorn.main import main as uvicorn_main
 from uvicorn.protocols.http.h11_impl import H11Protocol
 
-from swirlgate import brain_local
+from swirlgate import brain_local, brain_wait
 
 HEAD_SECONDS = 20.0
 BODY_IDLE_SECONDS = 30.0
@@ -226,6 +226,7 @@ class Server(uvicorn.Server):
         self.agent_socket = agent_socket
 
     async def startup(self, sockets=None) -> None:
+        brain_wait.start()
         await super().startup(sockets=sockets)
         if self.agent_socket is None or not self.started:
             return
@@ -252,6 +253,8 @@ class Server(uvicorn.Server):
             raise
 
     async def shutdown(self, sockets=None) -> None:
+        # First: uvicorn waits for every open request below, and the application's own shutdown step comes after that
+        brain_wait.stop()
         if self.agent_socket is not None:
             try:
                 _remove_socket(self.agent_socket)      # the file only: the agent's unit holds the directory it is in

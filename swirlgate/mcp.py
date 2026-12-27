@@ -34,7 +34,7 @@ from pathlib import Path
 
 from swirlgate import actions as actions_mod
 from swirlgate import backup as backup_files
-from swirlgate import __version__, addon_summary, apply, audit, brain, brain_act, brain_egress, brain_proposals, brain_reports, config, db, mcp_tokens, netparse, notify, status, sysinfo, urltext
+from swirlgate import __version__, addon_summary, alert_stamp, apply, audit, brain, brain_act, brain_egress, brain_proposals, brain_reports, brain_wait, config, db, mcp_tokens, netparse, notify, status, sysinfo, urltext
 from swirlgate.mcp_tokens import Client
 
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
@@ -277,6 +277,24 @@ def _mode_set(ctx: Context, args: dict) -> dict:
                               actor=f"brain:{ctx.client.name}", by_brain=True)
     except brain.BrainError as e:
         raise ToolError(str(e)) from None
+
+
+def _wait(ctx: Context, args: dict) -> dict:
+    if ctx.conn is None or ctx.client is None or ctx.client.kind != "brain":
+        raise ToolError("no brain is paired")
+    seconds, after = args.get("seconds"), args.get("after")
+    if type(seconds) is not int or not 1 <= seconds <= brain_wait.SECONDS_MAX:
+        raise ToolError(f"seconds: a whole number from 1 to {brain_wait.SECONDS_MAX}")
+    if type(after) is not int or after < 0:
+        raise ToolError("after: the counter of the last answer, 0 at first")
+    row = brain.get(ctx.conn)
+    pairing = row["token_hash"] if row is not None else None
+
+    def online() -> bool:                    # the pairing this call came with, and its switch, as they are now
+        now = brain.get(ctx.conn)
+        return now is not None and bool(now["online"]) and now["token_hash"] == pairing
+    return brain_wait.wait((ctx.client.kind, ctx.client.id), seconds, after,
+                           lambda: alert_stamp.counter(ctx.sys_root), online)
 
 
 # Every result is small: a list is capped (and says `truncated` when the cap cut it), there are no raw
@@ -1875,6 +1893,13 @@ TOOLS = (
           "reason": {"type": "string", "minLength": 1, "maxLength": brain.REASON_MAX,
                      "description": "why, in one sentence; it goes to the audit log and the owner's notification"}},
          writes=True),
+    Tool("wait", "brain", "For the agent's own clock, of no use to a model: wait until there is something new to look at, at most `seconds`. Answers at once when `counter` "
+         "is not the number in `after`, otherwise when it changes (`changed` true) or the time is over (`changed` false). It changes with a "
+         "Suricata alert of severity 1 about an inside address, within a second or two, and with a failed console sign-in; what "
+         "it was is for `alerts` and `events` to say. One call waits at a time: a second one ends the first.", _wait,
+         {"seconds": {"type": "integer", "minimum": 1, "maximum": brain_wait.SECONDS_MAX},
+          "after": {"type": "integer", "minimum": 0, "description": "the `counter` of the last answer, 0 at first"}},
+         required=("seconds", "after")),
 )
 
 
