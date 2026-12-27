@@ -121,6 +121,9 @@
 #                the doctor is ok; the same after networkctl reload, a networkd restart and a second re-create;
 #                a five-minute isolate of srv1 lengthened to thirty (`action-extend`): the new timeout in all three tables, no
 #                reply to the pings that run across it, a shorter time refused, an apply keeps it, doctor actions-sync ok;
+#                a pair of home and one internet address: home reaches another address and not that one, srv1 reaches it,
+#                a flow open before it stops, it survives an apply, a release and the kernel's own ending open the path,
+#                ends the wrong way round, a protected address as either end and a pair an isolation covers are refused;
 #                srv1 isolated and its MAC added to [actions] protected: still in all three tables while the change is on
 #                trial and after a rollback, out of them at the confirm, released by "[actions] protected" in the ledger
 #   The brain suites (brain and its parts, brain-agent, brain-drill, brain-caps, brain-watchdog, brain-addon) need the .deb of swirlgate
@@ -5831,7 +5834,7 @@ actions_test() {   # timed actions — a block that survives an apply, a release
     $CTL apply --window 120 $BENCH/bench.toml >/dev/null && $CTL confirm >/dev/null
     dhcp c_iot >/dev/null 2>&1; dhcp c_home >/dev/null 2>&1
     ok "before: home reaches the internet host" "in_ c_home nc -z -w3 198.51.100.1 80"
-    ok "the three sets are declared, empty" "nft list set inet swirlgate act_block_v4 && nft list set inet swirlgate act_block_v6 && nft list set inet swirlgate act_isolate"
+    ok "the five sets are declared, empty" "(for s in act_block_v4 act_block_v6 act_pair_v4 act_pair_v6 act_isolate; do nft list set inet swirlgate \$s || exit 1; done)"
     no "a refused target (loopback) is not added" "$CTL action block 127.0.0.1 --minutes 5"
     no "nor the box's own address" "$CTL action block 192.168.40.1 --minutes 5"
 
@@ -5999,6 +6002,64 @@ print([a for a in json.load(sys.stdin)["live"] if a["reason"] == "bench-extend"]
     ok "release it" "$CTL action release $(act_live id)"
     for t in inet bridge netdev; do eq "it is gone from table $t" "act_left $t" 0; done
     ok "and srv1 reaches srv2 again" "in_ c_srv1 ping -c1 -W2 $SRV2"
+
+    echo "-- a pair: one path of home closed, nothing else"
+    # pair_left: the whole seconds the pair of home and 198.51.100.1 has left in act_pair_v4, 0 when it is not there
+    pair_left() {
+        nft -j list set inet swirlgate act_pair_v4 | python3 -c 'import json, sys
+for i in json.load(sys.stdin)["nftables"]:
+    for e in i.get("set", {}).get("elem", []):
+        if isinstance(e, dict) and e["elem"]["val"] == {"concat": [sys.argv[1], "198.51.100.1"]}:
+            print(e["elem"].get("expires", 0)); sys.exit()
+print(0)' "$HOME_IP"
+    }
+    pair_between() { local n; n=$(pair_left); [ "$n" -ge "$1" ] && [ "$n" -le "$2" ]; }
+    pair_id() { $CTL priv actions-status | python3 -c 'import json, sys
+print([a["id"] for a in json.load(sys.stdin)["live"] if a["kind"] == "block_pair"][0])'; }
+    in_ up ip addr add 198.51.100.2/32 dev lo
+    dhcp c_home >/dev/null 2>&1; dhcp c_srv1 >/dev/null 2>&1
+    HOME_IP=$(addr c_home)
+    ok "before: home reaches both internet addresses, srv1 the first" "in_ c_home ping -c1 -W2 198.51.100.1 && in_ c_home ping -c1 -W2 198.51.100.2 && in_ c_srv1 ping -c1 -W2 198.51.100.1"
+    no "a pair with its ends the wrong way round is refused" "$CTL action pair 198.51.100.1 $HOME_IP --minutes 5"
+    ok "and the refusal names both" "$CTL action pair 198.51.100.1 $HOME_IP --minutes 5 2>&1 | grep 'wrong way round' | grep -F 198.51.100.1 | grep -qF $HOME_IP"
+    eq "nothing was started" "pair_left" 0
+    rm -f $BENCH/pair.log
+    in_ c_home ping -n -i 0.2 -W 1 -w 12 198.51.100.1 > $BENCH/pair.log 2>&1 &
+    sleep 3
+    ok "action pair starts one" "$CTL action pair $HOME_IP 198.51.100.1 --minutes 5 --reason bench-pair"
+    ok "it is in act_pair_v4, with its time" "pair_between 280 300"
+    no "home no longer reaches the paired address" "in_ c_home ping -c1 -W2 198.51.100.1"
+    no "nor over TCP" "in_ c_home nc -z -w3 198.51.100.1 80"
+    ok "home reaches the other internet address" "in_ c_home ping -c1 -W2 198.51.100.2"
+    ok "srv1 reaches the paired address" "in_ c_srv1 ping -c1 -W2 198.51.100.1"
+    sleep 6
+    ok "the ping that was running got replies before the pair, and lost the rest" "awk '/packets transmitted/ { exit !(\$4 >= 5 && \$4 < \$1 - 15) }' $BENCH/pair.log"
+    ok "doctor: actions-sync is ok and counts it" "$CTL doctor | grep -q '^OK  *actions-sync.*1 blocked pair'"
+    ok "an apply" "$CTL apply --window 120 $BENCH/bench.toml && $CTL confirm"
+    ok "keeps the pair, with less time" "pair_between 150 290"
+    no "home still does not reach the paired address" "in_ c_home ping -c1 -W2 198.51.100.1"
+    ok "and still reaches the other one" "in_ c_home ping -c1 -W2 198.51.100.2"
+    ok "release it" "$CTL action release $(pair_id)"
+    eq "it is gone from the set" "pair_left" 0
+    ok "home reaches the paired address again" "in_ c_home ping -c1 -W2 198.51.100.1"
+    ok "a one-minute pair" "$CTL action pair $HOME_IP 198.51.100.1 --minutes 1 --reason bench-pair-short"
+    no "it holds" "in_ c_home ping -c1 -W2 198.51.100.1"
+    sleep 65
+    eq "after its minute the kernel has let it go" "pair_left" 0
+    ok "and home reaches both addresses" "in_ c_home ping -c1 -W2 198.51.100.1 && in_ c_home ping -c1 -W2 198.51.100.2"
+    HOMEMAC_P=$(in_ c_home cat /sys/class/net/c0/address)
+    ok "home isolated" "$CTL action isolate $HOMEMAC_P --minutes 5 --reason bench-pair-iso"
+    ok "a pair of its address is refused as covered already" "$CTL action pair $HOME_IP 198.51.100.1 --minutes 5 2>&1 | grep -q 'already covers'"
+    ok "release the isolation" "$CTL action release $($CTL priv actions-status | python3 -c 'import json,sys; print([a["id"] for a in json.load(sys.stdin)["live"] if a["reason"] == "bench-pair-iso"][0])')"
+    for end in "$HOME_IP" 198.51.100.1; do
+        { cat $BENCH/bench.toml; printf '\n[actions]\nprotected = ["%s"]\n' "$end"; } > $BENCH/actions-pair.toml
+        ok "$end is protected" "$CTL apply --window 120 $BENCH/actions-pair.toml && $CTL confirm"
+        ok "a pair with it as an end is refused, by the protected list" "$CTL action pair $HOME_IP 198.51.100.1 --minutes 5 2>&1 | grep -qF '[actions] protected'"
+        eq "and is not in the set" "pair_left" 0
+    done
+    in_ up ip addr del 198.51.100.2/32 dev lo
+    rm -f $BENCH/pair.log $BENCH/actions-pair.toml
+    $CTL apply --window 120 $BENCH/bench.toml >/dev/null && $CTL confirm >/dev/null
 
     echo "-- an isolated device is added to [actions] protected: let out at the confirm, not by a trial"
     { cat $BENCH/bench.toml; printf '\n[actions]\nprotected = ["%s"]\n' "$SRV1MAC"; } > $BENCH/actions-protected.toml
