@@ -492,6 +492,21 @@ def main(argv: list[str] | None = None, paths: apply.Paths | None = None, run: a
         from swirlgate import addon_summary
         print(json.dumps(addon_summary.read_scans(paths.real(addon_summary.SCANS))))
         return 0
+    if verb == "zeek-conns":
+        from swirlgate import config
+        from swirlgate.addons import suricata_alerts, zeek_conns
+        wanted = zeek_conns.main_args(argv[1:])
+        if wanted is None:
+            print(json.dumps({"error": f"an address, and minutes: 1-{zeek_conns.MINUTES_MAX}"}))
+            return 2
+        try:
+            inside = suricata_alerts.inside_networks(config.loads(paths.running.read_text())[0])
+        except (OSError, ValueError):
+            # without the networks every inside host would be called an outside peer
+            print(json.dumps({"error": "no applied configuration"}))
+            return 2
+        print(json.dumps(zeek_conns.origin(*wanted, inside, logs=paths.real(zeek_conns.ZEEK_LOGS))))
+        return 0
     if verb in ("crowdsec-status", "crowdsec-capi-check"):
         from swirlgate.addons import crowdsec_status
         # The capi/console answer is kept in a file under this root, so a test's tmp dir is where it

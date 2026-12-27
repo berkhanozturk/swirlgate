@@ -331,6 +331,8 @@ class FakePriv:
             return 0, {"sources": [], "cursor": None}
         if verb == "zeek-scans":
             return 0, {"available": False}
+        if verb == "zeek-conns":
+            return 0, {"available": False}
         if verb == "neighbour-probe":
             return 0, {"probed": False, "neighbours": []}
         if verb == "suricata-window":
