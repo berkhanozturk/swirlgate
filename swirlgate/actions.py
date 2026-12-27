@@ -36,7 +36,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from swirlgate import bootclock, config, netparse
@@ -1575,6 +1575,39 @@ def _release_protected_now(conn: sqlite3.Connection, run: Run, now: float | None
         cfg = apply._running_config(apply.Paths())
         release_protected(conn, cfg, run, now)
     except Exception:                       # noqa: BLE001 — no config to judge by: nothing is released
+        pass
+
+
+def _added_to_protected(cfg: config.Config, was: config.Config | None) -> list[str]:
+    """The entries of `cfg`'s protected list that `was` does not have, compared by what they mean, not by how they are
+    written. `was` None (not known): all of them."""
+    if cfg.actions is None:
+        return []
+
+    def meaning(item) -> tuple[frozenset, frozenset]:
+        nets, macs = _protected(replace(cfg, actions=replace(cfg.actions, protected=[item])))
+        return frozenset(nets), frozenset(macs)
+    had = {meaning(i) for i in was.actions.protected} if was is not None and was.actions is not None else set()
+    return [i for i in cfg.actions.protected if meaning(i) not in had]
+
+
+def release_newly_protected(cfg: config.Config, was: config.Config | None, run: Run = nft_run,
+                            root: Path = Path("/")) -> None:
+    """For a confirm (root): `cfg` has just become the confirmed config in place of `was`, and the actions running
+    against what it adds to `[actions] protected` are released now instead of at the hourly look. Judged by the added
+    entries alone: an action root started with `--force` past an entry that was there before is not ended by a confirm
+    that has nothing to do with it. Never raises: the confirm is done, and a row that stays is the next look's."""
+    try:
+        from swirlgate import db
+        added = _added_to_protected(cfg, was)
+        if not added or not (db.state_dir() / "swirlgate.db").exists():
+            return
+        conn = db.connect(timeout=LEDGER_WAIT_S)
+        try:
+            release_protected(conn, replace(cfg, actions=replace(cfg.actions, protected=added)), run, root=root)
+        finally:
+            conn.close()
+    except Exception:                       # noqa: BLE001 — a ledger or a set that cannot be reached: the next look
         pass
 
 

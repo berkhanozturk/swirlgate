@@ -7,8 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from swirlgate import actions, db, status
+from swirlgate import actions, apply, db, status
 from tests.test_actions import NOW, Nft, cfg_with
+from tests.test_apply import GOOD, FakeModule
 
 PROTECTED_IP, PROTECTED_MAC = "192.0.2.10", "02:00:00:00:00:01"
 OTHER_MAC = "02:00:00:00:00:77"
@@ -169,3 +170,133 @@ def test_a_device_whose_address_is_not_known_stays_isolated_on_reload(conn, tmp_
     cfg = cfg_with(LIST)                                     # address entries, and no table knows this MAC's address
     assert actions.release_protected(conn, cfg, Neigh(), now=NOW + 60, root=tmp_path) == []
     assert conn.execute("SELECT released_at FROM actions WHERE id = ?", (a.id,)).fetchone()[0] is None
+
+
+# --- the list grows by an apply: released at the confirm ---------------------------------------
+
+DEVICE = "02:00:00:00:00:99"
+
+
+def listing(*items):
+    return GOOD + f"\n[actions]\nprotected = {json.dumps(list(items))}\n"
+
+
+class Box(Neigh):
+    """The commands of a whole apply, with an nft that can refuse the scripts that take an element out."""
+    def __init__(self, rows=()):
+        super().__init__(rows)
+        self.refuse = False
+
+    def __call__(self, argv, input=None):
+        if self.refuse and argv[0] == "nft" and "delete element" in (input or ""):
+            return subprocess.CompletedProcess(argv, 1, "", "Error: Could not process rule: Device or resource busy")
+        return super().__call__(argv, input)
+
+    def let_out(self):
+        return [s for s in self.scripts if s and "delete element" in s]
+
+
+@pytest.fixture
+def paths(tmp_path, monkeypatch):
+    monkeypatch.setenv("SWIRLGATE_STATE_DIR", str(tmp_path / "state"))         # the ledger `conn` has open
+    p = apply.Paths(tmp_path / "root")
+    p.running.parent.mkdir(parents=True)
+    p.running.write_text(GOOD)
+    apply.record_confirmed(p, GOOD)
+    apply.boot(p, [FakeModule()])
+    return p
+
+
+def running_action(conn, kind="isolate_device", target=DEVICE, **kw):
+    """One that started now by the real clock, which is the one a confirm goes by."""
+    return actions.add(conn, cfg_with(), kind, target, 30, actor="brain:x", reason="t", run=Neigh(), root=ROOT,
+                       bridged=False, netdev=False, **kw)
+
+
+def released_by(conn, a):
+    return conn.execute("SELECT released_by FROM actions WHERE id = ?", (a.id,)).fetchone()[0]
+
+
+def put(paths, run, text):
+    apply.apply(text, paths, run, modules=[FakeModule()])
+
+
+def test_a_device_the_change_protects_is_let_out_at_the_confirm_and_not_before(conn, paths):
+    a, other = running_action(conn), running_action(conn, target="02:00:00:00:00:98")
+    run = Box()
+    put(paths, run, listing(DEVICE))
+    assert released_by(conn, a) is None and run.let_out() == []          # on trial: a release could not be taken back
+    apply.confirm(paths, run)
+    assert released_by(conn, a) == actions.PROTECTED_NOTE and released_by(conn, other) is None
+    assert run.let_out() == [f"delete element inet swirlgate act_isolate {{ {DEVICE} }}\n"]
+
+
+def test_an_address_entry_lets_out_the_device_a_lease_ties_to_it(conn, paths):
+    a = running_action(conn)
+    leases(paths.root, (PROTECTED_IP, DEVICE))
+    run = Box()
+    put(paths, run, listing(PROTECTED_IP))
+    apply.confirm(paths, run)
+    assert released_by(conn, a) == actions.PROTECTED_NOTE
+
+
+def test_a_change_that_is_rolled_back_lets_nobody_out(conn, paths):
+    a, run = running_action(conn), Box()
+    put(paths, run, listing(DEVICE))
+    apply.rollback(paths, run, modules=[FakeModule()])
+    assert released_by(conn, a) is None and run.let_out() == []
+
+
+def test_a_confirm_leaves_a_target_that_is_not_shown_to_be_protected(conn, paths):
+    a, run = running_action(conn), Box()                    # an address entry, and no table knows the device's address
+    put(paths, run, listing(PROTECTED_IP))
+    apply.confirm(paths, run)
+    assert released_by(conn, a) is None and run.let_out() == []
+
+
+def test_an_nft_refusal_leaves_the_row_for_the_next_look_and_the_confirm_stands(conn, paths):
+    a, run = running_action(conn), Box()
+    run.refuse = True
+    put(paths, run, listing(DEVICE))
+    out = apply.confirm(paths, run)
+    assert out["state"] == "idle" and out["failures"] == [] and paths.running.read_text() == listing(DEVICE)
+    assert released_by(conn, a) is None
+    run.refuse = False
+    actions.release_protected(conn, apply._running_config(paths), run, root=paths.root)
+    assert released_by(conn, a) == actions.PROTECTED_NOTE
+
+
+def test_a_ledger_that_cannot_be_read_does_not_fail_the_confirm(conn, paths, monkeypatch):
+    a, run = running_action(conn), Box()
+    put(paths, run, listing(DEVICE))
+    conn.execute("BEGIN IMMEDIATE")                         # another process holds the write lock and keeps it
+    monkeypatch.setattr(actions, "LEDGER_WAIT_S", 0)
+    out = apply.confirm(paths, run)
+    conn.execute("ROLLBACK")
+    assert out["state"] == "idle" and out["failures"] == [] and released_by(conn, a) is None
+
+
+def test_a_confirm_that_adds_nothing_to_the_list_leaves_an_action_forced_past_it(conn, paths):
+    run = Box()
+    put(paths, run, listing(DEVICE))
+    apply.confirm(paths, run)
+    a = running_action(conn, force=True)
+    put(paths, run, listing(DEVICE.upper(), "203.0.113.9"))         # the same entry in other letters, and a new one
+    apply.confirm(paths, run)
+    assert released_by(conn, a) is None and run.let_out() == []
+
+
+def test_a_file_edited_in_place_and_then_applied_counts_as_a_change(conn, paths):
+    a, run = running_action(conn), Box()
+    paths.running.write_text(listing(DEVICE))
+    put(paths, run, listing(DEVICE))
+    apply.confirm(paths, run)
+    assert released_by(conn, a) == actions.PROTECTED_NOTE
+
+
+def test_a_confirm_on_a_box_with_no_ledger_makes_none(paths, tmp_path, monkeypatch):
+    monkeypatch.setenv("SWIRLGATE_STATE_DIR", str(tmp_path / "none"))
+    run = Box()
+    put(paths, run, listing(DEVICE))
+    apply.confirm(paths, run)
+    assert not (tmp_path / "none").exists()
