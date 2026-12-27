@@ -837,6 +837,7 @@ class Brain:
     start_minutes: int = 15           # how long the model may take to answer after a switch online (1-60) before it is told
     window: str | None = None         # "HH:MM-HH:MM", the firewall's local time, may cross midnight: online inside
     wake_mac: str | None = None       # the model's machine: a unicast MAC, sent a Wake-on-LAN packet at a switch online
+    incident_reads: bool = False      # `host_view` of a triggered address holds every section, in any mode (swirlgate/mcp.py)
 
 
 
@@ -3066,6 +3067,8 @@ def _validate_brain_modes(b: Brain, err) -> None:
             err("brain.wake_mac", "must look like aa:bb:cc:dd:ee:ff")
         elif int(mac[:2], 16) & 1 or mac == "00:00:00:00:00:00":
             err("brain.wake_mac", "a unicast MAC: the network card of the machine the model runs on (not multicast, not broadcast, not zero)")
+    if not isinstance(b.incident_reads, bool):
+        err("brain.incident_reads", "true or false")
     if b.thresholds is not None:
         _validate_brain_thresholds(b.thresholds, err)
     if b.grants is None:

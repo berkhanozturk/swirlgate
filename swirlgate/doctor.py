@@ -2395,10 +2395,14 @@ def check_brain_model(root: Path, run: Run | None = None, is_root: bool = False)
     detail = held + ". That is outside your network, or a name that can be: what the brain is shown goes there"
     if activity:
         detail += f"; activity data leaves with it ({', '.join(activity)} granted)"
+    if b.incident_reads:
+        detail += ("; while a device is triggered its logs go there too, whatever the mode grants: its alerts, connections, "
+                   "DNS names and lease ([brain] incident_reads)")
     detail += ". The box holds the agent to the address, not to your account there"
     return Check("brain-model", "warn", detail,
                  "run the model on a machine of your network and give its address, or take devices, dns and traffic out "
-                 "of the modes' groups on Add-ons → Brain")
+                 "of the modes' groups on Add-ons → Brain"
+                 + (", and untick the sharing of a triggered device's logs there" if b.incident_reads else ""))
 
 
 def check_brain_limits(root: Path) -> Check:

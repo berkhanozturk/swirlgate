@@ -147,6 +147,9 @@
 #                the outside peer in `connections` and the alert row with its port and HTTP host name in `alerts`, names the
 #                groups the mode lacks, and the connection is still found once Zeek has rotated conn.log; an MCP token of
 #                scope `status` is refused the tool. Installs the two add-ons when they are not there, and removes them.
+#                Then [brain] incident_reads (brain_incident_reads_check): the iot client knocks on forty home addresses. With
+#                it off its view has no `connections` in management; with it on and no group granted it has them, two reads
+#                make one brain.incident_read row, and the quiet home client is refused with `not_triggered`.
 #   bench.sh brain-agent  the agent at work. The first checkup within a minute and its notification; a spare unit
 #                (swirlgate-logtrim, failed through a /run drop-in) makes `swirlagent checkup` exit 2 with an urgent finding
 #                and exactly one new notification. A model applied is taken up without a hand; the checkup's summary is
@@ -7055,6 +7058,52 @@ PY
     echo "passed $PASS, failed $FAILS"; [ $FAILS -eq 0 ]
 }
 
+brain_incident_reads_check() {   # part of brain_host_view_test, with Suricata, Zeek and the brain on: a scanning client, with [brain] incident_reads off and on
+    echo "-- [brain] incident_reads: the iot client scans, the home client does not"
+    local LOUD QUIET OUT=$BENCH/incident-view.json i from
+    in_ c_iot true && dhcp c_iot >/dev/null 2>&1; LOUD=$(addr c_iot); QUIET=$(addr c_home)
+    ok "both clients have a lease" "[ -n '$LOUD' ] && [ -n '$QUIET' ]"
+    reads_toml() {   # incident_reads, the groups of the management mode
+        cat $BENCH/bench.toml
+        printf '\n[suricata]\nenabled = true\nnetworks = ["home"]\n\n[zeek]\nenabled = true\nnetworks = ["home", "iot"]\n'
+        printf '\n[brain]\nincident_reads = %s\n\n[brain.grants]\nmanagement = [%s]\n' "$1" "$2"
+    }
+    reads_apply() {   # the same: applied, and the agent's service stopped again, the mode management
+        reads_toml "$1" "$2" > $BENCH/incident.toml
+        bench_toml_apply $BENCH/incident.toml && zeek_up 2 && systemctl stop swirlagent.service && brain_set_mode management
+    }
+    incident() { sleep 2; brain_call host_view "\"address\":\"$1\"" | tee $OUT; }     # two seconds: a client has thirty a minute
+    incident_rows() { brain_db "SELECT COUNT(*) FROM audit WHERE id > $from AND action = 'brain.incident_read' AND detail LIKE '$LOUD: %'"; }
+    cat > $BENCH/incident-view.py <<'PY'
+import json, sys
+d = json.load(sys.stdin)
+out = d.get("result", {}).get("structuredContent", {})
+checks = {
+    "closed": lambda: "alerts" in out and "connections" not in out and "connections" in out["not_granted"],
+    "open": lambda: out["connections"]["count"] > 0 and out["not_granted"] == [] and "device" in out,
+    "refused": lambda: d["result"]["isError"] is True and out == {"reason": "not_triggered"},
+}
+sys.exit(not checks[sys.argv[1]]())
+PY
+    from=$(brain_db 'SELECT COALESCE(MAX(id), 0) FROM audit')
+    if reads_apply false '"health", "alerts"'; then
+        for i in $(seq 100 139); do in_ c_iot nc -z -w1 192.168.40.$i 445 >/dev/null 2>&1 & done
+        sleep 5
+        # Zeek logs an unanswered attempt once it expires; the summary is made here, not a minute later by its timer
+        scanning() { /usr/sbin/swirlgate-priv addon-summary; swirlgate priv zeek-scans | python3 -c 'import json, sys; assert [o for o in json.load(sys.stdin)["origins"] if o["origin"] == sys.argv[1] and o["responders"] >= 10 and o["failed"] * 10 >= o["conns"] * 7]' "$LOUD"; }
+        ok_saw "the firewall's scan summary has the iot client over the thresholds" "wait_for 120 scanning" "swirlgate priv zeek-scans"
+        ok_saw "off: the scanning client's view has no connections" "incident $LOUD | python3 $BENCH/incident-view.py closed" "cat $OUT"
+        eq "and no brain.incident_read row" "incident_rows" 0
+    fi
+    if reads_apply true '"health"'; then
+        ok_saw "still in the summary after the apply" "wait_for 60 scanning" "swirlgate priv zeek-scans"
+        ok_saw "on: the scanning client's view has its connections, though the mode grants none" "incident $LOUD | python3 $BENCH/incident-view.py open" "cat $OUT"
+        ok_saw "a second read answers too" "incident $LOUD | python3 $BENCH/incident-view.py open" "cat $OUT"
+        eq "one brain.incident_read row for both" "incident_rows" 1
+        ok_saw "the quiet client is refused with not_triggered" "incident $QUIET | python3 $BENCH/incident-view.py refused" "cat $OUT"
+    fi
+}
+
 brain_host_view_test() {   # host_view on live logs: a client's fetch as a connection and as an alert row, a rotated conn.log, a token without the groups
     echo "== host_view (Suricata and Zeek on, the suite asks in the agent's place)"
     brain_needs || return 1
@@ -7142,6 +7191,8 @@ PY
         ok "the control: it reads status" "by_token status '' | grep -q hostname"
         ok "host_view is refused, for its scope" "by_token host_view '\"address\":\"$IP\"' | grep -q \"needs scope 'traffic'\""
         token revoke
+
+        brain_incident_reads_check
         ok_saw "the brain is switched off" brain_switch_off "cat $BENCH/brain-off.json"
         bench_toml_apply $BENCH/bench.toml
     fi

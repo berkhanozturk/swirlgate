@@ -170,7 +170,7 @@ def test_the_permissions_form_lists_eleven_groups_in_three_modes_with_the_propos
     running = admin.app.state.staging.running
     running.write_text(EXAMPLE.read_text() + LINK)                     # a link and no grants yet
     page = admin.get("/brain").text
-    assert page.count('type="checkbox"') == 33
+    assert page.count('type="checkbox"') == 33 + 1          # and the consent for a triggered device
     for g in config.GRANTABLE:
         for m in config.BRAIN_MODES:
             assert f'name="g_{m}_{g}"' in page

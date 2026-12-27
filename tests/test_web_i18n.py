@@ -567,7 +567,7 @@ def _brain_model_texts(client, csrf, priv, running, link):
     texts.append(post("/brain/model", **hosted).text)                # the confirmation, with a grant
     texts.append(post("/brain/model", **hosted, confirm="on").text)  # staged, outside the network, by name
     texts.append(post("/brain/model", **{**hosted, "url": "https://203.0.113.9/v1"}, confirm="on").text)   # by address
-    wide = {"may_enter": "defense", "defense_minutes": "60", "g_management_health": "on", "g_monitoring_devices": "on",
+    wide = {"may_enter": "defense", "defense_minutes": "60", "incident_reads": "on", "g_management_health": "on", "g_monitoring_devices": "on",
             "g_monitoring_dns": "on", "g_defense_traffic": "on", "g_defense_alerts": "on", "g_defense_config": "on",
             "g_management_propose": "on"}
     texts.append(post("/brain/grants", **wide).text)                 # the same list on the permissions form

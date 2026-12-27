@@ -70,7 +70,7 @@ def helper(**over):
     return Priv(**(answers | over))
 
 
-def view(tmp_path, groups=READS, priv=None, extra=ON, queries_on=True, client=None, **args):
+def view(tmp_path, groups=READS, priv=None, extra=ON, queries_on=True, client=None, conn=None, **args):
     text = EXAMPLE.read_text() + extra
     if queries_on:
         text = text.replace("[dns]\n", "[dns]\nlog_queries = true\n", 1)
@@ -79,7 +79,8 @@ def view(tmp_path, groups=READS, priv=None, extra=ON, queries_on=True, client=No
     leases.write_text(f"{NOW + 3600} {MAC} {HOST} {HOSTILE} 01:{MAC}\n"
                       f"{NOW - 5} 02:00:00:00:40:77 {HOST} earlier *\n")
     client = client or Client(1, "b", "", kind="brain", groups=frozenset(groups), mode="monitoring")
-    c = mcp.Context(running_text=lambda: text, priv=priv or helper(), sys_root=tmp_path, client=client, clock=lambda: NOW)
+    c = mcp.Context(running_text=lambda: text, priv=priv or helper(), sys_root=tmp_path, client=client, conn=conn,
+                    clock=lambda: NOW)
     message = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                "params": {"name": "host_view", "arguments": {"address": HOST, **args}}}
     answer = mcp.handle(message, client, c)[0]

@@ -69,7 +69,7 @@ What each tool answers, in one line, and in what shape. Every answer is small: l
 | `counters` | bytes per network and the 20 busiest devices, as totals since the counters were created, with the sample time: read twice and subtract |
 | `wait` | `seconds` (1-25) and `after` (the last `counter`, 0 at first): `changed` and `counter`, at once when something changed since, else when it does or the time is over. A Suricata alert of severity 1 about an inside address changes it, and a failed console sign-in; it does not say which. Not in the audit log |
 | `report` | a report on the Brain page: `kind`, `severity`, `title` (120), `body` (8000 characters of plain text), `incident`; 30 an hour, and 10 more for incidents whose action ran or was refused (none for an incident that already had 3 reports in the hour) |
-| `brain_config` | the brain's settings: the model (api, url, model, context_tokens; for a model given by name, the addresses this box resolved it to), `fallback`, the protected hosts and testers, the limits, the poll intervals and `digest_hour`, the thresholds when one is not its default. The API key is not in it: the console cannot read it, and the agent's service gets it from systemd |
+| `brain_config` | the brain's settings: the model (api, url, model, context_tokens; for a model given by name, the addresses this box resolved it to), `fallback`, the protected hosts and testers, the limits, the poll intervals and `digest_hour`, the thresholds when one is not its default, and `incident_reads`. The API key is not in it: the console cannot read it, and the agent's service gets it from systemd |
 | `notify` | a message through your notification channels: `severity`, `title` (120), `text` (1000), `class` (`incident`, `routine`), `about` (`{"action": id}` or `{"isolate": target}`), `device` (a MAC or address a person should act on: the firewall adds that device's MAC, address and lease name from its own tables to the delivered message, never to the answer); the delivered title starts with `[brain]`; 20 an hour (routine at most 8 of them), and 10 more an hour `about` an action the brain started in the last 15 minutes (once each) or a host a person should isolate (once an hour each) |
 | `silence_request` | the open request of a person on the console for Suricata rules to silence, or `request: null`: per rule its SID, name, class, kind, severity, count and share, how many inside devices, whether a severe alert came from one of them, and `may_propose` |
 | `propose_silence` | `request`, and `proposals` (each a `sid` and a `reason` of 1-200 characters) or `cannot` (`incident`, `busy`, `no_model`, `model_failed`): the answer. It changes no configuration; a rule that was not in the request or is severe is dropped ([Ask the brain](suricata.md#ask-the-brain-for-rules-to-silence)) |
@@ -87,6 +87,13 @@ can](brain-permissions.md#what-the-brain-can-do-and-what-it-never-can).
 `host_view` joins what the other tools give in parts. A section whose group the client lacks is left out and named in
 `not_granted`; one whose source is off (no Suricata, no Zeek, no DNS query log) is left out and named in `unavailable`
 with the reason.
+
+For the paired brain, `[brain] incident_reads = true` adds one thing: while the firewall's own data shows the address as
+triggered, the answer holds every section, whatever the mode grants
+([`[brain]`](../reference/configuration.md#brain) says what triggers). For any other address the mode's groups decide as
+before, and when they grant no section the call is refused with the reason `not_triggered`. The first such read of an
+address writes one audit row, `brain.incident_read`, with the address, the sections the mode alone would not have given
+and what triggered; as long as the address stays triggered there is no second one.
 
 | Section | Group | Holds |
 |---|---|---|
