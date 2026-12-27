@@ -75,15 +75,26 @@ The header comment of `tests/vm/bench.sh` lists them; `bench.sh` with no argumen
   namespaces and without its system call filters, so it is allowed more than a taken-over pppd would be. `pppoe-line` needs `kea-dhcp6-server` and `radvd`, as `v6`.
 - `multiwan-purge`: purges the package while several uplinks are in use, twice, and installs it again from `/opt/swirlgate/dist`, so
   the `.deb` of the installed version has to be there.
-- `actions`: timed actions; see its line in the header of `tests/vm/bench.sh`.
-- The brain suites, `brain`, `brain-agent`, `brain-drill`, `brain-caps`, `brain-watchdog` and `brain-addon`, run on the
+- `actions`: timed actions, lengthening one included; see its line in the header of `tests/vm/bench.sh`. That a lengthened
+  action is back after a reboot is `pin-arm` / `pin-check`'s part, because `actions` never reboots.
+- The brain suites, `brain` (and its parts), `brain-agent`, `brain-drill`, `brain-caps`, `brain-watchdog` and `brain-addon`, run on the
   bench host alone, as the product does: the agent is installed and switched on here. They need the .deb installed, the
   console running, the spare port (`lan6`: the scripted model's machine, `c_spare`), and **both** `.deb`s of the installed
   version in `/opt/swirlgate/dist`, where the run above puts them (an agent's `.deb` of an earlier build is one of old
   code). They make a package source of their own from those two under `/run/swirlgate-bench`, switch the brain on through the root helper
   and off again at the end, with its data. `teardown` does that too after a run that was cut off. `brain-agent` and
-  `brain-drill` install the Suricata add-on from Debian's archive (the internet on eth0). In minutes: `brain-drill`
-  about 35, `brain` 25, `brain-agent` 20, `brain-addon` 15, `brain-watchdog` 10, `brain-caps` 3.
+  `brain-drill` install the Suricata add-on from Debian's archive, `brain-host-view` that and Zeek from the Zeek project's (the
+  internet on eth0). In minutes: `brain-drill` about 45 by the length of its waits, `brain-agent` 20, `brain-addon` 15,
+  `brain-watchdog` 10, `brain-caps` 3; `brain` 25 for its first three parts, and `brain-host-view` has not been timed yet.
+- `brain` has four parts, each a suite of its own too: `brain-pair`, `brain-act`, `brain-model` and `brain-host-view`. The last
+  one asks for `host_view` on live Suricata and Zeek logs, with `[brain] incident_reads` off and on. It installs the two
+  add-ons when they are missing and removes them again, and for a moment it puts its own rule in
+  `/etc/swirlgate/suricata.local.rules` and a one-minute log rotation in Zeek's `zeekctl.cfg`; it puts both back. A run cut off
+  in between leaves them.
+- `brain-drill` prints the **time to action** of its attack: the seconds from the first evidence to the start of the isolation,
+  from the incident's line in the agent's `incidents.jsonl`. It fails above `DRILL_ACTION_TARGET`, one variable at the top of
+  `brain_drill_test`, set to 15 seconds. That is a first choice made before anything was measured: set it by what the first runs
+  print. The time is printed in any case, and so is every other time of the drill; report them with the result.
 - `brain-addon` installs a second version of `swirlagent` alone and of `swirlgate` alone, and puts the installed version of
   `swirlgate` back. Its `swirlgate upgrade` runs apt for the whole box, as in production.
 - `agent-sandbox`: the agent taken for hostile; what its unit, the ruleset and the console leave it.
@@ -138,6 +149,8 @@ The header comment of `tests/vm/bench.sh` lists them; `bench.sh` with no argumen
 - `pppoe-reboot-arm` or `multiwan-reboot-arm`, then `pppoe-reboot-check`, reboot the bench host too (a cold boot with one PPPoE
   session, or with two and `[multiwan]`).
 - `reboot-arm` / `reboot-check` and `pin-arm` / `pin-check` reboot the bench host. Run them only when asked; after `*-arm`, wait for SSH to come back, then run `*-check`.
+  `pin-arm` leaves two isolations of made-up MACs running over the reboot, one of them lengthened; `pin-check` looks for both and
+  releases them.
 - `teardown` at the end of a session, so the next run starts clean. It also empties `/var/log/suricata/eve.json`
   (replayed alerts of an interrupted run read as a live incident by the next pairing), stops the scripted models
   (`bench-model*` units) and switches a brain that is still on off, with its data.
