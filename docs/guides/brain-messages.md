@@ -13,6 +13,18 @@ All through your [notification](notifications.md) channels, with `[brain]` in fr
   brain's reason (it starts with the incident's id and says whether the model or which rule decided), and
   *Release it on the Actions page*. It does not count against the brain's notifications, and a channel never
   suppresses an urgent message, so a noisy hour cannot hold it back;
+- **when a fixed rule holds a device before the model has looked**, that same urgent message, *Isolated &lt;MAC&gt; (address
+  &lt;address&gt;) for 5 min (the brain)*, with the reason *a five-minute hold by the rule (…) while the model looks; its
+  verdict follows and lengthens the hold or lets it run out*
+  ([The five-minute hold](brain-defense.md#the-five-minute-hold)). Then one of these:
+    - the hold is lengthened: a **warn** from the firewall, *Isolated … for 30 min from now (the brain)*, with the reason (the
+      model's verdict, or that none came);
+    - the model called it a false alarm: an **info** from the brain, *Incident …: the model called it a false alarm, the hold of
+      &lt;MAC&gt; ends in 5 min*;
+    - the model could not tell and no protected host was the target: a **warn**, *… the model could not tell, the hold of
+      &lt;MAC&gt; ends in 5 min*: look at the device, it is back on the network then;
+    - the firewall refused to lengthen it: an **urgent**, *Incident …: &lt;MAC&gt; NOT isolated for longer — a person should
+      isolate it*;
 - **when an action the brain wanted was not taken**, an urgent message whose title and first line say so,
   before anything the model wrote: *NOT isolated aa:b3:06:63:a0:c6 (address 192.0.2.180): the firewall refused it
   (limit) — a person should isolate it*. It comes for a refusal you can act on (the hourly limit, the lifetime,
@@ -68,9 +80,9 @@ All through your [notification](notifications.md) channels, with `[brain]` in fr
   by default) leave them two devices, and both messages go; in shadow mode with the model slow, the rule's message at once is that one, and the late
   verdict's goes to its report only;
 
-- one urgent message when the fallback rule acted, or could not (*the rule ids.severe+ids.spread acted on
+- where [there is no hold](brain-defense.md#the-five-minute-hold), or it could not start: one urgent message when the fallback rule acted, or could not (*the rule ids.severe+ids.spread acted on
   &lt;host&gt;*, with *zeek.scan* in the name for a scan, or, when it could not, *NOT isolated … — a person should isolate it* first);
-- the verdict's urgent message, when the rule for attacks on protected hosts acted, or could not (*the rule
+- likewise the verdict's urgent message, when the rule for attacks on protected hosts acted, or could not (*the rule
   for attacks on protected hosts acted; the model said …*); without a verdict, its own urgent message (*the rule
   for attacks on protected hosts acted on &lt;host&gt;*, *No model looked at this: …*). When it could not act
   because defense was refused (shadow mode), either message leads with *NOT isolated &lt;MAC&gt; (address …): the
@@ -97,8 +109,8 @@ host they name, and have a budget of their own (see [What it says back](#what-it
 - **The mode:** **Add-ons → Brain**, set `monitoring` or `management` with a reason. An admin has no limit.
 - **For good:** untick `block` and `isolate` in the defense row of the grants (then *Apply*), set
   `may_enter = "monitoring"` so a person decides about defense, or `fallback = "notify"` to keep the rules
-  from acting when no model gave a verdict and for the fallback rule's insurance (the rule for attacks on
-  protected hosts still acts on a model's `real` or `unclear` verdict; `may_enter` is what stops that).
+  from acting before or without a verdict, the [five-minute hold](brain-defense.md#the-five-minute-hold) included (in defense the
+  rule for attacks on protected hosts still acts after a model's `real` or `unclear` verdict; `may_enter` is what stops that).
 
 ## What you receive
 
@@ -119,7 +131,7 @@ host they name, and have a budget of their own (see [What it says back](#what-it
   from the highest id the firewall has seen from it that day: its reports, stored or refused by the hourly limit,
   and the reasons of its actions and mode changes, so two incidents never share one.
 - A **notification** at the verdict's severity when the verdict is `real` or `unclear` and `warn` or worse.
-  A `false_alarm` is reported, not notified. An incident without a model verdict is reported and notified
+  A `false_alarm` is reported, not notified, unless a rule holds the device (then one `info`). An incident without a model verdict is reported and notified
   as a warning, notified once per incident: a retry that gets no verdict either adds a report, not a
   notification. Each [rule that acts without a model](brain-defense.md#when-the-model-does-not-answer) acts at most once per incident.
 - When more than 12 incidents need triage in an hour, the rest are reported with their signals only, folded into

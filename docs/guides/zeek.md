@@ -63,6 +63,11 @@ A device that knocks on many hosts or ports and mostly gets no answer is a scan,
 Suricata's rules do not see from inside: the brain raises `zeek.scan` for it (see
 [the signals](brain-monitoring.md#the-signals)). Without Zeek the tool says *Zeek is not running on any network*.
 
+When the brain asks about one inside address (`host_view`, with the `traffic` group or for a
+[triggered device](brain-permissions.md#logs-of-a-triggered-device)), the box also reads `conn.log` for that address: which
+outside addresses it sent to, how much, and how regularly. Zeek logs a connection when it ends, so one that is still open is
+not shown ([One host in one answer](mcp.md#one-host-in-one-answer)).
+
 ## How it runs
 
 One Zeek cluster on the box: a manager, a proxy, a logger, and one capture worker per watched network.
