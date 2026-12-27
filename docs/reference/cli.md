@@ -328,6 +328,23 @@ swirlagent checkup [-h] [--no-send]
 
 - `--no-send`: Only print: no report, no notification, nothing remembered
 
+## `swirlagent score`
+
+Ask the model about the incidents with known answers now, print how it did and keep the result; exit 0 measured, 1 not
+
+```
+swirlagent score [-h] [--no-keep] [--paid] [--url URL] [--api {openai,anthropic}] [--model MODEL] [--context-tokens CONTEXT_TOKENS] [--temperature TEMPERATURE] [--key-file KEY_FILE]
+```
+
+- `--no-keep`: Only print: the model's level does not change
+- `--paid`: Go on with a model outside your network, whose calls may cost money
+- `--url`: The endpoint's base URL, as in [brain.model]
+- `--api`
+- `--model`: The model's name
+- `--context-tokens`
+- `--temperature`
+- `--key-file`: A file that holds the API key
+
 ## `swirlagent run`
 
 Run the agent (what the systemd unit starts)

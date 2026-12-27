@@ -470,6 +470,34 @@ def run(task: str, packet: dict, *, channel, model: Model, budget: Budget | None
     return out
 
 
+class _NoTools:
+    """The channel of a task that is asked without a firewall."""
+
+    @staticmethod
+    def tools() -> list[dict]:
+        return []
+
+
+def ask(task: str, packet: dict, *, model: Model, budget: Budget, slot_wait: float) -> Outcome:
+    """One packet through the task's own prompt, schema and limits, with nothing but `finish` to call: no tool, no
+    firewall, no line in runs.jsonl. It waits for the model slot behind every triage, whatever the task."""
+    out = Outcome(False)
+    asked_at = _mono()
+    if not _LOCK.acquire(urgent=False, timeout=slot_wait):
+        out.why = "busy"
+        return out
+    out.waited = _mono() - asked_at
+    started = _mono()
+    try:
+        _run(task, packet, _NoTools, model, budget, out, _mono, started)
+    except Exception as e:                          # noqa: BLE001 — as in `run`
+        out.ok, out.why = False, f"error: {type(e).__name__}"
+    finally:
+        _LOCK.release()
+    out.seconds = _mono() - started
+    return out
+
+
 def _fail(out: Outcome, why: str) -> None:
     out.ok, out.why = False, why
 
