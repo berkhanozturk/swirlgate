@@ -41,11 +41,11 @@ go straight to the one whose question you have.
 |---|---|
 | [Switch it on, update it, switch it off](brain-install.md) | How do I put the brain on the box, what does that install, and how do I take it away again? |
 | [The model](brain-model.md) | Which model does it think with, where does it run, what leaves my network, and what does the model do? |
-| [Modes, permissions and limits](brain-permissions.md) | What may the brain see and do? The groups and the three modes, who changes the mode, the four tools that change something and their limits. |
+| [Modes, permissions and limits](brain-permissions.md) | What may the brain see and do? The groups and the three modes, who changes the mode, the five tools that change something and their limits, and the logs of a triggered device. |
 | [Online, offline and the first checkup](brain-running.md) | Is the brain up? The heartbeat and "silent", the online/offline switch, the daily window, waking the model's machine, the first checkup. |
 | [Reports, messages and how to undo an action](brain-messages.md) | My phone just buzzed: what does it mean and what do I do? The reports, the message budgets, *NOT isolated*, releasing an action. |
-| [What it watches, signals and incidents](brain-monitoring.md) | What does it notice? The polling, the signals and their thresholds, incidents, verdicts, and when the mode changes by itself. |
-| [Defense, testers and protected hosts](brain-defense.md) | What does it do in an attack, with and without a model, and what do testers and protected hosts change? |
+| [What it watches, signals and incidents](brain-monitoring.md) | What does it notice? The polling, the signals and their thresholds, incidents, verdicts, how long an incident took, and when the mode changes by itself. |
+| [Defense, testers and protected hosts](brain-defense.md) | What does it do in an attack, with and without a model, why is a device held before the model looked, and what do testers and protected hosts change? |
 | [Limits, checks and what is kept where](brain-troubleshooting.md) | Something looks wrong: the known limits, the checks, the files. |
 
 - **Setting a brain up for the first time:** switch it on, the model, then online, offline and the first checkup.

@@ -10,7 +10,7 @@ Anthropic API (`api = "anthropic"`). It is set in the console, on **Add-ons → 
 on your network, or at a provider. It never runs on the firewall.
 Reasoning ("thinking") models are supported: the agent asks for room for the thinking and the answer,
 and when a reply is still cut off at that limit it asks once more with twice the room.
-A triage on a model you run yourself can take a minute or two; its budget allows for that.
+A triage has 90 seconds of the model's time when the firewall's evidence about the host is in its packet, else 3 minutes.
 
 **Where to run it.** The agent sits on the firewall, so the model's machine is the only other machine the brain depends on.
 We recommend a machine that only serves the model, connected to the firewall by a cable of its own: a
@@ -80,9 +80,14 @@ confirmation button stages `allow_external = true` (audited as `brain.model.exte
 host). The same list appears again on the permissions form when you tick an activity group while the
 model is outside your network. An endpoint outside your network must use `https://`.
 
+With the consent for [a triggered device's logs](brain-permissions.md#logs-of-a-triggered-device) (`[brain] incident_reads`)
+those logs go to the provider too, whatever the mode grants; the confirmation lists it as its last line. Since the firewall's
+evidence about a suspicious host is in the triage packet, what the mode grants about that host is sent with the first
+question, not only when the model asks for it.
+
 `swirlgate doctor` keeps a `brain-model` warning for as long as the model is outside your network. It
 names the host and, when any mode grants `devices`, `dns` or `traffic`, says that activity data
-leaves with it. Prefer a model on your own network for those groups.
+leaves with it. With `incident_reads` on it says that a triggered device's logs do too. Prefer a model on your own network for those groups.
 
 ### The API key
 
@@ -183,8 +188,8 @@ or a network of its own.
 - **It reads through the firewall's tools, and only those.** The tools it is offered are exactly the ones
   the firewall lists to the brain at that moment (so the [mode and its groups](brain-permissions.md#modes-and-permissions)
   decide), minus a short list the agent keeps back on its own: its settings (`brain_config`), the
-  heartbeat, `report`, `notify`, `silence_request` and `propose_silence` (the agent sends the model's words itself), and every tool that
-  acts or changes the mode (`block_ip`, `isolate_device`, `action_release`, `maintain`, `mode_set`).
+  heartbeat, `wait`, `report`, `notify`, `silence_request` and `propose_silence` (the agent sends the model's words itself), and every tool that
+  acts or changes the mode (`block_ip`, `isolate_device`, `action_extend`, `action_release`, `maintain`, `mode_set`).
   It can run no command on the firewall.
 - **A refusal is an answer.** When the firewall refuses a tool call (not granted in this mode, a bad
   argument), the model is handed the refusal as that tool's result and told it is final. Nothing is
@@ -199,13 +204,16 @@ or a network of its own.
   address is never cut into another address); anything else that does not fit the shape is asked for once more and then dropped. The same
   tool is used for both kinds of endpoint, because Claude models refuse to be forced into a tool and local
   servers differ in how they honour a response format; a tool call is the one form all of them return.
-- **It is limited in steps, time and context.** A checkup gets 12 model calls and 4 minutes, a triage 12
-  calls and 3 minutes, a list of rules to silence 4 calls and 200 seconds, a digest and an incident report 20 calls and 5 minutes (one call at most 3 minutes of
+- **It is limited in steps, time and context.** A checkup gets 12 model calls and 4 minutes, a triage 6 calls
+  and 90 seconds when the [firewall's evidence](brain-monitoring.md#what-the-model-starts-with) about the host is in its
+  packet, else 12 calls and 3 minutes, a list of rules to silence 4 calls and 200 seconds, a digest and an incident report
+  20 calls and 5 minutes (one call at most 3 minutes of
   them: a model that hangs ends the task then); each tool result is cut to its share of the endpoint's `context_tokens`
   (*[cut N characters]* shows where). The brain makes one model call at a time.
 - **An attack cannot make it ask without end.** What happens on your network starts at most **12 triages** and
   **6 incident reports** by the model in any hour, however many incidents there are and however they arrive: at most
-  264 model calls an hour (12 × 12 and 6 × 20), and far fewer when the model answers in a few steps. With a hosted model
+  264 model calls an hour (12 × 12 and 6 × 20), at most 192 (12 × 6 and 6 × 20) when every triage has its evidence,
+  and far fewer when the model answers in a few steps. With a hosted model
   this is what bounds the cost of an attack. Past the 12, an incident is reported with its signals only and the fixed
   rules still act on it ([What the brain tells you](brain-messages.md)); past the 6, an incident's report is written
   from the brain's own record. A checkup (every six hours) and a digest (once a day), both also when the brain comes
@@ -261,6 +269,8 @@ whether it worked, how many calls, the **names** of the tools it called, the tok
 brain thinks about one thing at a time, so a report can wait behind a triage), and `run_seconds` is the time the
 task itself ran. A task's time budget (its seconds
 and calls) counts `run_seconds`: a report that waited behind a triage still has its whole budget when its turn comes.
+A triage's line also has `evidence_bytes`, the size of the firewall's evidence in its packet (0 when it was refused), and
+`evidence_ms`, how long the firewall took to give it; both are missing when it was not asked.
 No prompt, no result, no answer; it is rotated at 5 MB and one old file is kept. The API key is in no file of the
 agent's, no log line and no status output.
 

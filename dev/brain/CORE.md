@@ -9,6 +9,23 @@ questions come up in every one of those decisions, and each has one module:
 | `hold.py` | is the device held by a running isolation? | `held_isolate` (the running `isolate_device` of the one MAC behind the incident's address, whoever started it), `running_targets`, `lease_mac_usable`, what this incident itself started (`still_running`, `isolating`, `released_by_person`), the held line and the once-per-hold note, `REFUSED_HELD` |
 | `evidence.py` | whose evidence is this? | `claim_of` and `other_device` (the address belongs, by the firewall's record, to another isolated device), the not-done entry and record built from the claim, `evidence_of` (the one line the reports' model reads) |
 
+Two more modules stand beside them, for what happens around a decision:
+
+| module | question | holds |
+|---|---|---|
+| `ruleshold.py` | how does a rule's five-minute hold begin and end? | `possible` (may the rule hold first: the tool list in defense, `brain_config`'s `limits.extend_actions` below it, and a ceiling of ten minutes or more), `start` (the rules' own functions, called with `hold`: the same conditions, exceptions, raise and refusal words), `settle` (what a verdict does to it), `without_verdict` (about to end and no verdict: lengthened), `reopen` (after a false alarm: again only once the score has grown) |
+| `timing.py` | how long did the incident take? | the moments of `Incident.times`, each written once, the sentence at the head of the incident report, `incidents.jsonl`, the summary of `swirlagent status` |
+
+A rule's hold is not the hold of `hold.py`. `hold.py` asks whether *any* running isolation holds the device, whoever
+started it; `ruleshold.py` is about the one the incident's own rule started before the model looked. That one is an entry
+of `Incident.acted` like every action, with `by` "rule", `hold` (`open`, `lengthened`, `unclear`, `false_alarm`,
+`refused`) and `score`, the score its verdict was given at. The pipeline starts it (`Pipeline._hold_first`: before the
+round's first model call, and from the watch while a call runs), hands every verdict to `settle` before
+`defense.act_on_verdict` sees it, and lengthens what is about to end (`Pipeline._holds_end`).
+
+`Incident.evidence_at` is the **newest** evidence, which a person's decision is compared with. `Incident.times["evidence_at"]`
+is the **first**, which the time to action is measured from. One does not stand in for the other.
+
 `defense.py` keeps the rest: the gate, the proposals, `decide`, `act_on_verdict`, the fallback, the reason texts and
 the entering/staying/leaving of defense. It imports the names above, so `defense.address_mac`, `defense.REFUSED_HELD`
 and `from .defense import evidence_of` keep working and name the same objects.
@@ -18,8 +35,9 @@ and `from .defense import evidence_of` keep working and name the same objects.
 The three questions are asked from several places (the checks in `defense`, the pipeline's rules, the digest and the
 incident report) and each used to be answered by code that sat between unrelated functions of a 2,000-line module. A
 reader following "why was this device not isolated" had to find the tie, the hold and the evidence reads by searching.
-Each module now starts with the question it answers. They import each other in one direction only
-(`evidence` and `hold` import `device`; none imports `defense`), so any of them can be the first imported.
+Each module now starts with the question it answers. The first three import each other in one direction only
+(`evidence` and `hold` import `device`; none imports `defense`), so any of them can be the first imported. `ruleshold`
+sits above: it imports `defense` and `backstop`, and only the pipeline uses it.
 
 The per-process dicts live in `device` and nowhere else: code or a test that wants a fresh one sets it on `device`.
 `defense` imports functions, not those dicts, so a dict set on `defense` would be a name nobody reads. `REFUSED_HELD`
@@ -45,6 +63,11 @@ order; `tests/agent/test_core_check_order.py` pins every adjacent pair with an i
   `covered_or_spared`, `mode_gated`, `undone_cause`, `refusal_kind`) says about each text, the lines for the person.
 - `test_core_ties.py`: `address_mac`, `host_tie`, `held_isolate` and `lease_mac_usable` for every pair of tables, and
   the number of firewall reads each makes (every read is an audit row on the firewall).
+- `test_rule_hold.py`: when a rule holds first, every way the hold ends, and where nothing changes (an older firewall,
+  `fallback = "notify"`, a ceiling with no room). `tests/test_rule_hold_end_to_end.py` runs it against the firewall's
+  real tools.
+- `test_incident_times.py`, `test_incident_lines.py`, `test_incident_time_sentence.py`: the moments, the line in
+  `incidents.jsonl` and the report's sentence.
 - `test_core_device.py`, `test_core_hold.py`, `test_core_evidence.py`: the moved names are the same objects, the
   dicts are the ones the readers write, and each module can be imported first.
 

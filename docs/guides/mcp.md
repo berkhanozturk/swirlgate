@@ -106,8 +106,10 @@ and what triggered; as long as the address stays triggered there is no second on
 
 Zeek writes a connection when it **ends**, so a long upload or a channel that is held open is not there yet
 (`open_connections` says so): an empty list does not mean that nothing is happening. A connection counts when it ended
-in the window, with all its bytes. The networks of your configuration decide what is inside; multicast,
-broadcast and link-local destinations count in the totals and are no outside peers.
+in the window, with all its bytes. The networks of your configuration decide what is inside: an IPv6 address from a prefix
+your provider delegates is not, so the tool refuses it, and it counts as outside when it is a peer. Multicast,
+broadcast and link-local destinations count in the totals and are no outside peers. The peers are ranked by bytes: a regular
+one with few bytes can be left out on a busy host (`outside_total` says how many there were).
 
 Every list has a `<list>_truncated` beside it, and `read` says whether the log was read back to the window's start
 (`complete`) and how far it got (`covered_minutes`). At most 32 MiB of Zeek's log are read, for at most two seconds; when the

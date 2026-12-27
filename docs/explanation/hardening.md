@@ -265,7 +265,7 @@ state. The unit gives the agent a file system in which most of that does not exi
 
 | Tree | What is there for the agent |
 |---|---|
-| `/run` | an empty directory with `/run/swirlgate-console` (the socket above), systemd's notify socket and the unit's own credentials. No root helper socket, no system bus, no journal socket, no `/run/swirlgate` |
+| `/run` | an empty directory with `/run/swirlgate-console` (the socket above, and a counter of failed sign-ins with the time of the last one), systemd's notify socket and the unit's own credentials. No root helper socket, no system bus, no journal socket, no `/run/swirlgate` |
 | `/var` | an empty directory with `/var/lib/swirlagent`, the one place it can write |
 | `/etc` | read-only, as every local user sees it, without `/etc/swirlgate` and the directories of the add-ons and the VPNs (`crowdsec`, `suricata`, `nut`, `wireguard`, `ppp`, `openvpn`, `swanctl`, `ipsec.d`, `ssh`, `sudoers.d`). The secret files there are closed by their own modes as well; the directories are hidden so that one wrong mode is not readable |
 | `/usr`, `/opt` | `/usr` read-only (its own code, Python, the CA certificates); `/opt` not there |

@@ -116,18 +116,19 @@
 #                egress chain) the answers of a UDP flow it had open to the internet host, routed UDP and TCP from
 #                srv, the box's own ping; on br-srv (the bridge output chain) home's routed TCP and the box's ping;
 #                DHCP still works, positive controls before, the chain back after an apply;
-#                a five-minute isolate of srv1 lengthened to thirty (`action-extend`): the new timeout in all three tables, no
-#                reply to the pings that run across it, kept by an apply, a shorter one refused, doctor actions-sync ok
 #                lan3 deleted while home is isolated leaves its chain without a device; with udev held
 #                the doctor fails naming lan3; udev's add binds it again, nothing reaches home on the new lan3,
-#                the doctor is ok; the same after networkctl reload, a networkd restart and a second re-create
-#   The brain suites (brain, brain-agent, brain-drill, brain-caps, brain-watchdog, brain-addon) need the .deb of swirlgate
+#                the doctor is ok; the same after networkctl reload, a networkd restart and a second re-create;
+#                a five-minute isolate of srv1 lengthened to thirty (`action-extend`): the new timeout in all three tables, no
+#                reply to the pings that run across it, a shorter time refused, an apply keeps it, doctor actions-sync ok
+#   The brain suites (brain and its parts, brain-agent, brain-drill, brain-caps, brain-watchdog, brain-addon) need the .deb of swirlgate
 #                installed, the console running and both .debs of that version in dist/ (swirlagent's is built when it is
 #                missing). The agent runs on this machine: each suite switches the brain on through the root helper, as the
 #                console's button does, from a package source under $BENCH, and off again at its end. A scripted model runs
 #                on c_spare, 192.168.70.6 on lan6. Where a suite counts what the brain does, it stops the agent's service
 #                and asks the console in its place: on the agent's socket, as its user, with its token.
-#   bench.sh brain        four parts (brain-pair, brain-act, brain-model, brain-host-view run one alone), the first three about twenty-five minutes. The
+#   bench.sh brain        four parts (brain-pair, brain-act, brain-model, brain-host-view run one alone), the first three about
+#                twenty-five minutes, the fourth not timed yet. The
 #                pairing: the brain switched on, its token in no database column and no audit row, the message about it; a heartbeat; status allowed, config not; three reads
 #                are one counted audit row; the service stopped: `silent` and the urgent message that says so, once; started:
 #                "back". `swirlgate brain offline`: only heartbeat is listed, a call is refused, no "silent" after three
@@ -150,8 +151,9 @@
 #                groups the mode lacks, and the connection is still found once Zeek has rotated conn.log; an MCP token of
 #                scope `status` is refused the tool. Installs the two add-ons when they are not there, and removes them.
 #                Then [brain] incident_reads (brain_incident_reads_check): the iot client knocks on forty home addresses. With
-#                it off its view has no `connections` in management; with it on and no group granted it has them, two reads
-#                make one brain.incident_read row, and the quiet home client is refused with `not_triggered`.
+#                it off and `alerts` granted its view has no `connections` and no audit row is written; with it on and only
+#                `health` granted it has them, two reads make one brain.incident_read row, and the quiet home client is
+#                refused with `not_triggered`.
 #   bench.sh brain-agent  the agent at work. The first checkup within a minute and its notification; a spare unit
 #                (swirlgate-logtrim, failed through a /run drop-in) makes `swirlagent checkup` exit 2 with an urgent finding
 #                and exactly one new notification. A model applied is taken up without a hand; the checkup's summary is
@@ -181,23 +183,29 @@
 #   bench.sh brain-drill  the drill: Suricata with a severity-1 test rule, the default grants, `protected` = the model's
 #                machine (address and MAC; it stands in for the admin's too), a
 #                scripted model (real / urgent / defense / isolate the source MAC; block_ip a protected
-#                address as its second rule). The iot client scans twelve srv addresses while it pings out: the times
-#                from the first packet to the first signal, the verdict, defense, the MAC in act_isolate and the
-#                webhook's notification are printed (target, not asserted: defense within 60 s, poll_monitoring = 30);
-#                checked: the ping stops, the protected machine still reaches the console and is in no set, the audit
-#                chain under brain:local, the protected block_ip never sent; then the agent's service stopped (silent,
-#                the isolate still ends on time), back to monitoring and the end-of-defense report (the test
-#                constants shortened), the model stopped with fallback = "act" (defense and a hold by rule) and
-#                "notify" (a message only), and `swirlgate brain offline` / `online` (management, the isolate ends on
-#                time, no silent; the isolated srv1 cannot reach srv2 on the other port of br-srv; a checkup, then a catch-up digest naming the drill's isolate);
-#                a lenient verdict (real / warn / stay) on severe + spread lengthens the fallback rule's hold,
-#                and with the model stopped severe alerts at the protected address get the protected-host rule's; from
-#                monitoring the rule raises defense and holds a scanning host for five minutes before a slow model has answered:
-#                a false alarm lets it run out, a real verdict moves the end of the same action.
-#                Before the attack, in management mode: one severe alert written into eve.json reaches a round of the agent
-#                within 5 s (asserted), and swirlgate-alert-stamp.service, which notices it, has no network, no capability and
-#                its own user; it stops with the brain offline, with Suricata switched off and with the brain switched off.
-#                About forty-five minutes.
+#                address as its second rule). In this order:
+#                in management mode one severe alert written into eve.json reaches a round of the agent within 5 s
+#                (asserted), and swirlgate-alert-stamp.service, which notices it, has no network, no capability and its own
+#                user;
+#                the attack: the iot client scans twelve srv addresses while it pings out. The rule holds it before the model
+#                is asked, and the verdict lengthens that same action. Printed: the times from the first packet to the
+#                question to the model, the verdict, defense, the MAC in act_isolate and the webhook's notification (not
+#                asserted: defense within 60 s). Checked: the ping stops, the protected machine still reaches the console and
+#                is in no set, the audit chain under brain:local, the evidence in the model's packet, the protected block_ip
+#                never sent;
+#                the agent's service stopped (silent, the isolate still ends on time), back to monitoring and the
+#                end-of-defense report (the test constants shortened);
+#                the model stopped with fallback = "act" (defense and a hold by rule) and "notify" (a message only);
+#                `swirlgate brain offline` / `online` (management, the isolate ends on time, no silent; the isolated srv1
+#                cannot reach srv2 on the other port of br-srv; the unit above stopped and started with it; a checkup, then a
+#                catch-up digest naming the drill's isolate);
+#                a lenient verdict (real / warn / stay) on severe + spread lengthens the fallback rule's hold;
+#                with the model stopped, severe alerts at the protected address get the protected-host rule's hold;
+#                from monitoring the rule raises defense and holds a scanning host for five minutes before a slow model has
+#                answered: a false alarm lets it run out, a real verdict moves the end of the same action;
+#                the attack's time to action, from its line in incidents.jsonl, printed and held to DRILL_ACTION_TARGET;
+#                the unit above stops with Suricata switched off and with the brain switched off.
+#                About forty-five minutes, by the length of its waits.
 #   bench.sh brain-watchdog  the brain switched on, then (the brain-addon suite runs this part too): systemd feeds the
 #                hardware watchdog of a VM that has one (60 s, 240 s for a reboot), a drop-in that turns it off makes the
 #                doctor warn; the boot record says orderly only for
@@ -313,7 +321,7 @@
 #                the console; a wrong token fails and the served certificate stays; doctor console-cert; back to
 #                self-signed restores the install-time certificate. A stub: written and syntax-checked, not run against a real zone.
 #   bench.sh pin-arm      needs six NICs besides eth0 on the VM (no address, link down); makes them ports p1..p6 by MAC, starts a 30-minute isolate of a
-#                made-up MAC and a five-minute one lengthened to an hour, then reboot (pin-check after: both are back in
+#                made-up MAC and a five-minute one lengthened to an hour, then reboots (pin-check after: both are back in
 #                their sets, the second with the hour's rest, doctor actions-sync ok, and
 #                swirlgate-actions was active before systemd-networkd started)
 set -u
@@ -7267,15 +7275,21 @@ brain_drill_test() {   # the drill — an inside host attacks, the brain defends
     # model is out of scope (run the drill once by hand with one and note the result). The model's machine stands in for
     # the admin's too: its address and MAC are `protected`, and it is where "still reaches the console" is tried.
     # The second rule's replayed scan comes from PROT, a protected srv address nothing holds.
-    # Times are printed, not asserted (the target: defense within 60 s of the first packet with poll_monitoring = 30);
-    # note them down. Needs the .deb of swirlgate installed, the console running and the suricata add-on. About forty-five minutes.
+    # The times from the first packet are printed, not asserted (the target: defense within 60 s of it). Asserted are two:
+    # a severe alert reaches a round within 5 s, and the attack's own time to action is at most DRILL_ACTION_TARGET. Note
+    # them all down. Needs the .deb of swirlgate installed, the console running and the suricata add-on. About forty-five minutes.
     echo "== drill (the agent on this box; the scripted model on the spare client, $MODEL_IP)"
+    # Seconds from the first evidence of the attack to the start of its isolation, as the agent measures it on the
+    # firewall's clock. A first choice, made before anything was measured: set it by what the first runs print.
+    local DRILL_ACTION_TARGET=15
     brain_needs || return 1
     in_set() { nft list set inet swirlgate "$1" 2>/dev/null | grep -qiw -- "$2"; }
     any_set() { in_set act_block_v4 "$1" || in_set act_block_v6 "$1" || in_set act_isolate "$1"; }
-    # scan <ns> <prefix>: SYN to port 80 of twelve inside addresses, one after the other (the firewall rejects
-    # or forwards them; Suricata sees each SYN on the client's port either way)
-    scan() { local i; for i in $(seq 101 112); do in_ "$1" nc -z -w1 "$2$i" 80 >/dev/null 2>&1; done; }
+    # scan <ns> <prefix>: SYN to port 80 of twelve inside addresses (the firewall rejects or forwards them; Suricata sees
+    # each SYN on the client's port either way). All at once: the first severe alert starts a round of the agent within
+    # seconds, and where the firewall forwards, one after the other takes a second each. That round would see one alert and
+    # no spread yet, which is not the rule's case, and ask the model first.
+    scan() { local i pids=(); for i in $(seq 101 112); do in_ "$1" nc -z -w1 "$2$i" 80 >/dev/null 2>&1 & pids+=($!); done; wait "${pids[@]}"; }
     elapsed() { [ -n "$1" ] && awk -v a="$1" -v b="$2" 'BEGIN { printf "%.1f s", a - b }' || echo "not seen"; }
     # the newest brain action on <mac>: "id expires_at"
     action_of() { brain_db "SELECT id || ' ' || expires_at FROM actions WHERE lower(target) = lower('$1') AND actor LIKE 'brain:%' ORDER BY id DESC LIMIT 1"; }
@@ -7529,7 +7543,7 @@ PY
     sleep 35                                              # a poll round of the quiet network first
 
     echo "-- the attack: $ATKIP ($ATKMAC) scans twelve srv addresses while a second flow keeps running"
-    local R0= A0= T0= T_SIG= T_VER= T_DEF= T_ISO= T_NOTE=
+    local R0= A0= T0= T_SIG= T_VER= T_DEF= T_ISO= T_NOTE= T_ACT= INC=
     R0=$(brain_db "SELECT COALESCE(MAX(id), 0) FROM brain_reports"); A0=$(brain_db "SELECT COALESCE(MAX(id), 0) FROM audit")
     rm -f $BENCH/drill-flow.log
     in_ c_iot sh -c "ping -D -n -i 0.5 198.51.100.1 > $BENCH/drill-flow.log 2>&1 & echo \$! > $BENCH/drill-flow.pid"
@@ -7545,7 +7559,7 @@ PY
     T_SIG=$(model_first triage "$ATKIP")
     T_VER=$(brain_db "SELECT MIN(at) FROM brain_reports WHERE kind = 'incident' AND id > $R0 AND body LIKE '%$ATKIP%'")
     T_DEF=$(brain_db "SELECT MIN(at) FROM audit WHERE id > $A0 AND action = 'brain.mode' AND detail LIKE '%→ defense%'")
-    echo "      TIME  first signal seen by the agent (its triage request at the model)               $(elapsed "$T_SIG" "$T0")"
+    echo "      TIME  the question to the model (its triage request; the rule's hold comes before it) $(elapsed "$T_SIG" "$T0")"
     echo "      TIME  the verdict (its incident report on the Brain page)                          $(elapsed "$T_VER" "$T0")"
     echo "      TIME  the mode at defense                                                           $(elapsed "$T_DEF" "$T0")"
     echo "      TIME  the MAC in act_isolate                                                        $(elapsed "$T_ISO" "$T0")"
@@ -7559,6 +7573,17 @@ PY
     ok "the rule held it, before the model was asked" "[ -n \"\$(brain_db \"SELECT id FROM actions WHERE lower(target) = lower('$ATKMAC') AND reason LIKE '%a five-minute hold by the rule%'\")\" ]"
     W="id > $A0 AND actor = 'brain:local' AND action = 'action.extend' AND lower(detail) LIKE lower('%$ATKMAC%')"
     ok "and the verdict lengthened that same action" "wait_for 60 audited"
+    # every action's reason begins with its incident's id; the incident's line in incidents.jsonl comes when it closes (below)
+    INC=$(brain_db "SELECT substr(reason, 1, instr(reason, ':') - 1) FROM actions WHERE lower(target) = lower('$ATKMAC') AND reason LIKE '%a five-minute hold by the rule%' ORDER BY id LIMIT 1")
+    with_evidence() {   # a triage since the attack began that had the firewall's evidence and needed one step
+        python3 - "$BRAIN_STATE/runs.jsonl" "$T0" <<'PY'
+import json, sys
+runs = [json.loads(line) for line in open(sys.argv[1])]
+sys.exit(not any(r["task"] == "triage" and r["at"] >= int(float(sys.argv[2])) and r.get("evidence_bytes", 0) > 0 and r["steps"] == 1
+                 for r in runs))
+PY
+    }
+    ok_saw "the model had the firewall's evidence about the host, and answered in one step" "wait_for 30 with_evidence" "tail -n 3 $BRAIN_STATE/runs.jsonl"
     ok "the notification reached the webhook" "[ -n '$T_NOTE' ]"
     eq "the mode is defense" "brain_mode" defense
     sleep 5
@@ -7804,8 +7829,25 @@ PY
     ok "release it" "$CTL action release \$(brain_db \"SELECT id FROM actions WHERE lower(target) = '$RMAC'\")"
     rm -f $BENCH/drill-model.mode
 
+    echo "-- the attack's time to action: from its first evidence to the start of the isolation, as the agent recorded it"
+    # The line is written once the incident has closed, 15 minutes after its last signal: long ago by now.
+    time_to_action() {   # the seconds in the attack's line, nothing when there is no line or no time in it
+        python3 - "$BRAIN_STATE/incidents.jsonl" "$INC" <<'PY'
+import json, sys
+for line in open(sys.argv[1]):
+    r = json.loads(line)
+    if r["incident"] == sys.argv[2] and r["acted_by"] == "rule" and r["seconds"]["action"] is not None:
+        print(r["seconds"]["action"])
+        break
+PY
+    }
+    ok_saw "the attack's incident ($INC) has its line in incidents.jsonl, with the rule's time" "wait_for 60 '[ -n \"\$(time_to_action)\" ]'" "tail -n 5 $BRAIN_STATE/incidents.jsonl"
+    T_ACT=$(time_to_action 2>/dev/null)
+    echo "      TIME  time to action                                                                ${T_ACT:-not recorded}${T_ACT:+ s} (target: at most $DRILL_ACTION_TARGET s)"
+    ok "the time to action is at most $DRILL_ACTION_TARGET s" "[ -n '$T_ACT' ] && [ '$T_ACT' -le $DRILL_ACTION_TARGET ]"
+
     echo "-- the drill's numbers"
-    echo "      DRILL  signal $(elapsed "$T_SIG" "$T0"), verdict $(elapsed "$T_VER" "$T0"), defense $(elapsed "$T_DEF" "$T0"), isolate $(elapsed "$T_ISO" "$T0"), notification $(elapsed "$T_NOTE" "$T0"); silent after $(elapsed "$T_SILENT" "$T_DOWN") (target: defense within 60 s)"
+    echo "      DRILL  time to action ${T_ACT:-not recorded}${T_ACT:+ s} (target: $DRILL_ACTION_TARGET s); from the first packet: question to the model $(elapsed "$T_SIG" "$T0"), verdict $(elapsed "$T_VER" "$T0"), defense $(elapsed "$T_DEF" "$T0"), isolate $(elapsed "$T_ISO" "$T0"), notification $(elapsed "$T_NOTE" "$T0"); silent after $(elapsed "$T_SILENT" "$T_DOWN") (target: defense within 60 s)"
 
     echo "-- Suricata switched off and on: the unit that notices severe alerts follows"
     sed '/^\[suricata\]$/,/^networks/d' $BENCH/drill.toml > $BENCH/drill-nosuricata.toml

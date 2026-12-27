@@ -10,8 +10,16 @@ What this version does not do, or does in a way you may not expect. Each is desc
   SSH logins alone is raised to defense by its verdict but not isolated: the message asks a person to isolate the
   device. Alerts get the second look in defense and are isolated
   ([What the brain does in an attack](brain-defense.md#what-the-brain-does-in-an-attack-in-order)).
-- **`management` reacts later than the other modes.** It polls every `poll_management` seconds (30 by default) and
-  acts only once a verdict or a rule has raised the mode.
+- **`management` reacts later than the other modes** to what the model has to judge: the brain sees less there and acts only
+  once a verdict has raised the mode. A severe alert is noticed within seconds in every mode, and the two clearest cases are
+  [held at once](brain-defense.md#the-five-minute-hold); everything else waits for `poll_management` (30 seconds by default).
+- **A false alarm can cost a device five minutes.** The fixed rules hold a device before the model has looked, and no verdict
+  ends that early. Release it on **Firewall → Actions**, list what must never be cut off in `[actions] protected` and your
+  own scanners in `[actions] testers`, or set `[brain] fallback = "notify"` ([The five-minute hold](brain-defense.md#the-five-minute-hold)).
+- **The evidence does not show a connection that is still open**, and on a busy host it can miss a peer with little traffic
+  ([What the evidence cannot show](brain-monitoring.md#what-the-model-starts-with)).
+- **The time to action can be a little short:** it is counted from the newest alert the first round read
+  ([Time to action](brain-monitoring.md#time-to-action)).
 - **Events are ordered by the box's clock.** The brain decides whether evidence is newer than a decision of yours by
   their times. Evidence dated more than two minutes ahead of the clock is not taken for new. After the clock was set back, an
   attack that goes on can look older than a decision you made just before, and is then acted on some minutes later. Keep NTP on.
@@ -88,6 +96,39 @@ Look in this order:
 4. `sudo swirlagent status` for the last problem in full, and `sudo swirlgate doctor`
    ([what it finds](#what-brain-agent-finds)).
 
+### A severe alert waits for the whole interval
+
+The brain should look within a few seconds of a Suricata alert of the highest severity. When it does not:
+
+1. `systemctl status swirlgate-alert-stamp`. This service tells the console that there is such an alert. It is stopped on
+   purpose while the brain is offline or Suricata is off. When it should run and does not,
+   `journalctl -u swirlgate-alert-stamp -n 50` says why; switching the brain offline and online starts it again. It reads Suricata's log
+   through the group `suricata`: on a box where that group may no longer read the log, it sees nothing.
+2. `journalctl -u swirlagent | grep -E 'early_run|wait_refused'`. `early_run` is a round that was brought forward (at most one
+   line a minute). `wait_refused` means that the firewall did not take the question; the agent asks again after a minute and
+   looks at its interval until then.
+3. Are both packages at 0.0.67 or later? `sudo swirlgate doctor` (`brain-agent`) names both versions. With an older one on
+   either side the brain looks at its interval.
+
+Without any of this nothing is missed, only seen later: at the next round, up to `poll_management` or `poll_monitoring`
+seconds on.
+
+### `host_view` refused, or a triage without evidence
+
+`host_view` is what the firewall knows about one inside address. When the agent cannot have it, the model looks with the
+tools it has and with the time it had before, and the agent's journal has a line `triage_evidence_missing` with the reason.
+An MCP client gets the firewall's own words.
+
+| The firewall says | The agent's journal says | What it means |
+|---|---|---|
+| *address: not on a network behind this firewall* | *the firewall does not count this address among its inside networks* | Only the networks of your configuration count as inside. An IPv6 address from a prefix your provider delegates does not. |
+| *this address is not triggered, and the … mode grants no section of host_view* | *the firewall's own data does not show this host as triggered, and the mode grants no read of it* | The mode has none of the groups `alerts`, `devices`, `dns` and `traffic`. The consent works as set ([Logs of a triggered device](brain-permissions.md#logs-of-a-triggered-device)). |
+| the tool needs a group, or a scope | *the mode does not grant this read* | Tick one of those groups for the mode; an MCP token needs the scope `traffic`. |
+| *at most 30 calls in 60 seconds for one client* | *the firewall's limit of such reads a minute is reached* | It passes by itself. |
+| an answer whose sections are all under `unavailable` | *no part of it could be read* | The sources are off: Suricata, Zeek, or `[dns] log_queries`. |
+
+For a host the agent does not take for an inside one (a public address, for example) it does not ask, and there is no line.
+
 **A damaged incident book:** when `/var/lib/swirlagent/incidents.json` cannot be read, or some of its incidents
 are damaged, the agent starts with what it can read (an empty book if nothing), keeps the file as
 `incidents.json.bad-<time>` (one copy, the time in UTC; a newer one replaces it) and writes `book_damaged` to its
@@ -117,6 +158,7 @@ The **agent's own**, in `/var/lib/swirlagent` (a file system of 64 MB, kept in t
 | Incidents of the last seven days (their shape, no text) and defense's clock (when it began, when it was last renewed) | `incidents.json` |
 | The incidents whose final report was written (their ids, the last 200) | `reports-written.json` |
 | One line per model run (no prompt, no answer) | `runs.jsonl` |
+| One line per closed incident: how long after its first evidence it was seen, looked at, judged and acted on (no address, no name) | `incidents.jsonl` |
 | The day of the last digest, and the online period of the last catch-up | `digest.json` |
 
 The token and the API key are in none of the agent's files: the service gets both when it starts, in memory.
