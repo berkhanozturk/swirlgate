@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
-from pipeline_fakes import TOOLS, Chan, incident
+from pipeline_fakes import TOOLS, Chan, Scripted, incident
 
 from swirlagent import channel, triage
 from swirlagent.channel import ChannelDown, ToolRefused
@@ -102,3 +102,19 @@ def test_a_firewall_that_does_not_answer_ends_the_packet_as_its_other_reads_do()
     for tool in ("leases", "host_view"):
         with pytest.raises(ChannelDown):
             triage.packet(inc, chan(**{tool: ChannelDown("gone")}), "monitoring")
+
+
+@pytest.mark.parametrize("host", ["box", "noise", MAC, "198.51.100.7"])
+def test_only_an_inside_address_is_asked_about(host):
+    _, inc = incident(Signal("ids.spread", host, 5, {"inside_targets": 10}), host=host)
+    ch = chan()
+    p = triage.packet(inc, ch, "defense")
+    assert "host_view" not in ch.names() and not {"evidence", "evidence_missing"} & set(p)
+
+
+@pytest.mark.parametrize("answer", [None, not_triggered()])
+def test_one_triage_asks_once_also_when_it_was_refused(answer):
+    _, inc = incident()
+    ch = chan(answer)
+    assert triage.run(inc, ch, Scripted(), "monitoring").ok
+    assert ch.names().count("host_view") == 1

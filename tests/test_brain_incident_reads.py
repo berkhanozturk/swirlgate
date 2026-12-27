@@ -338,6 +338,35 @@ def test_not_triggered_is_an_answer_the_agent_does_not_count_as_steering(brain_e
     assert not [a for a, _ in rows if a == "brain.refused" or a.startswith("mcp.refused.")]
 
 
+def test_the_cap_on_the_reads_a_minute_writes_no_refusal_either(brain_env, monkeypatch):  # noqa: F811
+    """What the agent reads back from `events` after a refusal of each kind makes no `brain.refused` signal: there is no
+    row for its rule to leave out."""
+    admin, bc, conn, _ = brain_env
+    token = paired_token(brain_env)
+    running(admin, grants='["health", "alerts"]')
+    admin.app.state.staging.priv.answers = {}
+    monkeypatch.setattr(mcp, "HOST_CALLS", 2)
+    answers = [call(bc, token, "host_view", {"address": HOST})["result"] for _ in range(8)]
+    refused_ = [r for r in answers if r["isError"]]
+    assert len(refused_) == 6 and all("host_view: at most 2 calls" in r["content"][0]["text"] for r in refused_)
+    running(admin)                                                          # no section granted: not triggered
+    mcp._HOST_CALLS.clear()
+    for _ in range(2):
+        assert call(bc, token, "host_view", {"address": HOST})["result"]["structuredContent"] == {"reason": "not_triggered"}
+
+    def seen():
+        admin.app.state.mcp_flush()
+        rows = [dict(r) for r in conn.execute("SELECT id, at AS time, actor, action, detail FROM audit ORDER BY id")]
+        round_ = signals.Poll(time.time(), "management", {"events": {"events": rows, "last_id": rows[-1]["id"]}}, frozenset())
+        return {r["action"] for r in rows}, {s.code for s in signals.evaluate(None, round_, signals.SignalState())}
+    actions, codes = seen()
+    assert "mcp.call.host_view" in actions and "brain.refused" not in codes
+    assert not [a for a in actions if a == "brain.refused" or a.startswith("mcp.refused.")]
+    for _ in range(4):                                                      # a tool outside the mode still counts
+        call(bc, token, "counters", {})
+    assert "brain.refused" in seen()[1]
+
+
 def test_the_owner_finds_the_row_in_the_audit_page(brain_env):  # noqa: F811
     admin, bc, conn, _ = brain_env
     token = paired_token(brain_env)
