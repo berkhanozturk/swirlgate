@@ -4024,6 +4024,24 @@ msgstr "dakika, beyin yenilemezse"
 msgid "Active once applied on the Changes page. The brain may always go down a mode; it can go up only as far as set above."
 msgstr "Değişiklikler sayfasında uygulanınca aktif olur. Beyin her zaman daha düşük bir kipe inebilir; yukarı yalnızca yukarıda belirlenen kipe kadar çıkabilir."
 
+msgid "While a device is triggered, its logs are shared with the model: its alerts, its connections, the DNS names it asked for and its lease, whatever the mode grants. It ends 15 minutes after the last trigger."
+msgstr "Bir cihaz tetiklendiğinde, tetikleme boyunca o cihazın logları modelle paylaşılacaktır: uyarıları, bağlantıları, sorduğu DNS adları ve kira kaydı; modun izinleri ne olursa olsun. Son tetiklemeden 15 dakika sonra sona erer."
+
+msgid "The model is outside your network: these logs go to that provider, <code>%(host)s</code>."
+msgstr "Model ağınızın dışında: bu loglar o sağlayıcıya gider, <code>%(host)s</code>."
+
+msgid "Triggered means one of these, in the firewall's own data:"
+msgstr "Tetiklenme, firewall'un kendi verisinde şunlardan birinin görülmesidir:"
+
+msgid "In the last %(minutes)s minutes Suricata logged %(alerts)s or more alerts of severity %(severity)s or worse (1 is the worst) to or from the device."
+msgstr "Suricata son %(minutes)s dakikada, cihazdan çıkan ya da cihaza gelen trafikte önem derecesi %(severity)s veya daha ağır (en ağırı 1) olan %(alerts)s veya daha çok uyarı kaydetti."
+
+msgid "In Zeek's summary of the last 10 minutes the device reached %(hosts)s or more inside hosts, or tried %(ports)s or more ports of one of them, and at least %(percent)s percent of its connections got no answer."
+msgstr "Zeek'in son 10 dakikalık özetinde cihaz %(hosts)s veya daha çok iç ağ makinesine erişmeyi ya da bunlardan birinin %(ports)s veya daha çok portunu denedi ve bağlantılarının en az yüzde %(percent)s kadarı yanıt alamadı."
+
+msgid "Within %(window)s minutes %(failures)s or more sign-ins to this box failed from the device, the last of them in the last %(minutes)s minutes."
+msgstr "Cihazdan bu kutuya %(window)s dakika içinde %(failures)s veya daha çok başarısız giriş denemesi yapıldı ve bunların sonuncusu son %(minutes)s dakika içinde oldu."
+
 msgid "Stage the permissions"
 msgstr "İzinleri hazırla"
 
