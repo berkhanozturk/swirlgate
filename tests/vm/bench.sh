@@ -120,7 +120,9 @@
 #                the doctor fails naming lan3; udev's add binds it again, nothing reaches home on the new lan3,
 #                the doctor is ok; the same after networkctl reload, a networkd restart and a second re-create;
 #                a five-minute isolate of srv1 lengthened to thirty (`action-extend`): the new timeout in all three tables, no
-#                reply to the pings that run across it, a shorter time refused, an apply keeps it, doctor actions-sync ok
+#                reply to the pings that run across it, a shorter time refused, an apply keeps it, doctor actions-sync ok;
+#                srv1 isolated and its MAC added to [actions] protected: still in all three tables while the change is on
+#                trial and after a rollback, out of them at the confirm, released by "[actions] protected" in the ledger
 #   The brain suites (brain and its parts, brain-agent, brain-drill, brain-caps, brain-watchdog, brain-addon) need the .deb of swirlgate
 #                installed, the console running and both .debs of that version in dist/ (swirlagent's is built when it is
 #                missing). The agent runs on this machine: each suite switches the brain on through the root helper, as the
@@ -5997,6 +5999,24 @@ print([a for a in json.load(sys.stdin)["live"] if a["reason"] == "bench-extend"]
     ok "release it" "$CTL action release $(act_live id)"
     for t in inet bridge netdev; do eq "it is gone from table $t" "act_left $t" 0; done
     ok "and srv1 reaches srv2 again" "in_ c_srv1 ping -c1 -W2 $SRV2"
+
+    echo "-- an isolated device is added to [actions] protected: let out at the confirm, not by a trial"
+    { cat $BENCH/bench.toml; printf '\n[actions]\nprotected = ["%s"]\n' "$SRV1MAC"; } > $BENCH/actions-protected.toml
+    ok "action isolate srv1" "$CTL action isolate $SRV1MAC --minutes 30 --reason bench-protect"
+    for t in inet bridge netdev; do ok "it is in table $t" "left_between $t 1700 1800"; done
+    PROTID=$($CTL priv actions-status | python3 -c 'import json,sys; print([a["id"] for a in json.load(sys.stdin)["live"] if a["reason"] == "bench-protect"][0])')
+    act_released_by() { $CTL priv actions-status | python3 -c 'import json, sys
+print([a["released_by"] for a in json.load(sys.stdin)["recent"] if a["id"] == int(sys.argv[1])][0])' "$PROTID"; }
+    ok "the change that protects its MAC is applied" "$CTL apply --window 120 $BENCH/actions-protected.toml"
+    for t in inet bridge netdev; do ok "on trial: it is still in table $t" "left_between $t 1500 1800"; done
+    ok "the change is rolled back" "$CTL rollback"
+    for t in inet bridge netdev; do ok "after the rollback it is still in table $t" "left_between $t 1500 1800"; done
+    ok "applied again" "$CTL apply --window 120 $BENCH/actions-protected.toml"
+    ok "and confirmed" "$CTL confirm"
+    for t in inet bridge netdev; do eq "confirmed: it is gone from table $t" "act_left $t" 0; done
+    eq "the ledger says what released it" "act_released_by" "[actions] protected"
+    ok "srv1 reaches srv2 and the internet host" "in_ c_srv1 ping -c1 -W2 $SRV2 && in_ c_srv1 ping -c1 -W2 198.51.100.1"
+    ok "doctor: actions-sync is ok" "$CTL doctor | grep -q '^OK  *actions-sync'"
 
     echo "-- back to the plain config"
     $CTL apply --window 120 $BENCH/bench.toml >/dev/null && $CTL confirm >/dev/null

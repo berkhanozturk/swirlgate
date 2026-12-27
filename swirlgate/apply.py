@@ -1573,6 +1573,8 @@ def _confirm_locked(paths: Paths, run: Run, audit: Audit | None = None) -> dict:
     if (why := not_confirmable(paths, st)) is not None:
         raise ApplyError(why)
     text = paths.pending.read_text()
+    # The confirmed copy, not /etc: a file edited in place and then applied already holds the new text.
+    was = _probe(paths.confirmed, "the confirmed copy").text
     _write_confirmed(paths, text)
     from swirlgate import lifeline
     lifeline.remember(paths, text)
@@ -1583,8 +1585,14 @@ def _confirm_locked(paths: Paths, run: Run, audit: Audit | None = None) -> dict:
     # settles it. (A timer that fires meanwhile waits on the lock this holds and finds the state idle.)
     _stop_rollback_timers(run)
     _forget_retry_units(run)
-    failures = [f] if (f := sync_initramfs(paths, run)) else []
     cfg, errors = config.loads(text)
+    if not errors:
+        # At the confirm, not at the apply: a release cannot be taken back, so a change that is rolled back must not
+        # have let an isolated device out. Before the slow steps below: the device is cut off until then.
+        from swirlgate import actions
+        actions.release_newly_protected(cfg, config.loads(was)[0] if was is not None else None,
+                                        actions.nft_run if run is system_run else run, paths.root)
+    failures = [f] if (f := sync_initramfs(paths, run)) else []
     removed = prune_secrets(cfg, paths, audit) if not errors else []
     _restart_brain_without_key(removed, run)
     if not errors:
