@@ -301,8 +301,11 @@ needs one anyway uses `--force` on the command line. The list is read from the c
 a change that is applied and waits for its confirmation: a host you add is protected from the apply on, a host you
 remove stays protected until you confirm, and a rollback takes back what was only on trial.
 
-A host added to the list while an action against it is running is released at the next reload of the actions (a boot,
-or the hourly check), with *released by [actions] protected* in the ended list.
+A host added to the list while an action against it is running is released when you confirm the change, with *released by
+[actions] protected* in the ended list. Not at the apply: a release cannot be taken back, and the change may still be
+rolled back. To let the device out before that, use *Release*. A device the list protects only by an address, and whose
+address the firewall does not know at that moment, stays isolated; list its MAC as well. What could not be released at
+the confirm is tried again at the hourly check and at a boot.
 
 A protected host is spared by either half of its identity. An address or prefix on the list also protects the
 device that holds it: an isolation of a MAC is refused when the firewall's own tables (the DHCP leases, the

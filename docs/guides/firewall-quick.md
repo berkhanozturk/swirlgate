@@ -83,6 +83,7 @@ up. Two shortcuts start one: **Isolate 30 min** on a lease in **Network → DHCP
 alert in **Add-ons → Suricata**.
 
 **Never acted on:** the addresses, prefixes and MACs in `[actions] protected`, and the box's own addresses.
+A host you add there while an action against it runs is released when you confirm the change.
 `[actions] testers` names your own scanners: a person can still
 act on them, the [brain](brain-overview.md) never does.
 

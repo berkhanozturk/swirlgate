@@ -263,7 +263,7 @@ the console (**Firewall → Actions**) or the command line (`swirlgate action`) 
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `protected` | list of strings | `[]` | Addresses, prefixes and MACs (a device's own: not multicast, broadcast or zero) no timed action may ever target (at most 64). An address inside a protected prefix is protected too. Edited on **Firewall → Actions** (one value per line) or in the file. |
+| `protected` | list of strings | `[]` | Addresses, prefixes and MACs (a device's own: not multicast, broadcast or zero) no timed action may ever target (at most 64). An address inside a protected prefix is protected too. An action already running against a target you add is released when you confirm the change. Edited on **Firewall → Actions** (one value per line) or in the file. |
 | `testers` | list of strings | `[]` | The hosts you allow to test this network (a scanner, a penetration-testing machine): addresses, MACs, or prefixes of at most /24 (IPv6: /120), at most 64. The brain still reports their alerts and never blocks or isolates them; nothing else, a host's name least of all, tells the brain that a test is authorised (the brain guide, *Testers and attacks on protected hosts*). Edited on **Firewall → Actions** beside the protected list. |
 
 ## `[dns]`
