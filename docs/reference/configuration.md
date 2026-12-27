@@ -606,6 +606,7 @@ The model the brain uses, chosen by you. It runs on another machine, never on th
 | `context_tokens` | integer | `32768` | How much the brain may put in one request, 4096-2000000 tokens (default 32768). |
 | `allow_external` | boolean | `false` | `false` (default). `true` says you know the endpoint is outside your network and that what the brain sends it leaves with it. |
 | `temperature` | number | `0.2` | The sampling temperature the brain asks the model with, 0-2 (default 0.2). A low value keeps the replies steady: a server's own default is often 1.0, at which a model now and then answers without the tool call the brain needs. The Anthropic API takes 0-1, so the brain sends at most 1 there, and a server that refuses the setting is asked again without it. |
+| `powers` | string | `"measured"` | What the brain lets the model's answers do. `measured` (default): the level the brain's own measurement gives, on made-up incidents whose right answer is known; a model that was not measured has the level `judges`. `explains`: its answers are only shown, and the rules decide alone, as with no model. `judges`: it may isolate a device or block an address, lengthen a rule's hold, and end a hold it calls a false alarm; a path it wants closed is only written down. `full`: as `judges`, and the path is closed. A level written here wins over the measurement. The firewall's permissions and limits hold at every level. |
 
 ## <a id="brain-thresholds"></a>`[brain.thresholds]`
 

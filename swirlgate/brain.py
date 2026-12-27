@@ -181,10 +181,11 @@ def unpair(conn: sqlite3.Connection, *, actor: str, emit: Callable | None = None
     row = get(conn)
     if row is None:
         raise BrainError("no brain is paired")
-    from swirlgate import brain_proposals
+    from swirlgate import brain_proposals, brain_score
     with _txn(conn):
         conn.execute("DELETE FROM brain WHERE id = 1")
         brain_proposals.forget_list(conn)
+        brain_score.forget(conn)
         audit.record(conn, actor, "brain.unpair", row["name"])
     _emit(emit, "brain", "warn", f"The brain was unpaired: {row['name']}",
           f"{actor} removed the brain '{row['name']}'. Its token no longer works.")

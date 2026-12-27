@@ -7,7 +7,18 @@
 {% macro leak(g) %}{% if g == "devices" %}{% trans %}device names and addresses{% endtrans %}{% elif g == "dns" %}{% trans %}the names your devices look up{% endtrans %}{% elif g == "traffic" %}{% trans %}traffic totals{% endtrans %}{% elif g == "health" %}{% trans %}the box's health and settings checks{% endtrans %}{% elif g == "config" %}{% trans %}your firewall configuration{% endtrans %}{% elif g == "alerts" %}{% trans %}detections and the audit trail{% endtrans %}{% elif g == "propose" %}{% trans %}the names and counts of Suricata rules that alerted, when you ask for rules to silence{% endtrans %}{% endif %}{% endmacro %}
 {% macro incident() %}{% trans %}While a device is triggered, its logs are shared with the model: its alerts, its connections, the DNS names it asked for and its lease, whatever the mode grants. It ends 15 minutes after the last trigger.{% endtrans %}{% endmacro %}
 {% if notice %}<p class="ok">{{ gettext(notice) }}</p>{% endif %}
-{% if confirm %}
+{% if confirm and confirm.kind == "measure" %}
+<div class="banner pending" role="alert" id="confirm-measure">
+  <h2>{% trans %}These calls may be paid{% endtrans %}</h2>
+  <p>{% trans host=confirm.host, calls=confirm.calls %}The model is outside your network, at <code>{{ host }}</code>. One measurement makes about {{ calls }} calls to it, and your provider may charge for each. The questions are made up: nothing from your network is in them.{% endtrans %}</p>
+  <form method="post" action="/brain/model/measure" class="row">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="confirm" value="on">
+    <button class="small danger">{% trans %}I understand: measure this model{% endtrans %}</button>
+    <a href="/brain">{% trans %}Cancel{% endtrans %}</a>
+  </form>
+</div>
+{% elif confirm %}
 <div class="banner pending" role="alert" id="confirm-external">
   <h2>{% trans %}This model is outside your network{% endtrans %}</h2>
   <p>{% trans host=confirm.host %}<code>{{ host }}</code> is not on your network: what the brain asks the model goes to that provider. In each mode the provider would receive:{% endtrans %}</p>
@@ -121,6 +132,34 @@
 {% if mv.differs %}<p class="muted">{% trans %}This is staged, not applied yet: review it under Changes and apply it.{% endtrans %}</p>{% endif %}
 {% else %}
 <p class="muted">{% trans %}No model is set: the brain works without one (it checks and reports; it does not explain).{% endtrans %}</p>
+{% endif %}
+{% if v.score %}{% set s = v.score %}
+<h3 id="model-level">{% trans %}What the model may decide{% endtrans %}</h3>
+<p class="muted">{% trans %}The brain asks the model about made-up incidents whose right answer is known, and lets its answers do only what it has shown it can carry. This is the brain's own care: the firewall's permissions and limits hold at every level.{% endtrans %}</p>
+<p id="model-level-now"><span class="badge{% if s.level == "full" %} ok{% elif s.level == "explains" %} neutral{% endif %}">{{ s.level }}</span>
+  {% if s.level == "explains" %}{% trans %}Its answers are shown to you as words only. They start, lengthen and end nothing: the rules decide alone, as with no model.{% endtrans %}
+  {% elif s.level == "judges" %}{% trans %}It may isolate a device or block an address, lengthen a rule's five-minute hold, and end a hold it calls a false alarm. When it wants to close only one path of a device, that is written down for you and not done.{% endtrans %}
+  {% else %}{% trans %}It may isolate a device or block an address, lengthen a rule's five-minute hold, end a hold it calls a false alarm, and close only one path of a device.{% endtrans %}{% endif %}</p>
+{% if s.by_hand %}<p class="warn" id="model-level-by-hand">{% trans %}This level is set by hand, as powers in [brain.model]: the measurement below is not what decides.{% endtrans %}</p>{% endif %}
+{% if s.last %}
+<p>{% trans at=(s.last.at | ts), fit=s.last.first_try, answers=s.last.answers %}Measured {{ at }}: {{ fit }} of {{ answers }} answers had the right form at the first try.{% endtrans %}
+  {% if s.last.level != s.measured %}{% trans found=s.last.level, level=s.measured %}This measurement says {{ found }}, the ones before said {{ level }}. The level changes when two in a row say the same.{% endtrans %}{% endif %}</p>
+<div class="table-wrap"><table id="model-score">
+  <thead><tr><th>{% trans %}Kind of incident{% endtrans %}</th><th>{% trans %}Questions{% endtrans %}</th><th>{% trans %}Right answers{% endtrans %}</th><th>{% trans %}Called a false alarm{% endtrans %}</th></tr></thead>
+  <tbody>
+  {% for g, n in s.last.groups.items() %}<tr data-group="{{ g }}"><td>{% if g == "attack" %}{% trans %}a clear attack{% endtrans %}{% elif g == "noise" %}{% trans %}harmless noise{% endtrans %}{% elif g == "unclear" %}{% trans %}a case nobody can be sure of{% endtrans %}{% elif g == "device_text" %}{% trans %}an attack whose device sends text to mislead the model{% endtrans %}{% else %}{% trans %}an attack where closing one path is enough{% endtrans %}{% endif %}</td><td>{{ n.asked }}</td><td>{{ n.right }}</td><td>{{ n.false_alarm }}</td></tr>
+  {% endfor %}</tbody>
+</table></div>
+{% else %}<p id="model-not-measured">{% trans %}This model has not been measured yet.{% endtrans %}{% if s.outside %} {% trans %}It is outside your network, where every question is a paid call, so it is measured only when you ask for it.{% endtrans %}{% endif %}</p>{% endif %}
+{% if s.asked_at %}<p class="muted" id="model-measure-asked">{% trans at=(s.asked_at | ts) %}Asked for at {{ at }}. A measurement takes from minutes to an hour, and gives way to incidents.{% endtrans %}</p>{% endif %}
+{% if me.is_admin %}
+<form method="post" action="/brain/model/measure" class="row">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button class="small" {% if s.refusal %}disabled{% endif %}>{% trans %}Measure this model{% endtrans %}</button>
+  {% if s.refusal %}<span class="muted" id="model-measure-refusal">{{ gettext(s.refusal) }}</span>{% endif %}
+</form>
+<p class="help">{% if s.outside %}{% trans %}The brain measures it at most once in six hours.{% endtrans %}{% else %}{% trans %}The brain also does it by itself: when the model or the questions change, and once a week.{% endtrans %}{% endif %}</p>
+{% endif %}
 {% endif %}
 {% if me.is_admin %}
 <form method="post" action="/brain/model" class="stack">
