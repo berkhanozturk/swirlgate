@@ -78,7 +78,7 @@ uptime, load and its networks.
 |---|---|---|
 | `status` | `health` | the tools `status`, `doctor`, `ipv6`, `updates`, `backup`, `snapshots`, `storage`, `services`, `uplink` |
 | `config` | `health`, `config` | also `config` (the running configuration, no secrets) and `history` |
-| `traffic` | `health`, `config`, `alerts`, `devices`, `dns`, `traffic` | also `alerts`, `scans`, `events`, `actions`, `leases`, `neighbours`, `dns_queries` and `counters` |
+| `traffic` | `health`, `config`, `alerts`, `devices`, `dns`, `traffic` | also `alerts`, `scans`, `host_view`, `events`, `actions`, `leases`, `neighbours`, `dns_queries` and `counters` |
 
 A *scope* is what a token is made with; a *group* is a set of tools, and the scope's groups are named in the
 column. `health` is a group, not a tool: a call to a tool named `health` is refused as unknown.
