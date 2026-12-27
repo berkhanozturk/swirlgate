@@ -832,7 +832,7 @@ class Brain:
     poll_management: int = 30         # seconds between the brain's polls in each mode (5-3600)
     poll_monitoring: int = 30
     poll_defense: int = 10
-    actions_per_hour: int = 20        # the most block_ip + isolate_device the brain may start in any rolling hour (1-200)
+    actions_per_hour: int = 20        # the most timed actions of any kind the brain may start in any rolling hour (1-200)
     max_action_minutes: int = 240     # the longest lifetime the brain may ask for (1-1440); above it is refused, not clamped
     start_minutes: int = 15           # how long the model may take to answer after a switch online (1-60) before it is told
     window: str | None = None         # "HH:MM-HH:MM", the firewall's local time, may cross midnight: online inside
