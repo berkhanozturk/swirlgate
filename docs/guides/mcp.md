@@ -45,8 +45,8 @@ is a fixed set; the paired [brain](brain.md)'s set comes from its mode.
 | `notify` | `notify`: the paired brain only |
 | `propose` | `silence_request`, `propose_silence`: the paired brain only |
 | `maintain` | `maintain`: the paired brain only |
-| `block` | `block_ip`, and `action_release` for a block it started: the paired brain only |
-| `isolate` | `isolate_device`, and `action_release` for an isolation it started: the paired brain only |
+| `block` | `block_ip`, and `action_extend` and `action_release` for a block it started: the paired brain only |
+| `isolate` | `isolate_device`, and `action_extend` and `action_release` for an isolation it started: the paired brain only |
 | `brain` | `heartbeat`, `mode_get`, `mode_set`, `report`, `brain_config`: the paired brain only |
 
 What each tool answers, in one line, and in what shape. Every answer is small: lists are capped and say
@@ -74,10 +74,11 @@ What each tool answers, in one line, and in what shape. Every answer is small: l
 | `propose_silence` | `request`, and `proposals` (each a `sid` and a `reason` of 1-200 characters) or `cannot` (`incident`, `busy`, `no_model`, `model_failed`): the answer. It changes no configuration; a rule that was not in the request or is severe is dropped ([Ask the brain](suricata.md#ask-the-brain-for-rules-to-silence)) |
 | `block_ip` | `address`, `minutes` (default 30, at most `[brain] max_action_minutes`), `reason` (1-200): a [timed action](firewall.md#timed-actions) with the actor `brain:<name>`; not read-only, not destructive (it ends by itself) |
 | `isolate_device` | `mac`, `minutes`, `reason`: the same, for a device; not read-only, not destructive |
+| `action_extend` | `id`, `minutes` (from now, 5 or more), `reason`: a running action the brain itself started runs longer; neither `minutes` nor the action's whole length may exceed `[brain] max_action_minutes`, a shorter time is refused, and it does not count against `actions_per_hour`; not read-only, not destructive |
 | `action_release` | `id`, `reason`: ends early an action the brain itself started, never a person's; not read-only, not destructive |
 | `maintain` | `task`: `refresh_dns_blocklists`, `refresh_block_feeds` or `refresh_update_lists`, each once per 10 minutes; not read-only, not destructive |
 
-`report`, `notify`, the two for rules to silence and the four that act are the paired brain's alone: no token scope has them. The
+`report`, `notify`, the two for rules to silence and the five that act are the paired brain's alone: no token scope has them. The
 `block_ip` and `isolate_device` count against `[brain] actions_per_hour`; see [What the brain can do, and what it never
 can](brain-permissions.md#what-the-brain-can-do-and-what-it-never-can).
 

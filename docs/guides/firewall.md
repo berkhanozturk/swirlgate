@@ -226,6 +226,13 @@ A running action **survives an apply and a reboot** until its time is up: the ap
 put it back with the time it has left. Nothing lasts longer than 24 hours; for something permanent
 use a quarantine or a block feed.
 
+**Lengthen** beside an action you started yourself lets it run longer: for the time you pick, counted from now. It never
+shortens one (that is **Release**), and the action's whole length, what has passed included, stays within 24 hours. The
+target is never let through in between. The list then says who lengthened it and until when it runs, the audit trail has a
+row `action.extend` with the old and the new end, and a notification says how long it runs from now. The brain can
+lengthen only its own actions, within `[brain] max_action_minutes` for the whole length. After a restart of the box a
+lengthened action comes back with the time it had left, like any other.
+
 The time left is counted on the box's own steady clock (its uptime), not on the date and time it shows. It is the clock
 the kernel's own timeouts run on, which stands still while the box is suspended, so the ledger and the kernel's set cannot
 drift apart over a suspend. At every

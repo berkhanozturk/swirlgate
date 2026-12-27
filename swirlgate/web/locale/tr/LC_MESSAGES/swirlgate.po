@@ -3677,6 +3677,15 @@ msgstr "Kalan süre"
 msgid "Reason"
 msgstr "Neden"
 
+msgid "lengthened by %(who)s"
+msgstr "%(who)s uzattı"
+
+msgid "Lengthen"
+msgstr "Uzat"
+
+msgid "How long it runs from now"
+msgstr "Şu andan itibaren ne kadar süreceği"
+
 msgid "Nothing is running."
 msgstr "Çalışan bir şey yok."
 

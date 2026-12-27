@@ -22,7 +22,7 @@ reaches the inet table. So every add, release and load of an `isolate_device` wr
 `table bridge swirlgate` (a bridge of two or more ports) and `table netdev swirlgate` (the egress chains of
 single-port networks), both from modules/firewall.py. Without those tables only the inet set is touched.
 
-The root helper (priv.py: actions-status, action-add, action-release) calls these functions; it trusts
+The root helper (priv.py: actions-status, action-add, action-extend, action-release) calls these functions; it trusts
 nothing it is handed and validates again here. `load` also re-parses every row it reads: the database is
 the console user's, and nothing from it reaches nft text without passing through the address parsers."""
 from __future__ import annotations
@@ -80,8 +80,11 @@ class Action:
     reason: str
     released_at: int | None = None
     released_by: str | None = None
+    extended_at: int | None = None      # the last lengthening (`extend`): when, and by whom
+    extended_by: str | None = None
     left: int | None = None             # seconds left by `remaining` (set by `live`); None: counted by the wall clock
     ceiling: bool = False               # set by `live`: no look names it yet, so `left` is its whole length, not a count
+    end_before: int | None = None       # set by `extend`: `expires_at` as it was before the lengthening
 
     @property
     def minutes(self) -> int:
@@ -95,7 +98,8 @@ class Action:
     def as_dict(self, now: float) -> dict:
         out = {"id": self.id, "kind": self.kind, "target": self.target, "created_at": self.created_at,
                "expires_at": self.expires_at, "seconds_left": self.seconds_left(now), "actor": self.actor,
-               "reason": self.reason, "released_at": self.released_at, "released_by": self.released_by}
+               "reason": self.reason, "released_at": self.released_at, "released_by": self.released_by,
+               "extended_at": self.extended_at, "extended_by": self.extended_by}
         if self.ceiling:
             out["time_is_a_ceiling"] = True       # `seconds_left` is the most it can have left, not what it has
         return out
@@ -114,16 +118,19 @@ def by_brain(a: Action) -> bool:
 
 
 def severity(event: str, a: Action) -> str:
-    """The notification's severity: an action the brain started is urgent, one a person started a warning,
-    a release info."""
+    """The notification's severity: an action the brain started is urgent, one a person started a warning; an action
+    the brain lengthened is a warning, one a person lengthened info; a release info."""
+    if event == "action.extend":
+        return "warn" if by_brain(a) else "info"        # only whoever started an action lengthens it
     if event != "action.add":
         return "info"
     return "urgent" if by_brain(a) else "warn"
 
 
-def announcement(event: str, a: Action, peer: str | None = None) -> tuple[str, str]:
-    """(title, text) of the notification for `action.add` / `action.release`: what was done to what, for
-    how long, by whom and why. One place, so the console, the CLI and the brain produce the same message.
+def announcement(event: str, a: Action, peer: str | None = None, reason: str | None = None) -> tuple[str, str]:
+    """(title, text) of the notification for `action.add` / `action.extend` / `action.release`: what was done to
+    what, for how long, by whom and why. One place, so the console, the CLI and the brain produce the same message.
+    `reason`: why it was lengthened (the row keeps the reason it was started for).
     `peer`: the other half of the device's identity, the address of an isolated MAC or the MAC of a blocked
     address, from the leases and the static hosts (peer_of), so the owner knows which device."""
     verb = "Blocked" if a.kind == BLOCK else "Isolated"
@@ -140,6 +147,15 @@ def announcement(event: str, a: Action, peer: str | None = None) -> tuple[str, s
                 f"Its reason: {why}. Release it on the Actions page.")
     if event == "action.add":
         return f"{verb} {shown} for {_for(a.minutes)}", f"Started by {a.actor}. Reason: {why}."
+    if event == "action.extend":
+        # From now, not until when: as above, the wall clock may be wrong while the action still ends on time.
+        runs, why = f"{_for(round((a.left or 0) / 60))} from now", reason or "no reason given"
+        if by_brain(a):
+            return (f"{verb} {shown} for {runs} (the brain)",
+                    f"The brain ({a.extended_by}) lengthened action {a.id}: {shown} stays {verb.lower()} for {runs}; "
+                    f"it ends by itself after that. Its reason: {why}. Release it on the Actions page.")
+        return (f"{verb} {shown} for {runs}",
+                f"Action {a.id} was lengthened by {a.extended_by}: it runs for {runs}. Reason: {why}.")
     return (f"Released {shown}",
             f"Released by {a.released_by or 'root'}; {verb.lower()} by {a.actor} for {_for(a.minutes)}. "
             f"Reason: {why}.")
@@ -745,6 +761,130 @@ def release(conn: sqlite3.Connection, action_id, *, actor: str, run: Run = nft_r
         return _row(conn.execute("SELECT * FROM actions WHERE id = ?", (a.id,)).fetchone())
 
 
+def _retime(run: Run, tables: list[str], set_name: str, elem: str, seconds: int, changed: list[str]) -> None:
+    """Give an element of the action sets a new timeout: taken out and put in again in one transaction, so it is never
+    absent. Not a plain `add` over the element that is there: some kernels then keep the old timeout and report
+    success. `changed` gets the tables whose set holds the new time, also when this raises half-way."""
+    def lines(t: str) -> tuple[str, str]:
+        return (f"delete element {t} {set_name} {{ {elem} }}\n",
+                f"add element {t} {set_name} {{ {elem} timeout {seconds}s }}\n")
+    try:
+        r = run(["nft", "-f", "-"], input="".join(x for t in tables for x in lines(t)))
+    except (OSError, subprocess.SubprocessError):
+        changed.extend(tables)              # no answer: it may have been done
+        raise
+    if r.returncode == 0:
+        changed.extend(tables)
+        return
+    if _gone(r):
+        # A set without the element (flushed by a reload in between) fails the whole script: each table alone, and
+        # only an `add` where there is nothing to take out.
+        for t in tables:
+            try:
+                r = run(["nft", "-f", "-"], input="".join(lines(t)))
+                if r.returncode != 0 and _gone(r):
+                    r = run(["nft", "-f", "-"], input=lines(t)[1])
+            except (OSError, subprocess.SubprocessError):
+                changed.append(t)
+                raise
+            if r.returncode != 0:
+                break
+            changed.append(t)
+    if r.returncode != 0:
+        raise ActionError("nft refused it: " + ((r.stderr or r.stdout or "").strip()[-300:] or "no reason given"))
+
+
+def extend(conn: sqlite3.Connection, action_id, minutes, *, actor: str, reason: str,
+           max_total_minutes: int | None = None, run: Run = nft_run, now: float | None = None,
+           bridged: bool | None = None, netdev: bool | None = None, mono: float | None = None,
+           boot: str | None = None) -> Action:
+    """Let a running action run for `minutes` from now, longer than it would have. Only whoever started it may, and it
+    never shortens one (that is `release`). `max_total_minutes`: what the action's whole length may come to, so that
+    lengthening it again and again does not outlive a ceiling.
+
+    Every figure is the ledger's own count (`_left_exact`), none the wall clock's. `created_at` stays: the records are
+    filed under it (`_key`). `expires_at` moves so that the difference of the two dates is the whole length as counted,
+    which is all any reader takes from them, and both dates stay in the frame of the clock that wrote the first.
+
+    nft first, then the row and the look. When nft refuses, nothing was written; when the ledger cannot be written, the
+    sets get the old time back."""
+    if isinstance(action_id, bool) or not isinstance(action_id, int):
+        raise ActionError("an action id is a number")
+    if isinstance(minutes, bool) or not isinstance(minutes, int) or not MIN_MINUTES <= minutes <= MAX_MINUTES:
+        raise ActionError(f"minutes: {MIN_MINUTES} to {MAX_MINUTES} (24 hours), counted from now")
+    if not isinstance(reason, str) or len(reason) > MAX_REASON or not reason.isprintable():
+        raise ActionError(f"the reason: at most {MAX_REASON} characters, no line breaks or control characters")
+    if not isinstance(actor, str) or not 1 <= len(actor) <= 64 or not actor.isprintable():
+        raise ActionError("the actor: 1 to 64 printable characters")
+    new_left = minutes * 60
+    changed: list[str] = []
+    set_name, elem, old_left = "", "", 0
+
+    def put_back() -> str:
+        """The old time into the sets again; what to add to the error."""
+        tables, changed[:] = list(changed), []
+        if not tables:
+            return ""
+        try:
+            # Only where the element still is: one that somebody released meanwhile must not come back.
+            _nft(run, "".join(f"delete element {t} {set_name} {{ {elem} }}\n"
+                              f"add element {t} {set_name} {{ {elem} timeout {old_left}s }}\n" for t in tables))
+        except (ActionError, OSError, subprocess.SubprocessError) as e:
+            return f"; the old time could not be put back into the nft sets ({str(e)[-160:]}), so they may hold it longer"
+        return ""
+
+    try:
+        with _write_lock(conn):
+            now = time.time() if now is None else now
+            mono = _mono() if mono is None else mono        # read under the lock: waiting for it takes time too
+            boot = _boot_id() if boot is None else boot
+            row = conn.execute("SELECT * FROM actions WHERE id = ?", (action_id,)).fetchone()
+            if row is None:
+                raise ActionError(f"there is no action {action_id}")
+            a, key = _row(row), _key(row)
+            if a.actor != actor:
+                raise ActionError(f"action {a.id} was not started by {actor}: only its own actions can be lengthened")
+            if a.released_at is not None:
+                raise ActionError(f"action {a.id} was already released")
+
+            def named() -> bool:
+                tick = _tick(conn)
+                return key in tick.get("left", {}) or key in tick.get("ended", ())
+            if not named():
+                settle_unnamed(conn, run, now, mono, boot)
+                if not named():
+                    raise ActionError(f"action {a.id}: its time is not known yet; try again in a moment")
+            left = _left_exact(conn, mono, boot).get(a.id)
+            if left is None:
+                raise ActionError(f"action {a.id} already ended by itself")
+            if left < MIN_LEFT:
+                raise ActionError(f"action {a.id} is about to end by itself: it cannot be lengthened any more")
+            if not new_left > left:
+                raise ActionError(f"action {a.id} runs for {math.ceil(left / 60)} min more: {minutes} min from now is not "
+                                  "longer. To end it early, release it")
+            used = max(0.0, (a.expires_at - a.created_at) - left)
+            if max_total_minutes is not None and used + new_left > max_total_minutes * 60:
+                raise ActionError(f"action {a.id} has run for {math.ceil(used / 60)} min: with {minutes} min from now its "
+                                  f"whole length would be above the ceiling of {max_total_minutes} min")
+            set_name, elem = _element(a.kind, a.target)
+            old_left = int(left + 0.999)
+            try:
+                _retime(run, _tables(set_name, _bridged(bridged), _netdev(netdev)), set_name, elem, new_left, changed)
+                conn.execute("UPDATE actions SET expires_at = ?, extended_at = ?, extended_by = ? WHERE id = ?",
+                             (a.created_at + round(used + new_left), int(now), actor, a.id))
+                if not _note(conn, now, mono, boot, False, {key: float(new_left)}, uncarried=key):
+                    raise sqlite3.OperationalError("the look was not written")
+            except ActionError as e:
+                raise ActionError(f"{e}{put_back()}") from None
+            except (sqlite3.Error, OSError, subprocess.SubprocessError) as e:
+                raise ActionError(f"action {a.id} was not lengthened ({str(e)[-160:]}){put_back()}") from None
+            out = _row(conn.execute("SELECT * FROM actions WHERE id = ?", (a.id,)).fetchone())
+    except sqlite3.Error as e:              # the lock was not free, or the commit failed
+        raise ActionError(f"action {action_id} was not lengthened ({str(e)[-160:]}){put_back()}") from None
+    out.left, out.end_before = new_left, a.expires_at
+    return out
+
+
 CLOCK_KEY = "actions_clock"
 
 
@@ -986,7 +1126,7 @@ def _snapshot(conn: sqlite3.Connection):
 
 def _note(conn: sqlite3.Connection, now: float, mono: float | None, boot: str | None, only_news: bool,
           adopt: dict[str, float] | None = None, end: set[str] | None = None, synced: bool | None = None,
-          settled: bool = False) -> bool:
+          settled: bool = False, uncarried: str | None = None) -> bool:
     """Read the ledger once, under the write lock, and write down what each running action has left and which are
     over. An action is marked over only when the same reading shows it unreleased and without time left: a row
     another process commits meanwhile is not in the reading at all. An action no earlier look named is named when it
@@ -997,7 +1137,8 @@ def _note(conn: sqlite3.Connection, now: float, mono: float | None, boot: str | 
     The record also carries the wall clock and whether it was set by a time source (`synced`, read now when None).
     The first look of a boot whose boot before it ended with a look that saw a synchronised clock opens the downtime
     to be settled (`settle_downtime`) with that look's wall clock and the actions it named; every later look of the
-    boot copies it on, and `settled` drops it. Never raises: a locked database only means the last look stays the
+    boot copies it on, and `settled` drops it. `uncarried` (a `_key`): an action whose time was set in this boot, so the
+    downtime before it is not its to lose; it is not among the actions the record settles later. Never raises: a locked database only means the last look stays the
     newest."""
     try:
         from swirlgate import db
@@ -1022,6 +1163,8 @@ def _note(conn: sqlite3.Connection, now: float, mono: float | None, boot: str | 
                 carry = None
             if tick and tick["boot"] != boot and tick["sync"] and tick["trust"] and tick["wall"] is not None and not settled:
                 carry = {"boot": boot, "mono": mono, "wall": tick["wall"], "keys": sorted(k for k in tick["left"] if k in left)}
+            if carry is not None and uncarried is not None:
+                carry = {**carry, "keys": [k for k in carry["keys"] if k != uncarried]}
             if only_news and not left and not (over - tick.get("ended", set())) and not tick.get("left"):
                 return False
             ended = (set(tick.get("ended", ())) | over) & set(keys.values())   # a mark with no row of that start time is nobody's

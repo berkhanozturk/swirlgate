@@ -1006,6 +1006,7 @@ def _actions_pages(client, csrf, tmp_path):
         client.post("/firewall/actions/add", data={"csrf": csrf, "kind": kind, "target": target,
                                                    "minutes": minutes, "reason": "test"})
     client.post("/firewall/actions/2/release", data={"csrf": csrf})
+    client.post("/firewall/actions/4/extend", data={"csrf": csrf, "minutes": "240"})
     priv.act["live"][0]["seconds_left"] = 30            # "under a minute"
     priv.act["recent"].append(dict(priv.act["recent"][0], id=9, released_at=None, released_by=None))
     texts.append(client.get("/firewall/actions").text)

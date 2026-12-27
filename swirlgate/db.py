@@ -177,6 +177,11 @@ MIGRATIONS = [
     DELETE FROM brain;
     DELETE FROM settings WHERE key IN ('brain_pair_code', 'brain_mac_seen', 'brain_mac_conflict', 'suricata_proposals');
     """,
+    # A timed action's last lengthening (swirlgate/actions.py `extend`): when, and by whom. NULL: never lengthened.
+    """
+    ALTER TABLE actions ADD COLUMN extended_at INTEGER;
+    ALTER TABLE actions ADD COLUMN extended_by TEXT;
+    """,
 ]
 
 

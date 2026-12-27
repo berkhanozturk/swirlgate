@@ -1138,10 +1138,10 @@ def _unknown_names(ctx: Context, fails) -> set[int]:
 def _actions(ctx: Context, args: dict) -> dict:
     out = _helper(ctx, "actions-status")
     keys = ("id", "kind", "target", "seconds_left", "created_at", "expires_at", "actor", "reason",
-            "released_at", "released_by")
+            "released_at", "released_by", "extended_at", "extended_by")
     def row(a: dict) -> dict:
         out_ = {k: a.get(k) for k in keys}
-        for k in ("created_at", "expires_at", "released_at"):     # the box's local time, as text
+        for k in ("created_at", "expires_at", "released_at", "extended_at"):     # the box's local time, as text
             if (text := _local_text(a.get(k))) is not None:
                 out_[k.replace("_at", "_local")] = text
         return out_
@@ -1878,6 +1878,10 @@ def _isolate_device(ctx: Context, args: dict) -> dict:
     return _start(ctx, brain_act.ISOLATE_DEVICE, args)
 
 
+def _action_extend(ctx: Context, args: dict) -> dict:
+    return _act(ctx, brain_act.extend, args)
+
+
 def _action_release(ctx: Context, args: dict) -> dict:
     return _act(ctx, brain_act.release, args)
 
@@ -1895,7 +1899,7 @@ class Tool:
     properties: dict | None = None
     writes: bool = False          # changes something (the audit and the readOnlyHint go by this, not by the group)
     required: tuple[str, ...] = ()    # arguments the tool cannot work without (the schema says so; the tool still checks)
-    also: tuple[str, ...] = ()    # other groups that grant it too (action_release: block or isolate)
+    also: tuple[str, ...] = ()    # other groups that grant it too (action_extend, action_release: block or isolate)
     act: bool = False             # a tool that changes the firewall for a while; its effects undo themselves
 
     @property
@@ -2081,6 +2085,17 @@ TOOLS = (
           "reason": {"type": "string", "minLength": 1, "maxLength": brain_act.REASON_MAX,
                      "description": "why, on one line; stored and shown to the owner as text"}},
          writes=True, act=True, required=("mac", "reason")),
+    Tool("action_extend", "block", "Let a running timed action THIS brain started (block_ip or isolate_device) run longer: "
+         "`minutes` from now, more than it has left. Neither `minutes` nor the action's whole length may exceed the "
+         "owner's ceiling for the brain. It is not a new action: it takes no place of the hourly limit. An action a person "
+         "started, one that has ended and a shorter time are refused (`action_release` ends one early). You need the group "
+         "of the action's kind (block or isolate) in the current mode.", _action_extend,
+         {"id": {"type": "integer", "minimum": 1, "description": "the action's id, from its answer or `actions`"},
+          "minutes": {"type": "integer", "minimum": brain_act.EXTEND_MIN, "maximum": 1440,
+                      "description": "how long it shall run from now; above the owner's ceiling it is refused, not shortened"},
+          "reason": {"type": "string", "minLength": 1, "maxLength": brain_act.REASON_MAX,
+                     "description": "why, on one line; shown to the owner as text"}},
+         writes=True, act=True, required=("id", "minutes", "reason"), also=("isolate",)),
     Tool("action_release", "block", "End early a timed action THIS brain started (block_ip or isolate_device), with a "
          "reason. An action a person started is not yours to release and is refused. You need the group of the "
          "action's kind (block or isolate) in the current mode.", _action_release,
