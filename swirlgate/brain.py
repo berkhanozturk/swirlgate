@@ -219,7 +219,7 @@ def client_for(conn: sqlite3.Connection, authorization: str | None, peer: str | 
         return Client(row["id"], row["name"], "brain", kind="brain", mode=row["mode"], groups=frozenset(),
                       online=False), None
     return Client(row["id"], row["name"], "brain", kind="brain", mode=row["mode"],
-                  groups=groups_for(cfg, row["mode"])), None
+                  groups=groups_for(cfg, row["mode"]), incident_reads=cfg.brain.incident_reads is True), None
 
 
 def groups_for(cfg: config.Config, mode: str) -> frozenset[str]:

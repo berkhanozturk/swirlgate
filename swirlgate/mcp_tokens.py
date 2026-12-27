@@ -67,6 +67,7 @@ class Client:
     groups: frozenset[str] | None = None     # a token's are its scope's; the brain's come with its mode
     mode: str = ""               # the brain's mode when the client was made (kind "brain")
     online: bool = True          # a brain switched offline has the heartbeat tool and nothing else
+    incident_reads: bool = False     # the owner shares a triggered device's logs with the brain (`[brain] incident_reads`)
 
     def __post_init__(self) -> None:
         if self.groups is None:
