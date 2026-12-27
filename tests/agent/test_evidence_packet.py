@@ -6,8 +6,9 @@ from pathlib import Path
 import pytest
 from pipeline_fakes import TOOLS, Chan, Scripted, incident
 
-from swirlagent import channel, triage
+from swirlagent import channel, loop, triage
 from swirlagent.channel import ChannelDown, ToolRefused
+from swirlagent.model import Reply, ToolCall
 from swirlagent.signals import Signal
 
 HOST, MAC = "192.168.10.9", "02:00:00:00:00:09"
@@ -118,3 +119,42 @@ def test_one_triage_asks_once_also_when_it_was_refused(answer):
     ch = chan(answer)
     assert triage.run(inc, ch, Scripted(), "monitoring").ok
     assert ch.names().count("host_view") == 1
+
+
+class Budgeted(Scripted):
+    """Keeps the time each call was given: what is left of the task's budget."""
+
+    def chat(self, messages, tools, *, timeout=None, **kw):
+        self.timeout = timeout
+        return super().chat(messages, tools, **kw)
+
+
+@pytest.mark.parametrize("ch,budget", [(chan(), loop.Budget(6, 90)), (chan(not_triggered()), loop.Budget(12, 180)),
+                                       (Chan({"leases": LEASES}), loop.Budget(12, 180))])
+def test_the_budget_follows_whether_the_packet_has_the_evidence(ch, budget, monkeypatch):
+    _, inc = incident()
+    m = Budgeted()
+    assert triage.run(inc, ch, m, "monitoring").ok
+    assert budget.seconds - 5 < m.timeout <= budget.seconds
+
+    def read_on(*a, **kw):
+        return Reply("", [ToolCall("c", "alerts", {})], {})
+    monkeypatch.setattr(m, "chat", read_on)
+    out = triage.run(inc, ch, m, "monitoring")
+    assert out.why == "steps" and out.steps == budget.steps
+
+
+def test_a_shorter_budget_does_not_shorten_the_wait_for_the_model_slot(monkeypatch):
+    _, inc = incident()
+    asked = []
+    monkeypatch.setattr(loop._LOCK, "acquire", lambda urgent=False, timeout=None: asked.append((urgent, timeout)))
+    assert triage.run(inc, chan(), Scripted(), "monitoring").why == "busy"
+    assert triage.run(inc, Chan(), Scripted(), "monitoring").why == "busy"
+    assert asked == [(True, 180), (True, 180)]
+
+
+def test_the_prompt_names_every_section_and_mark_of_the_evidence():
+    text = loop.system_prompt("triage")
+    for name in (*triage.SECTIONS, "evidence", "evidence_missing", "gap_seconds", "regular", "not_granted", "unavailable",
+                 "dropped"):
+        assert f"`{name}`" in text

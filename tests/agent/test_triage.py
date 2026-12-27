@@ -59,7 +59,6 @@ def test_the_model_gets_read_tools_only_and_the_triage_schema():
     _, names, schema = m.last
     assert schema is loop.TRIAGE_SCHEMA and "mode_set" not in names and "block_ip" not in names
     assert not {"report", "notify", "isolate_device"} & set(names) and {"alerts", "leases", "actions"} <= set(names)
-    assert loop.BUDGETS["triage"] == loop.Budget(12, 180)
 
 
 GOOD_ACTION = {"kind": "block_ip", "target": "203.0.113.9", "minutes": 30, "reason": "scanning"}

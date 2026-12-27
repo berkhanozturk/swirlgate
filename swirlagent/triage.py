@@ -5,7 +5,7 @@ running now and, when the firewall lists `leases` for this brain and the host is
 host's lease row (its host name is device-chosen text: wrapped as untrusted). When the firewall lists `host_view` and
 the host is an inside address, the packet also holds `evidence`: the firewall's answer about that address, read once,
 now, because it is what a model reads first; or `evidence_missing`, why there is none. `run()` is loop.run with task
-`triage` (12 steps, 180 s, the model slot ahead of a waiting digest); the answer's shape is `loop.TRIAGE_SCHEMA`.
+`triage` (6 steps and 90 s with evidence, else 12 and 180 s; the model slot ahead of a waiting digest); the answer's shape is `loop.TRIAGE_SCHEMA`.
 The proposed `actions` are parsed and stored with the verdict, never executed here. `Guard` allows at most 12
 triage runs in any hour, however the incidents arrive: whoever can make incidents would otherwise decide how often
 the model is asked, and a hosted model costs money per call. With the owner's lists (calibration.Owner), the incident says `host_is` "this host is a
@@ -21,6 +21,9 @@ from . import calibration, log, loop, signals
 from .channel import ToolRefused
 
 RUNS_PER_HOUR = 12
+WITHOUT_EVIDENCE = loop.Budget(12, 180)      # the model has to read what the packet does not hold
+SLOT_WAIT_S = 180                   # another task's call in the model slot is waited for this long, with evidence or without:
+#                                     a triage that gave up on the slot is tried again only minutes later
 EVIDENCE_MINUTES = 15               # the window the incident's own signals live in
 SECTIONS = ("device", "alerts", "connections", "dns", "actions")     # of `host_view`, each with the owner's grant
 # Why the packet has no evidence, in the agent's own words: a refusal's text is the firewall's and may change
@@ -203,5 +206,6 @@ def packet(incident, channel, mode: str, owner: calibration.Owner | None = None,
 
 def run(incident, channel, model, mode: str, owner: calibration.Owner | None = None,
         ceiling: int | None = None, same: dict | None = None, on_slot=None) -> loop.Outcome:
-    return loop.run("triage", packet(incident, channel, mode, owner, ceiling, same), channel=channel, model=model,
-                    on_slot=on_slot)
+    body = packet(incident, channel, mode, owner, ceiling, same)
+    return loop.run("triage", body, channel=channel, model=model, on_slot=on_slot, slot_wait=SLOT_WAIT_S,
+                    budget=None if "evidence" in body else WITHOUT_EVIDENCE)

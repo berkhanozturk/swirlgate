@@ -155,7 +155,9 @@ class Budget:
 
 
 # A digest's answer runs past 4096 tokens (thinking included) with a thinking model: it gets the report's room.
-BUDGETS = {"checkup": Budget(12, 240), "triage": Budget(12, 180), "digest": Budget(20, 300, 8192),
+BUDGETS = {"checkup": Budget(12, 240), "digest": Budget(20, 300, 8192),
+           # For a packet that holds the evidence a model reads first; one without it gets triage.WITHOUT_EVIDENCE
+           "triage": Budget(6, 90),
            # A final report (title, timeline, done, open) with a thinking model needs more than 4096 tokens: 8192 fits it,
            # and the retry stays.
            "incident_report": Budget(20, 300, 8192), "investigation": Budget(40, 900),
@@ -411,13 +413,13 @@ def _size(messages: list[dict]) -> int:
 
 def run(task: str, packet: dict, *, channel, model: Model, budget: Budget | None = None,
         clock: Callable[[], float] = time.monotonic, wall: Callable[[], float] = time.time,
-        on_slot: Callable[[], None] | None = None) -> Outcome:
-    """Run one task to an answer or a failure. Waits for the one model slot (up to the budget's seconds). `on_slot` is called once the slot is this task's: the time before it was another task's call."""
+        on_slot: Callable[[], None] | None = None, slot_wait: float | None = None) -> Outcome:
+    """Run one task to an answer or a failure. Waits for the one model slot (up to `slot_wait`, else the budget's seconds). `on_slot` is called once the slot is this task's: the time before it was another task's call."""
     budget = budget or BUDGETS.get(task) or BUDGETS["checkup"]
     started = clock()
     out = Outcome(False)
     asked_at = _mono()                  # the real clock, so a task's own `clock` sees no extra reading
-    got = _LOCK.acquire(urgent=task == "triage", timeout=budget.seconds)
+    got = _LOCK.acquire(urgent=task == "triage", timeout=budget.seconds if slot_wait is None else slot_wait)
     out.waited = _mono() - asked_at
     if not got:
         out.why = "busy"

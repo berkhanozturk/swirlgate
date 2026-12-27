@@ -100,6 +100,6 @@ def test_a_long_attack_stays_under_the_hourly_bound_in_every_hour(monkeypatch, e
 
 
 def test_the_bound_the_guide_names():
-    calls = triage.RUNS_PER_HOUR * loop.BUDGETS["triage"].steps + \
+    calls = triage.RUNS_PER_HOUR * max(loop.BUDGETS["triage"], triage.WITHOUT_EVIDENCE, key=lambda b: b.steps).steps + \
         pl.REPORTS_BY_MODEL_PER_HOUR * loop.BUDGETS["incident_report"].steps
     assert calls == 264
