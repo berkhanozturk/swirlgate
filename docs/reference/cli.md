@@ -339,10 +339,10 @@ swirlagent score [-h] [--no-keep] [--paid] [--url URL] [--api {openai,anthropic}
 - `--no-keep`: Only print: the model's level does not change
 - `--paid`: Go on with a model outside your network, whose calls may cost money
 - `--url`: The endpoint's base URL, as in [brain.model]
-- `--api`
+- `--api`: The endpoint's API, as in [brain.model]: openai or anthropic (default openai)
 - `--model`: The model's name
-- `--context-tokens`
-- `--temperature`
+- `--context-tokens`: How much one request may hold, in tokens (default 32768)
+- `--temperature`: The sampling temperature the model is asked with (default 0.2)
 - `--key-file`: A file that holds the API key
 
 ## `swirlagent run`
