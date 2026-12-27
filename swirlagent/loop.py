@@ -65,7 +65,7 @@ CHARS_PER_TOKEN = 4
 # model in any task: the model's key (`brain_config`), the heartbeat, and the tools the *agent* uses
 # to report and to answer a request (the model's words go out through the caller's code, not by the model's hand).
 NEVER = frozenset({"brain_config", "heartbeat", "wait", "report", "notify", "silence_request", "propose_silence"})
-ACT = frozenset({"block_ip", "isolate_device", "action_extend", "action_release", "mode_set", "maintain"})
+ACT = frozenset({"block_ip", "block_pair", "isolate_device", "action_extend", "action_release", "mode_set", "maintain"})
 DENY = {"checkup": NEVER | ACT, "digest": NEVER | ACT, "triage": NEVER | ACT, "incident_report": NEVER | ACT}
 TOOLLESS = frozenset({"silence"})       # tasks whose packet is all there is: the model gets `finish` and nothing else
 
@@ -80,8 +80,11 @@ TRIAGE_SCHEMA = {
         "mode": {"type": "string", "enum": ["stay", "management", "monitoring", "defense"]},
         "actions": {"type": "array", "maxItems": 3, "items": {
             "type": "object", "additionalProperties": False, "required": ["kind", "target", "minutes", "reason"],
-            "properties": {"kind": {"type": "string", "enum": ["block_ip", "isolate_device"]},
+            "properties": {"kind": {"type": "string", "enum": ["block_ip", "block_pair", "isolate_device"]},
                            "target": {"type": "string", "minLength": 1, "maxLength": 64},
+                           # A block_pair's outside end (its `target` is the inside one). Not required: the other kinds have
+                           # none, and the gate says what a pair without it lacks
+                           "outside": {"type": "string", "minLength": 1, "maxLength": 64},
                            "minutes": {"type": "integer", "minimum": 1, "maximum": 1440},
                            "reason": {"type": "string", "minLength": 1, "maxLength": 200}}}}}}
 SCHEMAS = {
@@ -107,7 +110,7 @@ SCHEMAS = {
 }
 
 # The free-text fields of each answer: trimmed to their maxLength rather than refused. Only these; an
-# action's `target`, every enum and every number stay strict.
+# action's `target` and `outside`, every enum and every number stay strict.
 TRIM = {
     "triage": ("summary", "reasons[]", "actions[].reason"),
     "checkup": ("summary", "first_step"),
@@ -241,6 +244,7 @@ class Outcome:
     tokens: dict = field(default_factory=lambda: {"input": 0, "output": 0})
     seconds: float = 0.0
     waited: float = 0.0                 # of `seconds`, the time spent waiting for the model slot
+    peers: list[str] = field(default_factory=list)      # a triage's: the outside addresses its evidence showed (triage.py)
 
 
 def clean_text(value: str, cap: int = UNTRUSTED_MAX) -> str:
