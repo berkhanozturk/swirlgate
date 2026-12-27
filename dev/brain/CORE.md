@@ -9,12 +9,21 @@ questions come up in every one of those decisions, and each has one module:
 | `hold.py` | is the device held by a running isolation? | `held_isolate` (the running `isolate_device` of the one MAC behind the incident's address, whoever started it), `running_targets`, `lease_mac_usable`, what this incident itself started (`still_running`, `isolating`, `released_by_person`), the held line and the once-per-hold note, `REFUSED_HELD` |
 | `evidence.py` | whose evidence is this? | `claim_of` and `other_device` (the address belongs, by the firewall's record, to another isolated device), the not-done entry and record built from the claim, `evidence_of` (the one line the reports' model reads) |
 
-Two more modules stand beside them, for what happens around a decision:
+Four more modules stand beside them, for what happens around a decision:
 
 | module | question | holds |
 |---|---|---|
-| `ruleshold.py` | how does a rule's five-minute hold begin and end? | `possible` (may the rule hold first: the tool list in defense, `brain_config`'s `limits.extend_actions` below it, and a ceiling of ten minutes or more), `start` (the rules' own functions, called with `hold`: the same conditions, exceptions, raise and refusal words), `settle` (what a verdict does to it: a false alarm releases it unless a protected host was the target), `without_verdict` (about to end and no verdict: lengthened), `reopen` (after a false alarm: again only once the score has grown) |
+| `ruleshold.py` | how does a rule's five-minute hold begin and end? | `possible` (may the rule hold first: the tool list in defense, `brain_config`'s `limits.extend_actions` below it, and a ceiling of ten minutes or more), `start` (the rules' own functions, called with `hold`: the same conditions, exceptions, raise and refusal words), `settle` (what a verdict does to it: a false alarm releases it unless a protected host was the target or the model's level is `explains`), `without_verdict` (about to end and no verdict: lengthened), `reopen` (after a false alarm: again only once the score has grown) |
 | `timing.py` | how long did the incident take? | the moments of `Incident.times`, each written once, the sentence at the head of the incident report, `incidents.jsonl`, the summary of `swirlagent status` |
+| `powers.py` | what may a verdict of this model do? | the three levels, `level_of` (the owner's setting, else the measured level, else `judges`), `why_not(level, what)`: the one question every place that acts on a verdict asks |
+| `score.py` | which level has the model shown? | the set (`cases/`), what a right answer holds, the bars, `score.json`, when to measure, the message about a new level |
+
+`powers.why_not` is asked for four things: `START` an action, `LENGTHEN` a hold, `RELEASE` early, close a `PAIR`. `decide`
+asks for `START` before the gate and for `PAIR` after everything else, so the level is the reason a path was not closed only
+when nothing else speaks against it. `release_false_alarm`, a verdict's due retry (`retry_rules`) and `ruleshold` ask before
+they act. At `explains` the pipeline also keeps the verdict from changing the mode and runs the rules as without a verdict;
+the hold stays `open` after `real` or `unclear`, so the rule lengthens it, and runs out after `false_alarm`. The rules' own
+actions never ask.
 
 A rule's hold is not the hold of `hold.py`. `hold.py` asks whether *any* running isolation holds the device, whoever
 started it; `ruleshold.py` is about the one the incident's own rule started before the model looked. That one is an entry
@@ -47,13 +56,18 @@ is one dict shared by `hold` (writer) and the pipeline (reader); `defense` re-ex
 
 `defense._check` is `CHECK_RULES`, an ordered list of named rules; the first to give a reason wins:
 
-    not_granted, limit, minutes, held, conflict, not_seen, not_an_address, covered
+    not_granted, limit, minutes, held, conflict, not_seen, not_an_address, not_a_path, covered
 
 The order is the rule. `held` answers before `not_seen`: a running isolation of the incident's own device is covered
 although no MAC ties its flushed address. `not_seen` answers before `covered`: another device's covered MAC is not the
-incident's, so a verdict naming it is undone and the second look runs, instead of being swallowed as "already
-covered". A rule answers only for the kind it is about. `tests/agent/test_core_check_rules.py` pins the names and the
-order; `tests/agent/test_core_check_order.py` pins every adjacent pair with an input that trips both.
+incident's, so a verdict naming it is undone and the second look runs, instead of being swallowed as "already covered".
+`not_a_path` is a path's own check (`block_pair`): the inside end is the incident's host, the outside end one address the
+evidence showed as its peer (`Incident.peers`, and what the host's own signals name). A path skips `conflict` and
+`not_seen`, because it goes by the address, whoever's MAC is behind it. `covers` says what covers a path: the same one, an
+action on either end, or a running path of that address whose outside prefix holds the outside end. `_one_device_one_action`
+then drops a path of a device the same verdict isolates. A rule answers only for the kind it is about.
+`tests/agent/test_core_check_rules.py` pins the names and the order; `tests/agent/test_core_check_order.py` pins every
+adjacent pair with an input that trips both.
 
 ## What is pinned and how
 
@@ -66,6 +80,10 @@ order; `tests/agent/test_core_check_order.py` pins every adjacent pair with an i
 - `test_rule_hold.py`: when a rule holds first, every way the hold ends, and where nothing changes (an older firewall,
   `fallback = "notify"`, a ceiling with no room). `tests/test_rule_hold_end_to_end.py` runs it against the firewall's
   real tools.
+- `test_powers.py`: what each level lets a verdict do, and that at `explains` the rules act as without a verdict.
+  `test_score.py`: the bars, when a level changes, when a measurement is due. `test_score_set.py`: the set itself, held to
+  its version by a hash. `test_pair_verdicts.py`, `tests/test_pair_verdict_end_to_end.py`: a path from the answer to the
+  firewall's real tool.
 - `test_incident_times.py`, `test_incident_lines.py`, `test_incident_time_sentence.py`: the moments, the line in
   `incidents.jsonl` and the report's sentence.
 - `test_core_device.py`, `test_core_hold.py`, `test_core_evidence.py`: the moved names are the same objects, the
