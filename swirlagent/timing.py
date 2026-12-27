@@ -12,13 +12,26 @@ first (the evidence) and the last (the action) are the firewall's own stamps:
 Each is written once and never moved: `Incident.evidence_at` and `code_at` follow the newest evidence and answer another
 question (is it newer than a person's decision?). A moment that did not come is absent. `times` is None for an incident
 from a book of an agent that did not keep them, and stays None: a time made up afterwards would be measured from
-nothing."""
+nothing.
+
+When an incident closes, one line goes to `incidents.jsonl` in the state directory (`record`), beside `runs.jsonl` and
+rotated like it: the incident's id, its codes and score, the verdict, who acted and how, and under `seconds` how long
+after the first evidence it was seen, triaged, judged and acted on (null: that did not happen, or cannot be told). No
+address, MAC or name and no text of the model. An incident merged into the noise incident ends there and has its own
+line. One below the triage score has none, as in the book, and neither has one without times."""
 from __future__ import annotations
 
 import math
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+from . import loop, paths
 
 MOMENTS = ("evidence_at", "seen_at", "triage_at", "verdict_at", "acted_at")
 KINDS = ("isolate_device", "block_ip")
+PARTS = ("seen", "triage", "verdict", "action")         # MOMENTS after the evidence, as `seconds` names them
+JITTER_S = 3            # the offset between the clocks is followed only from about this on (fwclock.py)
 FUTURE_S = 300          # a stamp this far ahead of the firewall's clock is not believed (as incidents.Book.add)
 
 
@@ -81,3 +94,28 @@ def clean(raw) -> dict | None:
     else:
         out.pop("acted_at", None)
     return out
+
+
+def seconds(times: dict) -> dict:
+    """How long after the first evidence each moment came. One a little before it is the clocks' difference, so 0; one
+    further before it means that the firewall's clock was set back in between, and then nobody knows: None."""
+    out: dict = {}
+    for part, moment in zip(PARTS, MOMENTS[1:]):
+        after = times[moment] - times["evidence_at"] if moment in times else None
+        out[part] = None if after is None or after < -JITTER_S else max(0, after)
+    return out
+
+
+def incidents_log() -> Path:
+    return paths.state_dir() / "incidents.jsonl"
+
+
+def record(inc, *, wall: Callable[[], float] = time.time) -> None:
+    """The closed incident's line, once (`Incident.recorded`, kept in the book)."""
+    if inc.recorded or inc.times is None:
+        return
+    inc.recorded = True
+    loop.append_line(incidents_log(), {
+        "at": int(wall()), "incident": inc.id, "codes": sorted(inc.codes), "score": inc.score,
+        "verdict": (inc.verdict or {}).get("verdict"), "acted_by": inc.times.get("acted_by"),
+        "action": inc.times.get("acted_kind"), "seconds": seconds(inc.times)}, "incident_line_not_written")

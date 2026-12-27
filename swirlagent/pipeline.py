@@ -656,6 +656,10 @@ class Pipeline:
                     self._flush_not_isolated()
                 except ChannelDown:                     # kept for the next round; the book
                     pass                                # is still expired and saved below
+            ended = self.book.take_ended(now)
+            for inc in ended if self.save else []:
+                timing.record(inc)
+            changed = changed or bool(ended)
             before = len(self.book.incidents)
             self.book.expire(now)
             if changed or before != len(self.book.incidents):

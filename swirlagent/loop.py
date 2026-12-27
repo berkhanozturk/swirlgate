@@ -378,11 +378,16 @@ def runs_file() -> Path:
 
 def record_run(task: str, out: Outcome, *, wall: Callable[[], float] = time.time) -> None:
     """One line, names and counts only. A failure to write is a log line, never a failed task."""
-    path = runs_file()
-    line = json.dumps({"at": int(wall()), "task": task, "ok": out.ok, "why": out.why[:WHY_MAX], "steps": out.steps,
-                       "tools": out.tools, "tokens_in": out.tokens["input"], "tokens_out": out.tokens["output"],
-                       "seconds": round(out.seconds, 1), "wait_seconds": round(out.waited, 1),
-                       "run_seconds": round(max(out.seconds - out.waited, 0.0), 1)}) + "\n"
+    append_line(runs_file(), {"at": int(wall()), "task": task, "ok": out.ok, "why": out.why[:WHY_MAX], "steps": out.steps,
+                              "tools": out.tools, "tokens_in": out.tokens["input"], "tokens_out": out.tokens["output"],
+                              "seconds": round(out.seconds, 1), "wait_seconds": round(out.waited, 1),
+                              "run_seconds": round(max(out.seconds - out.waited, 0.0), 1)}, "runs_not_written")
+
+
+def append_line(path: Path, record: dict, failed: str) -> None:
+    """One JSON line at the end of a log in the state directory, rotated at RUNS_MAX with one old file. `failed`: the
+    log event when it cannot be written; it never raises for that."""
+    line = json.dumps(record) + "\n"
     try:
         try:
             if path.stat().st_size >= RUNS_MAX:
@@ -396,7 +401,7 @@ def record_run(task: str, out: Outcome, *, wall: Callable[[], float] = time.time
         with os.fdopen(fd, "a") as f:
             f.write(line)
     except OSError as e:
-        log.event("runs_not_written", error=type(e).__name__)
+        log.event(failed, error=type(e).__name__)
 
 
 def _size(messages: list[dict]) -> int:
