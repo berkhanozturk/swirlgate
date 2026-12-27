@@ -42,7 +42,8 @@ stored. Per incident it keeps:
   grown;
 - `judged`: the shape of the evidence the model saw at its verdict (per code: the SIDs and addresses named, and the
   largest count), and `repeats`, `repeat_first`, `repeat_at`: how many times that same evidence came again after the
-  incident closed (see "Repeats" below).
+  incident closed (see "Repeats" below);
+- `times`: when its evidence began, was seen, judged and acted on (timing.py), each written once.
 The book's `defense` record (the mode the last round left, when defense began and was last renewed, when that was
 written) makes a restart in defense not an "entering defense" (pipeline.py). The file is written atomically: temp
 file, 0640, chowned to the agent's user when root writes it, rename. A missing or corrupt file is an empty book."""
@@ -55,7 +56,7 @@ import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import boxclock, log, paths
+from . import boxclock, log, paths, timing
 from .loop import shorten as _short
 from .signals import Signal
 
@@ -205,6 +206,8 @@ class Incident:
     tester: bool = False
     # Its host is a protected host (by address, or by MAC as the firewall marks it): no rule acts on it
     protected_src: bool = False
+    # Its moments from the first evidence to the first action (timing.py); None: a book of an agent that kept none
+    times: dict | None = None
 
     @property
     def spared(self) -> bool:
@@ -852,6 +855,8 @@ class Book:
                     continue                # evidence already seen opens nothing (a closed incident stays closed)
                 inc = Incident(self._new_id(now), sig.host, now, now)
                 inc.prior_round = self.last_round       # the round before the one that opened it
+                inc.times = timing.begin([getattr(s, "at", None) for s in signals if s.host == sig.host and getattr(s, "fresh", True)],
+                                         fw_now)
                 self.incidents[inc.id] = inc
             if fresh:                       # only new evidence moves the last-signal time
                 inc.last_at = max(inc.last_at, now)
@@ -946,6 +951,7 @@ class Book:
         merged = others[:take]
         if noise is None:
             noise = Incident(self._new_id(now), NOISE_HOST, min(i.opened_at for i in merged), now)
+            noise.times = timing.merged([i.times for i in merged])
             self.incidents[noise.id] = noise
         for inc in merged:
             for code, weight in inc.codes.items():
@@ -1012,7 +1018,7 @@ class Book:
                                "was_spared": i.was_spared, "fw_spared": i.fw_spared,
                                "timed": i.timed, "judged": i.judged, "split": i.split, "repeats": i.repeats,
                                "repeat_first": i.repeat_first, "repeat_at": i.repeat_at,
-                               "repeat_seen": i.repeat_seen}
+                               "repeat_seen": i.repeat_seen, "times": i.times}
                               for i in sorted(keep, key=lambda i: i.opened_at)]}
 
     def save(self, path: Path | None = None) -> None:
@@ -1200,6 +1206,7 @@ def _from_row(row) -> Incident | None:
         inc.defense_score = ds if isinstance(ds, int) and not isinstance(ds, bool) and ds >= 0 else None
         first = row.get("first_failed_at")
         inc.first_failed_at = float(first) if _num(first) else (inc.failed_at if inc.failures else None)
+        inc.times = timing.clean(row.get("times"))
         return inc
     except (KeyError, TypeError, ValueError, OverflowError):
         return None

@@ -1,0 +1,83 @@
+"""How long an incident took: from its first evidence to the action.
+
+An incident keeps five moments in `Incident.times`, whole seconds on the firewall's clock (fwclock.py), because the
+first (the evidence) and the last (the action) are the firewall's own stamps:
+
+- `evidence_at`  the earliest evidence time of the signals that opened it; the poll's time when none has one
+- `seen_at`      the poll round that made its first signal
+- `triage_at`    its first triage got the model slot
+- `verdict_at`   the first verdict was stored
+- `acted_at`     the first action for it started, with `acted_by` ("rule" or "model") and `acted_kind`
+
+Each is written once and never moved: `Incident.evidence_at` and `code_at` follow the newest evidence and answer another
+question (is it newer than a person's decision?). A moment that did not come is absent. `times` is None for an incident
+from a book of an agent that did not keep them, and stays None: a time made up afterwards would be measured from
+nothing."""
+from __future__ import annotations
+
+import math
+
+MOMENTS = ("evidence_at", "seen_at", "triage_at", "verdict_at", "acted_at")
+KINDS = ("isolate_device", "block_ip")
+FUTURE_S = 300          # a stamp this far ahead of the firewall's clock is not believed (as incidents.Book.add)
+
+
+def _num(v) -> bool:
+    try:
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    except OverflowError:
+        return False
+
+
+def begin(evidence, seen_at: float) -> dict:
+    """The times of an incident that opens now. `evidence`: the firewall's times of its first signals (None among them:
+    not known). A stamp a little ahead of the poll is the two clocks' difference, so evidence is never later than the
+    round that saw it."""
+    ats = [a for a in evidence if _num(a) and 0 < a <= seen_at + FUTURE_S]
+    seen = int(seen_at)
+    return {"evidence_at": min(int(min(ats)), seen) if ats else seen, "seen_at": seen}
+
+
+def merged(parts) -> dict | None:
+    """The times of an incident that several others were merged into: seen first when the first of them was. What was
+    judged or started before the merge was measured from their own evidence and stays with them."""
+    have = [t for t in parts if t]
+    if not have:
+        return None
+    return {key: min(t[key] for t in have) for key in ("evidence_at", "seen_at")}
+
+
+def mark(inc, moment: str, at) -> None:
+    """Write one moment, the first time only."""
+    if inc.times is not None and moment not in inc.times and _num(at):
+        inc.times[moment] = int(at)
+
+
+def acted(inc, by: str, kind: str, at) -> None:
+    """The incident's first action: `at` is its start on the firewall's clock, or None when the firewall's answer does
+    not tell it (the action is noted without a time, and a later one is not taken for the first)."""
+    if inc.times is None or "acted_by" in inc.times or kind not in KINDS:
+        return
+    inc.times.update({"acted_by": "model" if by == "model" else "rule", "acted_kind": kind})
+    mark(inc, "acted_at", at)
+
+
+def started_at(answer, minutes: int):
+    """When the action of an act tool's answer started: the answer gives its end and its length, no start. None when it
+    does not give them."""
+    if not isinstance(answer, dict) or not _num(answer.get("expires_at")):
+        return None
+    length = answer.get("minutes", minutes)
+    return answer["expires_at"] - length * 60 if _num(length) else None
+
+
+def clean(raw) -> dict | None:
+    """The stored times of one incident, or None (none kept, or damaged)."""
+    if not isinstance(raw, dict) or not _num(raw.get("evidence_at")) or not _num(raw.get("seen_at")):
+        return None
+    out = {key: int(raw[key]) for key in MOMENTS if _num(raw.get(key))}
+    if raw.get("acted_by") in ("rule", "model") and raw.get("acted_kind") in KINDS:
+        out.update({"acted_by": raw["acted_by"], "acted_kind": raw["acted_kind"]})
+    else:
+        out.pop("acted_at", None)
+    return out
