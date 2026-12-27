@@ -151,6 +151,9 @@ def register(app: FastAPI) -> None:
                 audit.record(conn, actor, "brain.config", "")
             return
         if spec is not None and not spec.available(client):          # no group in this mode / scope
+            if spec.granted(client):                   # an act tool of the brain's its agent is too old for
+                brain_act.refuse(conn, actor, tool, "agent", mcp.tool_too_new(spec, client))
+                return
             if client.kind == "brain" and spec.act:
                 brain_act.refuse(conn, actor, tool, "group", f"needs the group {spec.needs}")
                 return

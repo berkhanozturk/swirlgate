@@ -27,8 +27,44 @@ def norm_addr(value) -> str | None:
 
 
 def norm_target(value) -> str | None:
-    """A MAC or an address, normalised; anything else (a prefix, a name) is None."""
-    return norm_mac(value) or norm_addr(value)
+    """A MAC, an address or a closed path (`pair_ends`), normalised; anything else (a prefix, a name) is None."""
+    return norm_mac(value) or norm_addr(value) or norm_pair(value)
+
+
+def pair_ends(value) -> tuple[str, str] | None:
+    """The (inside, outside) ends of a `block_pair` target in its one written form, the firewall's: `<inside>,<outside>`,
+    an address, and an address or a prefix of the same family. None for anything else."""
+    parts = value.split(",") if isinstance(value, str) else []
+    if len(parts) != 2:
+        return None
+    try:
+        inside, outside = ipaddress.ip_address(parts[0].strip()), ipaddress.ip_network(parts[1].strip(), strict=False)
+    except ValueError:
+        return None
+    if inside.version != outside.version:
+        return None
+    return str(inside), str(outside.network_address if outside.prefixlen == outside.max_prefixlen else outside)
+
+
+def norm_pair(value) -> str | None:
+    ends = pair_ends(value)
+    return ",".join(ends) if ends else None
+
+
+def norm_as(kind: str, value) -> str | None:
+    """`value` as a target of an action of this kind, normalised, or None when it cannot be one."""
+    return {"isolate_device": norm_mac, "block_pair": norm_pair}.get(kind, norm_addr)(value)
+
+
+def names_of(value) -> set[str]:
+    """Every name a target stands for: itself, and of a closed path both of its ends."""
+    return ({norm_target(value)} | set(pair_ends(value) or ())) - {None}
+
+
+def shown(target: str) -> str:
+    """A target in a sentence ("blocked traffic between A and B"): a MAC and an address as they are."""
+    ends = pair_ends(target)
+    return f"traffic between {ends[0]} and {ends[1]}" if ends else target
 
 
 _UNANSWERED: dict[str, float] = {}      # address -> when the firewall's probe of it got no answer

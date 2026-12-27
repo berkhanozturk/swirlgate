@@ -93,7 +93,7 @@ def make_cfg(extra=""):
 
 
 def brain_client(cfg, mode="defense", name="test"):
-    return Client(1, name, "brain", kind="brain", mode=mode, groups=brain.groups_for(cfg, mode))
+    return Client(1, name, "brain", kind="brain", mode=mode, groups=brain.groups_for(cfg, mode), agent_version="0.0.67")
 
 
 def make_ctx(conn, cfg, client, priv_, clock=None):

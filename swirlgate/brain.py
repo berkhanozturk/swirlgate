@@ -218,9 +218,10 @@ def client_for(conn: sqlite3.Connection, authorization: str | None, peer: str | 
         row = get(conn)
     if not row["online"]:                     # switched offline: the heartbeat tool and nothing else
         return Client(row["id"], row["name"], "brain", kind="brain", mode=row["mode"], groups=frozenset(),
-                      online=False), None
+                      online=False, agent_version=row["agent_version"]), None
     return Client(row["id"], row["name"], "brain", kind="brain", mode=row["mode"],
-                  groups=groups_for(cfg, row["mode"]), incident_reads=cfg.brain.incident_reads is True), None
+                  groups=groups_for(cfg, row["mode"]), agent_version=row["agent_version"],
+                  incident_reads=cfg.brain.incident_reads is True), None
 
 
 def groups_for(cfg: config.Config, mode: str) -> frozenset[str]:

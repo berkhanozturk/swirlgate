@@ -12,12 +12,13 @@ from swirlagent import defense
 
 HOST = "192.0.2.10"
 MAC = "02:00:5e:00:53:10"
-ALL = {"block_ip", "isolate_device"}
+ALL = {"block_ip", "isolate_device", "block_pair"}
 
 
 def test_the_rules_in_the_order_they_answer():
     assert [name for name, _ in defense.CHECK_RULES] == [
-        "not_granted", "limit", "minutes", "held", "conflict", "not_seen", "not_an_address", "covered"]
+        "not_granted", "limit", "minutes", "held", "conflict", "not_seen", "not_an_address", "not_a_path",
+        "covered"]
 
 
 def test_a_rule_name_is_used_once_and_every_rule_is_a_function():
@@ -42,12 +43,13 @@ def test_check_walks_the_list_in_order_and_stops_at_the_first_reason(monkeypatch
     seen.clear()
     monkeypatch.setattr(defense, "CHECK_RULES", tuple(spy(n, "x") for n, _ in defense.CHECK_RULES if n != "held"))
     assert defense._check(p, ALL, set(), {HOST}, {MAC}, 0) is None
-    assert seen == ["not_granted", "limit", "minutes", "conflict", "not_seen", "not_an_address", "covered"]
+    assert seen == ["not_granted", "limit", "minutes", "conflict", "not_seen", "not_an_address", "not_a_path", "covered"]
 
 
 @pytest.mark.parametrize("kind, target, tripped", [
     ("isolate_device", MAC, {"not_granted", "held", "not_seen", "covered"}),
     ("block_ip", "198.51.100.7", {"not_granted", "not_an_address", "covered"}),
+    ("block_pair", f"{HOST},198.51.100.7", {"not_granted", "held", "not_a_path", "covered"}),
 ])
 def test_a_rule_answers_only_for_its_kind(kind, target, tripped):
     """Nothing is granted or seen and the target is covered and held: every rule that can trip does, and the rules of

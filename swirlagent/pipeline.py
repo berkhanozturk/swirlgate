@@ -207,7 +207,7 @@ class Permit:
             or (mode == "defense" and self.raise_defense)
 
     def may_act(self, target) -> bool:
-        return self.act and (defense.norm_target(target) or target) not in self.released
+        return self.act and not (defense.names_of(target) or {target}) & self.released
 
     def why_act(self, target) -> str:
         return (self.why or self.status) if not self.act else defense.PERSON_RELEASED
@@ -1422,7 +1422,8 @@ class Pipeline:
         for inc in self.book.incidents.values():
             if not inc.is_open(now) or inc.tester or inc.protected_src or inc.person_hold or inc.evidence_at is None:
                 continue
-            entries = [e for e in inc.not_done if defense.person_should(e) or defense.mode_gated(e)]
+            entries = [e for e in inc.not_done if (defense.person_should(e) or defense.mode_gated(e))
+                       and e.get("kind") != "block_pair"]           # a path left open is not a device that is free again
             if not entries or defense.isolating(inc, now) or defense.still_running(inc, now):
                 continue
             first = self._fw(inc.opened_at)             # the incident's start, on the firewall's clock
@@ -1518,7 +1519,7 @@ class Pipeline:
             # The incident's device truly held now (an isolation of the MAC behind its address, a person's own say) is nobody's
             # job, neither under that MAC nor under its address.
             gone = {defense.norm_mac(hold.get("target")), host} - {None}
-            held = [e for e in held if defense.norm_target(e.get("target")) not in gone]
+            held = [e for e in held if not defense.names_of(e.get("target")) & gone]
             defense.note_hold(inc, hold, now)
         log.event(event, incident=inc.id, held=len(held))
         if named and not held and not inc.held_told:
@@ -1532,7 +1533,7 @@ class Pipeline:
                            "usual.")
         if held and not inc.held_told:
             inc.held_told = True
-            what = "; ".join(f"{e['kind']} {e['target']}" for e in held[:3])
+            what = "; ".join(defense.asked(e["kind"], e["target"]) for e in held[:3])
             when = defense.when_text(at)       # with its date
             # Say what is true of this path and this mode; a time the brain cannot tell is never worded as "older".
             second_look = event == "second_look_held_by_person"
@@ -1552,9 +1553,8 @@ class Pipeline:
                            + f" New evidence from {inc.host} is acted on as usual.",
                            # In the isolate budget, so the firewall refuses it while that device is truly held (where the agent cannot
                            # read the tie itself).
-                           about={"isolate": defense.norm_target(held[0]["target"])} if defense.norm_target(
-                               held[0]["target"]) else None, plain_on_dup=True,
-                           device=defense.norm_target(held[0]["target"]))
+                           about=verdicts._isolate_about(held[:1]), plain_on_dup=True,
+                           device=verdicts._device(inc, held[:1]))
 
     def _say_unsure(self, inc, where: str) -> None:
         """Once per incident, that a person's decision held because the evidence's time cannot be told."""
@@ -1901,6 +1901,7 @@ class Pipeline:
             log.event("triage_failed", why=out.why)
             return self._no_verdict(channel, inc, mode, now, verdicts.cause_of(out.why))
         if owed is None:
+            inc.saw_peers(out.peers)
             self.book.mark_triaged(inc.id, out.answer, now)        # the verdict is stored before anything is done
             inc.judged = self._shown.pop(inc.id, {})               # what it was given its verdict on
             timing.mark(inc, "verdict_at", self._fw(self._seen_at(now)))
@@ -1929,8 +1930,8 @@ class Pipeline:
         answer = defense.keep_rule(inc, out.answer, mode)
         released = permit.released                      # the device's release, from any incident
         released_only = bool(released) and bool(defense.proposals(answer)) and all(
-            (defense.norm_target(p.target) or p.target) in released
-            or defense.norm_target(p.target) == defense.norm_target(inc.host) for p in defense.proposals(answer))
+            (defense.names_of(p.target) or {p.target}) & (released | {defense.norm_target(inc.host)})
+            for p in defense.proposals(answer))
         if released_only:
             # Every action it wants is on the device a person released for this incident, and nothing newer came (else the
             # release would have re-armed it): the person's decision stands: no raise, no action, no "NOT isolated"; the
@@ -2248,7 +2249,7 @@ class Pipeline:
                 continue
             kind = row.get("kind")
             mine = [p for p in props if p.kind == kind]
-            target = defense.norm_mac(row.get("target")) if kind == "isolate_device" else defense.norm_addr(row.get("target"))
+            target = defense.norm_as(kind, row.get("target"))
             if (answer is not None and not mine) or kind not in defense.ACT_KINDS or target is None:
                 continue
             made, ends = row.get("created_at"), row.get("expires_at")
@@ -2263,7 +2264,7 @@ class Pipeline:
                      "released": False, **({"hold": "open"} if hold else {})})
             timing.acted(inc, by, kind, made)
             inc.defense = True
-            inc.note(at, f"{defense.VERB[kind]} {target} for {minutes} min (action {row['id']}), found in the "
+            inc.note(at, f"{defense.VERB[kind]} {defense.shown(target)} for {minutes} min (action {row['id']}), found in the "
                          "firewall's list after the answer was lost")
             log.event("owed_action_adopted", incident=inc.id, action=row["id"])
 
@@ -2315,7 +2316,7 @@ class Pipeline:
     def _tell_rule_done(self, channel, inc, did: list, now: float) -> None:
         """The rule acted and the link dropped before its own message went: one message, in fixed words, of what was
         done."""
-        done = "; ".join(f"{defense.VERB.get(a['kind'], a['kind'])} {a['target']} for {a['minutes']} min"
+        done = "; ".join(f"{defense.VERB.get(a['kind'], a['kind'])} {defense.shown(a['target'])} for {a['minutes']} min"
                          + (f" (action {a['id']})" if a.get("id") else "") for a in did)
         text = (f"Rule {defense.rule_name(inc)} acted for {inc.host}: {done}. The connection to the firewall dropped while it "
                 f"was acting, so this message came when the connection was back. {verdicts._signals_text(inc)}. "
@@ -2340,7 +2341,7 @@ class Pipeline:
                    f"{owed.get('device')} the verdict was about")
         running = defense.still_running(inc, now)
         did = [a for a in inc.acted[owed["n"]:] if a["by"] == "model"]
-        lines = [f"Done: {defense.VERB.get(a['kind'], a['kind'])} {a['target']} for {a['minutes']} min"
+        lines = [f"Done: {defense.VERB.get(a['kind'], a['kind'])} {defense.shown(a['target'])} for {a['minutes']} min"
                  + (f" (action {a['id']})" if a.get("id") else "") for a in did]
         undone = []
         for p in defense.proposals(answer):
@@ -2562,7 +2563,7 @@ class Pipeline:
         written from reads before the rule acted, unless it acted `before_call`. Where they stand is not said: a
         report has them first and a message last."""
         verb = defense.VERB.get(a["kind"], a["kind"])
-        return (f"Done: {verb} {a['target']} for {a['minutes']} min" + (f" (action {a['id']})" if a.get("id") else "")
+        return (f"Done: {verb} {defense.shown(a['target'])} for {a['minutes']} min" + (f" (action {a['id']})" if a.get("id") else "")
                 + (", by the rule before the model was asked; where the model's words" if before_call else
                    ", by the rule while the model was answering; the model read the firewall before that, so where its words")
                 + " say otherwise, this line is what happened.")
@@ -2767,8 +2768,7 @@ class Pipeline:
             return mode, lines, answer
         if backstop._model_acts(inc, answer, mode, defense.host_tie(channel, inc.host)):
             return mode, lines, answer
-        said = f"{answer['verdict']}, {answer['severity']}, " + ("no action" if not answer.get("actions") else
-                                                                 "no action the agent carries out")
+        said = defense.said_of(answer)
         setting = getattr(self.model_state, "fallback", None)
         before = mode
         had = {id(a) for a in inc.acted}

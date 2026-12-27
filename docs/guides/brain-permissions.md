@@ -432,6 +432,9 @@ the tool at all.
 | `action_release` | `block` or `isolate` | Ends early an action **the brain itself started**, with a reason. An action a person started is refused. |
 | `maintain` | `maintain` | One of three chores: refresh the DNS block lists, refresh the block feeds, refresh the update lists. The same as the console's buttons. |
 
+`block_pair` and `action_extend` are there only for an agent (`swirlagent`) of version 0.0.67 or newer: an older one does not
+know them and would hand them to its model, so the firewall neither lists them to it nor takes a call.
+
 ### The limits
 
 - **A rate.** At most `actions_per_hour` (1-200, default 20) blocks and isolations in any rolling hour.
@@ -548,7 +551,7 @@ name and client id keep coming back on new MACs, isolate by hand and look for th
     A refused call is not also an `mcp.call.<tool>` row; a successful one is,
   every time.
 
-    The rules are `group` (the mode does not grant it), `arguments` (a bad shape, a missing or too long
+    The rules are `group` (the mode does not grant it), `agent` (the agent's version is too old for the tool), `arguments` (a bad shape, a missing or too long
   reason, an unknown task), `lifetime` (above `max_action_minutes`), `limit` (the hourly rate), `tester` (a
   declared tester, or the other half of its device by its lease), `protected`
   (the engine refused the target; the list itself is not repeated to the brain), `engine` (any other

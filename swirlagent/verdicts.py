@@ -17,6 +17,8 @@ from contextlib import contextmanager
 from . import defense, hold, log, notices, reports
 from .loop import quoted, shorten
 from .channel import ToolRefused
+from .device import pair_ends
+from .incidents import action_target
 
 MODE_ORDER = ("management", "monitoring", "defense")
 QUIET_S = 3600
@@ -75,15 +77,17 @@ def _device(incident, undone: list) -> str | None:
     """The device a NOT-done message is about, for the firewall to name by MAC: the first undone
     target that is a MAC or an address, else the incident's host."""
     about = _isolate_about(undone)
-    return about["isolate"] if about else defense.norm_target(incident.host)
+    path = next((ends for e in undone if isinstance(e, dict) and (ends := pair_ends(e.get("target")))), None)
+    return about["isolate"] if about else path[0] if path else defense.norm_target(incident.host)
 
 
 def _isolate_about(undone: list) -> dict | None:
     """The first undone target that is a MAC or an address, as `about`; none (a model's target that is
-    neither): no `about`, an ordinary message, never a refusal the firewall would count as steering."""
+    neither): no `about`, an ordinary message, never a refusal the firewall would count as steering. Nor for a path that
+    was not closed: that says nothing of the device as a whole, and must not stand for a later message about it."""
     for e in undone:
         target = defense.norm_target(e.get("target")) if isinstance(e, dict) else None
-        if target:
+        if target and e.get("kind") != "block_pair":
             return {"isolate": target}
     return None
 
@@ -160,7 +164,7 @@ def once_held(lines: list) -> list:
     return out
 
 
-DONE_RE = re.compile(r"Done: \S+ (\S+) for \d+ min(?: \(action (\d+)\))?")
+DONE_RE = re.compile(r"Done: \S+ (traffic between \S+ and \S+|\S+) for \d+ min(?: \(action (\d+)\))?")
 
 
 def once_done(lines: list) -> list:
@@ -193,7 +197,7 @@ def tell_rest(channel, incident, refusal: str | None, undone: list, tail=()) -> 
     if defense.norm_target(incident.host) in gone:
         gone |= defense.device_names_of(incident)           # the host held: under every name the brain knows it
         defense.forget_held_no_mac(incident, m)             # its "MAC not known" was not its state
-    rest = [e for e in undone if defense.norm_target(e.get("target")) not in gone]
+    rest = [e for e in undone if not defense.names_of(e.get("target")) & gone]
     if not rest:
         return []
     alone = len({defense.norm_mac(e.get("target")) for e in rest} - {None}) <= 1
@@ -313,7 +317,7 @@ def with_verdict(channel, incident, answer: dict, current: str, action_lines: li
         lines.extend(action_lines)
     elif answer.get("actions"):
         lines.append("Proposed (not executed): " + "; ".join(
-            f"{a['kind']} {a['target']} for {a['minutes']} min" for a in answer["actions"]))
+            f"{defense.asked(a['kind'], str(action_target(a)))} for {a['minutes']} min" for a in answer["actions"]))
     if undone:
         # The decisive words come first, because the notification is cut at 1000 characters: what was not done, then what
         # was, then the model's words.

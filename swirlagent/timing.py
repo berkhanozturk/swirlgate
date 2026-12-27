@@ -31,8 +31,8 @@ from pathlib import Path
 from . import loop, paths
 
 MOMENTS = ("evidence_at", "seen_at", "triage_at", "verdict_at", "acted_at")
-KINDS = ("isolate_device", "block_ip")
-NOUN = {"isolate_device": "isolation", "block_ip": "block"}
+KINDS = ("isolate_device", "block_ip", "block_pair")
+NOUN = {"isolate_device": "isolation", "block_ip": "block", "block_pair": "block of one path"}
 BY = {"rule": "by the rule", "model": "by the model's verdict"}
 PARTS = ("seen", "triage", "verdict", "action")         # MOMENTS after the evidence, as `seconds` names them
 JITTER_S = 3            # the offset between the clocks is followed only from about this on (fwclock.py)

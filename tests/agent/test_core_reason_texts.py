@@ -71,6 +71,16 @@ CONSTANTS = {
     (defense, "NOTIFY_ONLY_WHY"): 'the rule only notifies ([brain] fallback = "notify")',
     (defense, "NOT_DONE_TAIL"): "a person should isolate it",
     (defense, "OTHER_TAIL"): "a person should look at it",
+    (defense, "PATH_TAIL"): "a person should block it, or isolate the device",
+    (defense, "NOT_A_PATH"): "not a path of this incident: ",
+    (defense, "PAIR_WITH_ISOLATE"): "already covered: the same verdict isolates its device, and one device gets one action",
+    (defense, "OUTSIDE_SPARED"): {
+        calibration.TESTER_WHY: "its outside end is a declared tester ([actions] testers): never a target",
+        calibration.PROTECTED_WHY: "its outside end is a protected host ([actions] protected): never a target"},
+    (defense, "PATH_SPARED_WHY"): {
+        "protected": "one of its two ends is protected ([actions] protected, or an address the box itself needs), so the "
+                     "firewall refused it",
+        "tester": "one of its two ends is a declared tester ([actions] testers), so the firewall refused it"},
     (defense, "HELD_TAIL"): ": nothing more to do while it runs.",
     (defense, "CEILING_HELD"): "[brain] may_enter is ",
     (defense, "MAY_ENTER_REFUSED"): "the brain may not enter ",
@@ -128,6 +138,9 @@ REASONS = [
     (calibration.PROTECTED_WHY, False, True, False, None, None, None),
     (defense.NOTIFY_ONLY_WHY, True, False, False, None, None, None),
     (defense.DEVICE_ISOLATED.format(mac=MAC), False, True, False, None, None, None),
+    (defense.PAIR_WITH_ISOLATE, False, True, False, None, None, None),
+    *((why, False, True, False, None, None, None) for why in defense.OUTSIDE_SPARED.values()),
+    (defense.NOT_A_PATH + "its inside end is not the address of the incident's host", False, False, False, None, None, None),
     ("something nobody wrote a predicate for", False, False, False, None, None, None),
     ("", False, False, False, None, None, None),
 ]
