@@ -17,7 +17,7 @@ rule acts from `without_verdict` (before any verdict, as a hold, where ruleshold
 urgent notification of its own ("the rule for attacks on protected hosts acted on <host>"), at most once per
 incident (`Incident.protected_rule`). With `[brain] fallback = "notify"` it only notifies that a person should
 isolate the host. A verdict that comes later for the same incident does not take the rule again; a later
-`false_alarm` releases only the model's own actions."""
+`false_alarm` releases only the model's own actions, and this rule's hold runs out."""
 from __future__ import annotations
 
 from . import calibration, defense, log, triage, verdicts

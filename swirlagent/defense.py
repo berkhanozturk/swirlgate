@@ -30,7 +30,7 @@ Entering, staying, leaving (`Pipeline._defense_round` and `Defense.hold`, once p
   monitoring, "quiet for 20 minutes". The firewall's own clock ends defense anyway if renewals stop;
 - leaving defense releases nothing: actions run out on their own time. One is released early only when a later
   triage of the same incident says `false_alarm`, and only one the model started (a rule's action stays for a
-  person): `action_release`, then a warn notification "released: it was a false alarm".
+  person, but for its five-minute hold: ruleshold.py): `action_release`, then a warn notification "released: it was a false alarm".
 
 The fallback (`Defense.fallback`): when the model gives no verdict (none set, down, a failed task) for an incident
 that holds `ids.severe` and either `ids.spread` or `zeek.scan` for the same inside host, the one case a rule acts. With `act` (the
@@ -41,7 +41,7 @@ default):
 - one urgent notification says what the rule did and that no model looked.
 With `notify`: only an urgent "a person should isolate <host> (MAC …)". The rule acts at most once per incident. A
 model that answers later neither repeats the action (it is covered) nor undoes it (a false alarm releases only the
-model's own actions, and a verdict for that incident does not lower the mode). A declared tester never takes the
+model's own actions and a rule's five-minute hold, and a verdict for that incident does not lower the mode). A declared tester never takes the
 rule: its incident is reported, nothing more. The notification says what happened to the model (`cause`), its
 title names the rule, and the incident counts as a defense incident only once defense was entered or an action ran.
 
@@ -566,7 +566,7 @@ def rule_took(incident, kinds=("rule", "calibration")) -> bool:
 
 def hold_reason(what: str, model: bool) -> str:
     """The reason of a rule's hold, which the firewall's own message shows the owner. `model`: one is there to ask."""
-    return f"{HOLD_HEAD} ({what}) while the model looks; its verdict follows and lengthens the hold or lets it run out" \
+    return f"{HOLD_HEAD} ({what}) while the model looks; its verdict decides how the hold ends" \
         if model else f"{HOLD_HEAD} ({what}); no model can look at it now, and without a verdict the hold is lengthened"
 
 
@@ -1840,7 +1840,8 @@ class Defense:
 
     def release_false_alarm(self, channel, incident, now: float) -> list[str]:
         """A later triage said `false_alarm`: release what the model started for this incident and still runs.
-        A rule's action is not the model's to undo: it stays until it ends or a person releases it."""
+        A rule's action is not the model's to undo: it stays until it ends or a person releases it (a rule's
+        five-minute hold has its own ending, ruleshold.py)."""
         todo = [a for a in incident.acted if a["by"] == "model" and not a["released"] and a["id"]
                 and now < a["at"] + a["minutes"] * 60]
         if not todo:
