@@ -7950,9 +7950,10 @@ PY
     ok "and sees the model" "wait_for 90 model_answers"
     brain_set_mode monitoring
     sleep 35
+    S1T=$(date +%s)
     scan c_srv1 192.168.30.
     ok "the host is isolated" "wait_for 180 \"in_set act_isolate $S1MAC\""
-    W="action = 'action.extend' AND lower(detail) LIKE lower('%$S1MAC%')"
+    W="action = 'action.extend' AND lower(detail) LIKE lower('%$S1MAC%') AND at >= $S1T"     # this run's row
     ok "and the verdict has set when that ends" "wait_for 60 audited"
     # c_srv1 (lan4) and c_srv2 (lan5) are two ports of br-srv: bridged, never through the inet table
     ok "its MAC is in the bridge table's act_isolate too" "nft list set bridge swirlgate act_isolate | grep -qiw $S1MAC"
@@ -8083,9 +8084,8 @@ PY
     scan c_srv2 192.168.30.
     ok "another host $RIP is isolated before the model has answered" "held_before_the_answer '$RIP' $RMAC"
     REXP=$(action_of $RMAC); REXP=${REXP#* }
-    W="action = 'action.extend' AND actor = 'brain:local' AND detail LIKE '%$RMAC%'"
+    W="action = 'action.extend' AND actor = 'brain:local' AND detail LIKE '%$RMAC%' AND at >= ${H0%.*}"     # this run's row
     ok "a real verdict lengthens it" "wait_for 90 audited"
-    # The audit row can be read a moment before the ledger's new end: hence the wait.
     ok_saw "to a later end" "wait_for 10 '[ \"\$(brain_db \"SELECT expires_at FROM actions WHERE lower(target) = \\\"$RMAC\\\"\")\" -gt $REXP ]'" \
         "echo 'the end before: $REXP'; brain_db \"SELECT group_concat(id || ' ' || created_at || ' ' || expires_at, '; ') FROM actions WHERE lower(target) = '$RMAC'\""
     eq "one action, not two" "rows_of $RMAC" 1
