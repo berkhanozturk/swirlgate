@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 from swirlgate import actions, addon_summary, brain_act, brain_reports, mcp
+from swirlgate.addons import zeek_conns
 
 SOURCE = Path(mcp.__file__).read_text()
 
@@ -23,6 +24,11 @@ CONSTANTS = {
     "mcp.EVENTS_MAX": mcp.EVENTS_MAX,
     "mcp.ACTIONS_ENDED": mcp.ACTIONS_ENDED,
     "mcp.COUNTER_DEVICES": mcp.COUNTER_DEVICES,
+    "mcp.HOST_ALERTS": mcp.HOST_ALERTS,
+    "mcp.HOST_CALLS": mcp.HOST_CALLS,
+    "mcp.HOST_MINUTES": mcp.HOST_MINUTES,
+    "mcp.HOST_MINUTES_MAX": mcp.HOST_MINUTES_MAX,
+    "zeek_conns.PEERS": zeek_conns.PEERS,
     "mcp.NEIGHBOURS_MAX": mcp.NEIGHBOURS_MAX,
     "brain_reports.PER_HOUR": brain_reports.PER_HOUR,
     "brain_reports.KEEP": brain_reports.KEEP,

@@ -401,7 +401,7 @@ def test_counters_top_20_devices_and_the_sample_time(tmp_path):
 
 
 def test_the_alerts_group_and_the_traffic_tool_by_scope():
-    assert {t.name for t in mcp.TOOLS if t.group == "alerts"} == {"alerts", "scans", "events", "actions"}
+    assert {t.name for t in mcp.TOOLS if t.group == "alerts"} == {"alerts", "scans", "events", "actions", "host_view"}
     assert [t.group for t in mcp.TOOLS if t.name == "counters"] == ["traffic"]
     assert not any(t.writes for t in mcp.TOOLS if t.group in ("alerts", "traffic"))
     assert {"alerts", "events", "actions", "counters"} <= {t.name for t in mcp.tools_for(Client(1, "x", "traffic"))}

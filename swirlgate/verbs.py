@@ -92,8 +92,12 @@ _ALL = (
     _ro("zeek-status", "Zeek node states and current log sizes"),
     # the brain's `alerts`: MINUTES (1-1440) and HOST (`any`)
     _ro("suricata-window", "the window's Suricata alerts as counted rows (HOST: any)", "MINUTES", "HOST"),
+    # `host_view`'s alerts: MINUTES (1-1440) and HOST, one address
+    _ro("suricata-host", "one address's Suricata alerts in the window: counts per rule and the newest rows", "MINUTES", "HOST"),
     # the brain's `scans` tool (the timer's file, 0640)
     _ro("zeek-scans", "per local origin, the last 10 minutes of connections to local hosts (counts, addresses)"),
+    # `host_view`'s connections: ADDRESS and MINUTES (1-60)
+    _ro("zeek-conns", "the connections one address started, from Zeek's log: totals and its outside peers", "ADDRESS", "MINUTES"),
     # root at a shell; the code on stdin, never argv
     Verb("suricata-source-secret", "store a rule source's secret code read from STDIN (NAME on argv, the code never)", argnames=("NAME",),
          stdin=STDIN_SECRET),

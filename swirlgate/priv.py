@@ -475,6 +475,14 @@ def main(argv: list[str] | None = None, paths: apply.Paths | None = None, run: a
             rank = None
         print(json.dumps(suricata_alerts.window(*parsed, rank=rank)))
         return 0
+    if verb == "suricata-host":
+        from swirlgate.addons import suricata_alerts
+        parsed = suricata_alerts.window_args(argv[1:])
+        if parsed is None or parsed[1] is None:
+            print(json.dumps({"error": "minutes: 1-1440, host: an address"}))
+            return 2
+        print(json.dumps(suricata_alerts.host_window(*parsed)))
+        return 0
     if verb == "zeek-status":
         from swirlgate.addons import zeek_status
         print(json.dumps(zeek_status.status(run)))
@@ -483,6 +491,21 @@ def main(argv: list[str] | None = None, paths: apply.Paths | None = None, run: a
         # The minute timer's window of inside connections per local origin (activity data: 0640).
         from swirlgate import addon_summary
         print(json.dumps(addon_summary.read_scans(paths.real(addon_summary.SCANS))))
+        return 0
+    if verb == "zeek-conns":
+        from swirlgate import config
+        from swirlgate.addons import suricata_alerts, zeek_conns
+        wanted = zeek_conns.main_args(argv[1:])
+        if wanted is None:
+            print(json.dumps({"error": f"an address, and minutes: 1-{zeek_conns.MINUTES_MAX}"}))
+            return 2
+        try:
+            inside = suricata_alerts.inside_networks(config.loads(paths.running.read_text())[0])
+        except (OSError, ValueError):
+            # without the networks every inside host would be called an outside peer
+            print(json.dumps({"error": "no applied configuration"}))
+            return 2
+        print(json.dumps(zeek_conns.origin(*wanted, inside, logs=paths.real(zeek_conns.ZEEK_LOGS))))
         return 0
     if verb in ("crowdsec-status", "crowdsec-capi-check"):
         from swirlgate.addons import crowdsec_status

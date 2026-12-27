@@ -5,7 +5,7 @@ from swirlgate import mcp_tokens
 from tests.web_util import env, viewer  # noqa: F401
 
 HEALTH = {"status", "doctor", "ipv6", "updates", "backup", "snapshots", "storage", "services", "uplink"}
-ALERTS = {"alerts", "scans", "events", "actions"}
+ALERTS = {"alerts", "scans", "events", "actions", "host_view"}
 
 
 def make(client, csrf, name="agent", scope="status"):

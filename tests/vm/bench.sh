@@ -125,7 +125,7 @@
 #                console's button does, from a package source under $BENCH, and off again at its end. A scripted model runs
 #                on c_spare, 192.168.70.6 on lan6. Where a suite counts what the brain does, it stops the agent's service
 #                and asks the console in its place: on the agent's socket, as its user, with its token.
-#   bench.sh brain        three parts (brain-pair, brain-act, brain-model run one alone), about twenty-five minutes. The
+#   bench.sh brain        four parts (brain-pair, brain-act, brain-model, brain-host-view run one alone), the first three about twenty-five minutes. The
 #                pairing: the brain switched on, its token in no database column and no audit row, the message about it; a heartbeat; status allowed, config not; three reads
 #                are one counted audit row; the service stopped: `silent` and the urgent message that says so, once; started:
 #                "back". `swirlgate brain offline`: only heartbeat is listed, a call is refused, no "silent" after three
@@ -143,6 +143,10 @@
 #                nothing else, by both layers and by the ruleset alone; a model on this box is refused; without a model it
 #                reaches nothing; an external address is one rule for that address and port (doctor says OK, then WARN); the
 #                model's key stays through a trial and a rollback and goes with a confirmed removal.
+#                One host's view (brain_host_view_test): Suricata and Zeek on, a client fetches a test URL: host_view shows
+#                the outside peer in `connections` and the alert row with its port and HTTP host name in `alerts`, names the
+#                groups the mode lacks, and the connection is still found once Zeek has rotated conn.log; an MCP token of
+#                scope `status` is refused the tool. Installs the two add-ons when they are not there, and removes them.
 #   bench.sh brain-agent  the agent at work. The first checkup within a minute and its notification; a spare unit
 #                (swirlgate-logtrim, failed through a /run drop-in) makes `swirlagent checkup` exit 2 with an urgent finding
 #                and exactly one new notification. A model applied is taken up without a hand; the checkup's summary is
@@ -7047,6 +7051,104 @@ PY
     echo "passed $PASS, failed $FAILS"; [ $FAILS -eq 0 ]
 }
 
+brain_host_view_test() {   # host_view on live logs: a client's fetch as a connection and as an alert row, a rotated conn.log, a token without the groups
+    echo "== host_view (Suricata and Zeek on, the suite asks in the agent's place)"
+    brain_needs || return 1
+    local SURI_HERE=1 ZEEK_HERE=1 RULES=/etc/swirlgate/suricata.local.rules ZCFG=/opt/zeek/etc/zeekctl.cfg OUT=$BENCH/host-view.json IP TOK since
+    addon_here() { /usr/sbin/swirlgate-priv addons | python3 -c 'import json, sys; sys.exit(not any(a["name"] == sys.argv[1] and a["installed"] for a in json.load(sys.stdin)["addons"]))' "$1"; }
+    addon_here suricata || SURI_HERE=0
+    addon_here zeek || ZEEK_HERE=0
+    ok "the suricata add-on is installed" "env -u PYTHONPATH swirlgate-priv addon-install suricata | grep -q '\"installed\": true'"
+    ok "the zeek add-on is installed" "env -u PYTHONPATH swirlgate-priv addon-install zeek | grep -q '\"installed\": true'"
+    teardown >/dev/null; setup >/dev/null; install_units
+    [ ! -e $RULES ] || cp -p $RULES $BENCH/local.rules.kept
+    printf 'alert http any any -> any any (msg:"swirlgate bench host view"; flow:to_server,established; http.uri; content:"/bench-host-view"; sid:9000301; rev:1;)\n' > $RULES
+    { cat $BENCH/bench.toml
+      printf '\n[suricata]\nenabled = true\nnetworks = ["home"]\n\n[zeek]\nenabled = true\nnetworks = ["home"]\n'
+      printf '\n[brain]\n\n[brain.grants]\nmanagement = ["health", "alerts", "traffic"]\n'; } > $BENCH/hostview.toml
+    systemctl stop swirlgate-suricata.service 2>/dev/null; rm -f /var/log/suricata/eve.json
+    since=$(date '+%Y-%m-%d %H:%M:%S')
+    if bench_toml_apply $BENCH/hostview.toml; then
+        systemctl restart swirlgate-dnsmasq.service; dhcp c_home >/dev/null 2>&1; IP=$(addr c_home)
+        ok "the client has a lease" "[ -n '$IP' ]"
+        ok_saw "the brain is switched on" brain_switch_on "cat $BENCH/brain-on.json"
+        ok "its agent has come up; its service stops, the suite asks in its place" "brain_beats 60 && systemctl stop swirlagent.service"
+        ok "Zeek runs with one worker" "zeek_up 1"
+        ok "suricata engine started" "wait_for 180 \"journalctl -u swirlgate-suricata --since '$since' --no-pager | grep -q 'Engine started'\""
+
+        echo "-- the client fetches a test URL outside"
+        mkdir -p $BENCH/empty
+        in_ up sh -c "cd $BENCH/empty; exec python3 -m http.server 8080 --bind 198.51.100.1 >/dev/null 2>&1" &
+        wait_for 10 "in_ c_home nc -z -w1 198.51.100.1 8080"
+        in_ c_home curl -s -m 5 -o /dev/null -H 'Host: files.bench.test' http://198.51.100.1:8080/bench-host-view
+        cat > $BENCH/host-view.py <<'PY'
+import json, sys
+out = json.load(sys.stdin)["result"]["structuredContent"]
+def rows():
+    return [r for r in out["alerts"]["rows"] if r["sid"] == 9000301 and r["direction"] == "from"
+            and r["peer"] == "198.51.100.1" and r["peer_port"] == 8080]
+checks = {
+    "peer": lambda: any(p["address"] == "198.51.100.1" and p["port"] == 8080 and p["bytes_out"] > 0 and p["bytes_in"] > 0
+                        for p in out["connections"]["outside"]),
+    "row": lambda: bool(rows()),
+    "name": lambda: any(r.get("http_host") == "files.bench.test" for r in rows()),
+    "groups": lambda: sorted(out["not_granted"]) == ["device", "dns"] and not {"device", "dns"} & set(out),
+}
+sys.exit(not checks[sys.argv[1]]())
+PY
+        # two seconds between the calls: a client has thirty a minute
+        view() { sleep 2; brain_call host_view "\"address\":\"$IP\",\"minutes\":15" | tee $OUT; }
+        ok_saw "the outside peer is in connections, with its port and bytes both ways" "wait_for 40 'view | python3 $BENCH/host-view.py peer'" "cat $OUT"
+        ok_saw "the alert is in alerts, from the client, with the peer's port" "wait_for 20 'view | python3 $BENCH/host-view.py row'" "cat $OUT"
+        ok_saw "the alert's own record carries the HTTP host name" "view | python3 $BENCH/host-view.py name" "cat $OUT"
+        ok_saw "device and dns, which the mode does not grant, are named and absent" "view | python3 $BENCH/host-view.py groups" "cat $OUT"
+        eq "an address outside is refused" "brain_try host_view '\"address\":\"198.51.100.1\"'" refused
+
+        echo "-- the same connection once conn.log was rotated"
+        cp -p $ZCFG $BENCH/zeekctl.cfg.kept
+        sed -i 's/^LogRotationInterval = .*/LogRotationInterval = 60/' $ZCFG
+        systemctl reset-failed swirlgate-zeek.service; systemctl restart swirlgate-zeek.service
+        ok "Zeek is back, rotating every minute" "zeek_up 1"
+        logged() { grep -qs '"id.resp_p":8080' /opt/zeek/logs/current/conn.log; }
+        in_ c_home curl -s -m 5 -o /dev/null http://198.51.100.1:8080/bench-rotated
+        ok "a new fetch is in the current conn.log" "wait_for 60 logged"
+        ok_saw "a minute later it is no longer there" "wait_for 120 '! logged'" "find /opt/zeek/logs /opt/zeek/spool -name 'conn*'"
+        ok_saw "the helper reads it from the newest rotated file" \
+           "swirlgate priv zeek-conns $IP 15 | python3 -c 'import json, sys; assert [p for p in json.load(sys.stdin)[\"peers\"] if p[\"port\"] == 8080]'" \
+           "swirlgate priv zeek-conns $IP 15; find /opt/zeek/logs /opt/zeek/spool -name 'conn*'"
+        cp -p $BENCH/zeekctl.cfg.kept $ZCFG
+
+        echo "-- a token of scope status"
+        token() { python3 - "$1" <<'PY'
+import sys
+from swirlgate import db, mcp_tokens
+c = db.connect()
+for t in mcp_tokens.all_tokens(c):
+    if t["name"] == "bench-host-view":
+        mcp_tokens.revoke(c, t["id"], actor="bench")
+if sys.argv[1] == "make":
+    print(mcp_tokens.create(c, "bench-host-view", "status", actor="bench"))
+PY
+        }
+        TOK=$(token make)
+        by_token() {   # tool, the arguments' JSON without its braces
+            printf 'Authorization: Bearer %s\n' "$TOK" | curl -sk -m 30 -H @- -H 'content-type: application/json' \
+                --data "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":{$2}}}" https://127.0.0.1:8443/mcp
+        }
+        ok "the control: it reads status" "by_token status '' | grep -q hostname"
+        ok "host_view is refused, for its scope" "by_token host_view '\"address\":\"$IP\"' | grep -q \"needs scope 'traffic'\""
+        token revoke
+        ok_saw "the brain is switched off" brain_switch_off "cat $BENCH/brain-off.json"
+        bench_toml_apply $BENCH/bench.toml
+    fi
+    [ ! -e $BENCH/zeekctl.cfg.kept ] || cp -p $BENCH/zeekctl.cfg.kept $ZCFG
+    if [ -e $BENCH/local.rules.kept ]; then cp -p $BENCH/local.rules.kept $RULES; else rm -f $RULES; fi
+    teardown >/dev/null
+    [ $SURI_HERE = 1 ] || env -u PYTHONPATH swirlgate-priv addon-remove suricata </dev/null >/dev/null
+    [ $ZEEK_HERE = 1 ] || env -u PYTHONPATH swirlgate-priv addon-remove zeek </dev/null >/dev/null
+    echo "passed $PASS, failed $FAILS"; [ $FAILS -eq 0 ]
+}
+
 brain_drill_test() {   # the drill — an inside host attacks, the brain defends, timed
     # The attackers are the client namespaces: c_iot (the drill's attacker), c_home (the fallback), c_srv2 (fallback =
     # "notify"), c_srv1 (online / offline). The model is a scripted fake on the spare client that answers by rule; a real
@@ -8036,8 +8138,8 @@ case "${1:-all}" in
 esac
 
 case "${1:-all}" in
-    brain) brain_pair_test; r=$?; brain_act_test; r=$((r + $?)); brain_model_test; exit $((r + $?)) ;;
-    brain-pair) brain_pair_test ;; brain-act) brain_act_test ;; brain-model) brain_model_test ;;      # the parts of `brain`
+    brain) brain_pair_test; r=$?; brain_act_test; r=$((r + $?)); brain_model_test; r=$((r + $?)); brain_host_view_test; exit $((r + $?)) ;;
+    brain-pair) brain_pair_test ;; brain-act) brain_act_test ;; brain-model) brain_model_test ;; brain-host-view) brain_host_view_test ;;      # the parts of `brain`
     brain-agent) brain_agent_test ;;
     brain-drill) brain_drill_test ;;
     brain-caps) brain_caps_test ;;

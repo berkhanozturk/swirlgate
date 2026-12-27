@@ -10,7 +10,7 @@ from tests.test_brain import GRANTS, LINK, Sent
 from tests.web_util import env, viewer  # noqa: F401
 
 HEALTH = {"status", "doctor", "ipv6", "updates", "backup", "snapshots", "storage", "services", "uplink"}
-ALERTS = {"alerts", "scans", "events", "actions"}
+ALERTS = {"alerts", "scans", "events", "actions", "host_view"}
 
 try:
     from fastapi.testclient import TestClient
