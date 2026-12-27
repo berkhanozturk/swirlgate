@@ -31,7 +31,7 @@ from collections.abc import Callable
 
 from . import boxclock, log, loop, notices, paths, reports
 from .channel import ChannelDown, ToolRefused
-from .defense import by_brain
+from .defense import ACT_KINDS, by_brain, shown
 
 NOTIFY_TEXT_MAX = 1000          # the firewall's own limit for a notification's text (swirlgate/mcp.py)
 REST_POINTER = "… the rest is on the Brain page"     # fixed text, never the model's words
@@ -207,8 +207,8 @@ def timed_actions(channel) -> list[dict]:
                                                   for k in ("created_at", "expires_at")):
                 continue
             actor, released = a.get("actor"), a.get("released_at")
-            row = {"kind": a.get("kind") if a.get("kind") in ("block_ip", "isolate_device") else "other",
-                   "target": loop.shorten(str(a.get("target")), 64),
+            row = {"kind": a.get("kind") if a.get("kind") in ACT_KINDS else "other",
+                   "target": loop.shorten(shown(str(a.get("target"))), 128),
                    "by": "the brain" if by_brain(actor) else "a person",
                    "started": _local(a["created_at"]), "state": state}
             if state == "running":

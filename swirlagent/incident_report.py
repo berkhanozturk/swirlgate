@@ -12,7 +12,7 @@ from __future__ import annotations
 import time
 
 from . import boxclock, log, loop, reports, timing
-from .defense import VERB, rule_name
+from .defense import VERB, asked, rule_name, shown
 
 TITLE_MAX, BODY_MAX = 120, 8000
 SECTIONS = (("timeline", "Timeline"), ("done", "Done"), ("open", "Open"), ("for_a_person", "For a person"))
@@ -35,7 +35,7 @@ def zone(at: float) -> str:
 
 
 def _action(a: dict, rule: str) -> str:
-    out = f"{VERB.get(a['kind'], a['kind'])} {a['target']} for {a['minutes']} min"
+    out = f"{VERB.get(a['kind'], a['kind'])} {shown(a['target'])} for {a['minutes']} min"
     if a.get("id"):
         out += f" (action {a['id']})"
     out += {"rule": f", by the rule {rule} (no model verdict, or one that took no action)",
@@ -65,8 +65,8 @@ def packet(inc, now: float) -> dict:
                          "signals": [{"code": s.code, "weight": s.weight, "facts": s.facts} for s in inc.signals],
                          **({"evidence_of": e} if (e := evidence_of(inc)) else {})},
             "timeline": [{"at": stamp(e["at"]), "what": e["what"]} for e in inc.log],
-            "done": [{**a, "at": stamp(a["at"]), "ends": stamp(a["at"] + a["minutes"] * 60)} for a in inc.acted],
-            "suggested_not_done": list(inc.not_done)}
+            "done": [{**a, "target": shown(a["target"]), "at": stamp(a["at"]), "ends": stamp(a["at"] + a["minutes"] * 60)} for a in inc.acted],
+            "suggested_not_done": [{**a, "target": shown(a["target"])} for a in inc.not_done]}
 
 
 def _led(timeline: list, inc) -> list:
@@ -82,7 +82,7 @@ def plain(inc, now: float) -> dict:
     events.append((inc.last_at, 2, "last signal"))
     timeline = [f"{_hhmm(at)} {what}" for at, _, what in sorted(events, key=lambda e: (e[0], e[1]))]
     running = _running(inc, now)
-    open_ = [f"{VERB.get(a['kind'], a['kind'])} {a['target']} runs until {stamp(a['at'] + a['minutes'] * 60)}"
+    open_ = [f"{VERB.get(a['kind'], a['kind'])} {shown(a['target'])} runs until {stamp(a['at'] + a['minutes'] * 60)}"
              for a in running] or ["Nothing this incident started is still running."]
     person = [UNDO] if inc.acted else []
     if (inc.verdict or {}).get("no_model"):
@@ -105,7 +105,7 @@ def render(sections: dict, inc, by_model: bool) -> str:
         lines += ["", "Suggested, not done:"]
         rows: dict[str, int] = {}               # identical rows once, with a count
         for a in inc.not_done:
-            row = f"- {a['kind']} {a['target']} for {a['minutes']} min — {a['why']}"
+            row = f"- {asked(a['kind'], a['target'])} for {a['minutes']} min — {a['why']}"
             rows[row] = rows.get(row, 0) + 1
         lines += [row + (f" ({n} times)" if n > 1 else "") for row, n in rows.items()]
     return "\n".join(lines)[:BODY_MAX]
