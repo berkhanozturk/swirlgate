@@ -67,6 +67,13 @@ class Box(Chan):
             assert args["minutes"] >= 5 and end > row["expires_at"]
             row["expires_at"] = end
             return {"extended": True, "id": row["id"], "expires_at": end}
+        if tool == "action_release":
+            [row] = [r for r in self.rows if r["id"] == args["id"]] or [None]
+            if row is None:
+                raise ToolRefused(f"action {args['id']} already ended by itself")
+            self.rows.remove(row)
+            self.ended.append({**row, "released_at": int(self.now), "released_by": "brain:test"})
+            return {"released": True, "id": row["id"]}
         return out if out is not None else {"ok": True}
 
     def held(self):
@@ -143,8 +150,8 @@ def test_the_host_is_isolated_for_five_minutes_before_the_model_is_asked_and_the
     assert seen == [([(MAC, 300)], 0)]
     [asked] = box.told("isolate_device")
     assert asked == {"mac": MAC, "minutes": 5, "reason": (
-        f"{r.inc.id}: a five-minute hold by the rule (ids.severe+ids.spread) while the model looks; its verdict follows and "
-        "lengthens the hold or lets it run out")}
+        f"{r.inc.id}: a five-minute hold by the rule (ids.severe+ids.spread) while the model looks; its verdict decides "
+        "how the hold ends")}
     assert r.inc.acted[0]["by"] == "rule" and r.inc.fallback
     assert (r.inc.times["acted_at"], r.inc.times["acted_by"]) == (int(NOW), "rule")
 
@@ -163,7 +170,7 @@ def test_an_attack_on_a_protected_host_is_held_by_its_own_rule_as_the_rule():
     r = Run(Watched(verdict("unclear", "info")), protected=[DST]).round(0, attacking())
     assert r.box.told("isolate_device")[0]["reason"] == (
         f"{r.inc.id}: a five-minute hold by the rule (severe IDS alerts at a protected host) while the model looks; its "
-        "verdict follows and lengthens the hold or lets it run out")
+        "verdict decides how the hold ends")
     assert r.inc.acted[0]["by"] == "rule" and r.inc.protected_rule and not r.inc.fallback
 
 
@@ -293,9 +300,24 @@ def test_a_second_unclear_look_says_nothing_new_about_the_hold():
     assert model.calls == 2 and len(r.notes()) == 1
 
 
-def test_a_false_alarm_neither_lengthens_nor_releases_it_and_one_info_says_so():
+def test_a_false_alarm_releases_it_at_once_and_one_info_says_why():
     r = Run(Watched(verdict("false_alarm", "info"))).round(0, spreading())
-    assert r.box.held() == [(MAC, 300)]
+    assert r.box.told("action_release") == [{"id": 11, "reason": f"{r.inc.id}: the model called it a false alarm"}]
+    assert r.box.held() == [] and r.inc.acted[0]["released"] and ruleshold.running(r.inc, NOW) is None
+    assert f"Released: {MAC} (action 11), isolated by the rule's hold" in r.body() and "ends by itself" not in r.body()
+    for at in range(10, 320, 10):
+        r.round(at)
+    assert r.box.told("action_extend") == [] and len(r.box.told("action_release")) == 1
+    [n] = r.notes()
+    assert (n["severity"], n["device"], n["title"]) == (
+        "info", MAC, f"Incident {r.inc.id}: the model called it a false alarm")
+    assert "so the rule's five-minute hold" in n["text"] and "was ended early" in n["text"]
+    assert not r.inc.not_done and "untold" not in r.inc.acted[0]
+
+
+@pytest.mark.parametrize("signals", [attacking, lambda: spreading() + attacking()], ids=["its_own_rule", "the_fallback_rule"])
+def test_a_false_alarm_does_not_release_the_hold_of_a_device_that_attacked_a_protected_host(signals):
+    r = Run(Watched(verdict("false_alarm", "info")), protected=[DST]).round(0, signals())
     for at in range(10, 300, 10):
         r.round(at)
     assert r.box.held() == [(MAC, 10)]
@@ -303,7 +325,88 @@ def test_a_false_alarm_neither_lengthens_nor_releases_it_and_one_info_says_so():
     assert r.box.held() == [] and r.box.told("action_extend") == [] and r.box.told("action_release") == []
     [n] = r.notes()
     assert n["severity"] == "info" and "The model called this a false alarm." in n["text"]
-    assert "ends by itself in about 5 min" in n["text"] and "release it earlier on the Actions page" in n["text"]
+    assert "is not released (a protected host was the target): it ends by itself in about 5 min" in n["text"]
+    assert "release it earlier on the Actions page" in n["text"]
+
+
+def _not_listed(box):
+    box.listed = [t for t in box.listed if t["name"] != "action_release"]
+
+
+def _refused(box):
+    box.results["action_release"] = ToolRefused("nft refused it: busy")
+
+
+@pytest.mark.parametrize("why_not, tries, why", [
+    (_not_listed, 0, "action_release is not granted to the brain right now"),
+    (_refused, 1, "the firewall refused it: nft refused it: busy")])
+def test_a_release_the_firewall_does_not_do_is_tried_once_and_the_hold_runs_out(why_not, tries, why):
+    box, model = Box(), Watched(verdict("false_alarm", "info"))
+    why_not(box)
+    r = Run(model, box).round(0, spreading())
+    assert f"It is not released ({why}): it ends by itself in 5 min." in r.body()
+    r.round(60, [Signal("dns.burst", HOST, 3, {"count": 900}, at=NOW + 60)])
+    for at in range(70, 310, 10):
+        r.round(at)
+    assert model.calls == 2 and len(box.told("action_release")) == tries and box.told("action_extend") == []
+    assert box.held() == [] and not r.inc.acted[0]["released"]
+    [n] = r.notes()
+    assert n["severity"] == "info" and f"is not released ({why})" in n["text"]
+    assert any(f"not released ({why})" in x["what"] for x in r.inc.log)
+
+
+def test_a_false_alarm_that_did_not_see_the_newest_evidence_releases_nothing():
+    """The incident grows while the model answers: it is asked again, and only that verdict decides the hold."""
+    model = Watched(verdict("false_alarm", "info"))
+    r = Run(model)
+
+    def grows():
+        if model.calls == 0:
+            r.p.book.add([Signal("zeek.scan", HOST, 5, {"responders": 40, "targets": []}, at=NOW + 1)], NOW + 1)
+    model.asked = grows
+    r.p.watch = lambda ch: (None, type("P", (), {"at": NOW + 1, "mode": "defense"})())
+    r.round(0, spreading())
+    assert r.box.told("action_release") == [] and r.box.held() == [(MAC, 300)] and r.inc.acted[0]["hold"] == "open"
+    r.round(20)
+    assert model.calls == 2 and len(r.box.told("action_release")) == 1 and r.box.held() == []
+
+
+def test_a_stale_false_alarm_releases_nothing():
+    r = Run(Watched(verdict("unclear", "warn"))).round(0, spreading())
+    before = len(r.box.calls)
+    _, lines = ruleshold.settle(r.p.defense, r.box, r.inc, verdict("false_alarm", "info"), "defense", NOW + 5, None, stale=True)
+    assert lines == [] and len(r.box.calls) == before and r.box.held() == [(MAC, 300)]
+
+
+def test_a_hold_a_person_lengthened_is_not_released():
+    box = Box()
+    model = Watched(verdict("false_alarm", "info"), lambda: box.rows[0].update(extended_by="alice", expires_at=NOW + 3600))
+    r = Run(model, box).round(0, spreading())
+    assert box.told("action_release") == [] and box.held() == [(MAC, 3600)] and r.notes() == []
+    assert "It is not released: a person lengthened it." in r.body()
+
+
+@pytest.mark.parametrize("arrived", [True, False], ids=["it_reached_the_firewall", "it_did_not"])
+def test_a_link_that_drops_at_the_release_releases_once_and_tells_once(arrived):
+    box = Box()
+    real, lost = box.call, []
+
+    def call(tool, args=None):
+        if tool != "action_release" or lost:
+            return real(tool, args)
+        lost.append(1)
+        if arrived:
+            real(tool, args)
+        raise ChannelDown("down")
+    box.call = call
+    model = Watched(verdict("false_alarm", "info"))
+    r = Run(model, box)
+    with pytest.raises(ChannelDown):
+        r.round(0, spreading())
+    r.round(30).round(40)
+    assert box.held() == [] and len(box.told("action_release")) == 1 and model.calls == 1
+    [n] = r.notes()
+    assert "was ended early" in n["text"] and r.inc.acted[0]["hold"] == "false_alarm" and r.inc.acted[0]["released"]
 
 
 def test_after_a_false_alarm_the_incident_is_held_again_only_when_its_score_grew():
@@ -313,6 +416,7 @@ def test_after_a_false_alarm_the_incident_is_held_again_only_when_its_score_grew
     assert len(r.box.told("isolate_device")) == 1
     r.round(430, spreading(NOW + 430) + [Signal("zeek.scan", HOST, 5, {"responders": 40, "targets": []}, at=NOW + 430)])
     assert [a["minutes"] for a in r.box.told("isolate_device")] == [5, 5]
+    assert len(r.box.told("action_release")) == 2           # the second hold ends by its own verdict
 
 
 def test_a_later_verdict_may_still_lengthen_a_hold_an_earlier_one_let_run():
@@ -320,7 +424,7 @@ def test_a_later_verdict_may_still_lengthen_a_hold_an_earlier_one_let_run():
     is not isolated a second time. The firewall ties the address to its MAC, as it does where the neighbours are read."""
     box = Box(neighbours={"neighbours": [{"address": HOST, "mac": MAC}]})
     box.listed = EVERY_TOOL + [{"name": "neighbours"}]
-    model = Watched(verdict("false_alarm", "info"))
+    model = Watched(verdict("unclear", "info"))
     r = Run(model, box).round(0, spreading())
     model.answer = verdict("real", "warn")
     r.round(60, [Signal("zeek.scan", HOST, 5, {"responders": 40, "targets": []}, at=NOW + 60)])
@@ -488,11 +592,11 @@ def test_the_hold_outlives_a_restart(tmp_path, signals, reason):
 
 
 def test_the_end_report_says_how_the_hold_ended():
-    for answer, words in ((verdict("real", "warn"), "a hold, then lengthened"),
-                          (verdict("false_alarm", "info"), "a hold, not lengthened: it ran out")):
+    for answer, words in ((verdict("real", "warn"), "a hold, then lengthened)"),
+                          (verdict("false_alarm", "info"), "a hold; the model called it a false alarm), released early")):
         r = Run(Watched(answer)).round(0, spreading())
         [done] = incident_report.plain(r.inc, NOW + 10)["done"]
-        assert done.endswith(f"by the rule before the model looked ({words})")
+        assert done.endswith(f"by the rule before the model looked ({words}")
 
 
 # --- where nothing changes ---------------------------------------------------------------------------------------

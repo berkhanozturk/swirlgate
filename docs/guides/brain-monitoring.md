@@ -414,7 +414,8 @@ its words go to its report, not a second urgent).
 The rules decide on
 the mode the firewall holds when they act, not the one the round began with: when a person lowers the mode while a
 round runs, the rule raises defense again itself (up to `may_enter`), and a verdict acts on the mode the firewall
-holds once it is answered. A `false_alarm` releases only the model's own actions, never a rule's.
+holds once it is answered. A `false_alarm` releases the model's own actions and a rule's
+[five-minute hold](brain-defense.md#the-five-minute-hold) (not when a protected host was the target), never another action of a rule.
 
 The watching waits for no
 other model call either: a final report, a digest, the catch-up and a checkup run beside the

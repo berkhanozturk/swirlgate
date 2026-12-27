@@ -1263,7 +1263,8 @@ def _count(v) -> bool:
     return isinstance(v, int) and not isinstance(v, bool) and v >= 1
 
 
-# How a rule's hold stands (ruleshold.py): no verdict yet, lengthened, left to run out by a verdict, or a lengthening refused.
+# How a rule's hold stands (ruleshold.py): no verdict yet, lengthened, not lengthened by a verdict
+# (it runs out; a false alarm also releases it, `released`), or a lengthening refused.
 HOLD_STATES = ("open", "lengthened", "unclear", "false_alarm", "refused")
 
 
@@ -1272,7 +1273,8 @@ def _acted_ok(a) -> bool:
             and bool(_TARGET_RE.match(a["target"])) and _count(a.get("minutes")) and _num(a.get("at"))
             and a.get("by") in ("model", "rule", "calibration") and isinstance(a.get("released"), bool)
             and (a.get("id") is None or _count(a.get("id"))) and isinstance(a.get("person", False), bool)
-            and a.get("hold") in (None, *HOLD_STATES) and _num(a.get("score", 0)))
+            and a.get("hold") in (None, *HOLD_STATES) and _num(a.get("score", 0))
+            and isinstance(a.get("untold", False), bool))
 
 
 def _not_done_ok(a) -> bool:

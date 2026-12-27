@@ -15,12 +15,14 @@ All through your [notification](notifications.md) channels, with `[brain]` in fr
   suppresses an urgent message, so a noisy hour cannot hold it back;
 - **when a fixed rule holds a device before the model has looked**, that same urgent message, *Isolated &lt;MAC&gt; (address
   &lt;address&gt;) for 5 min (the brain)*, with the reason *a five-minute hold by the rule (…) while the model looks; its
-  verdict follows and lengthens the hold or lets it run out*
+  verdict decides how the hold ends*
   ([The five-minute hold](brain-defense.md#the-five-minute-hold)). Then one of these:
     - the hold is lengthened: a **warn** from the firewall, *Isolated … for 30 min from now (the brain)*, with the reason (the
       model's verdict, or that none came);
-    - the model called it a false alarm: an **info** from the brain, *Incident …: the model called it a false alarm, the hold of
-      &lt;MAC&gt; ends in 5 min*;
+    - the model called it a false alarm: the hold is released. Two **info** messages: *Released &lt;MAC&gt; (address
+      &lt;address&gt;)* from the firewall, and why from the brain, *Incident …: the model called it a false alarm*;
+    - the same, but a protected host was the target or the firewall did not release it: one **info** from the brain,
+      *Incident …: the model called it a false alarm, the hold of &lt;MAC&gt; ends in 5 min*;
     - the model could not tell and no protected host was the target: a **warn**, *… the model could not tell, the hold of
       &lt;MAC&gt; ends in 5 min*: look at the device, it is back on the network then;
     - the firewall refused to lengthen it: an **urgent**, *Incident …: &lt;MAC&gt; NOT isolated for longer — a person should
@@ -131,7 +133,7 @@ host they name, and have a budget of their own (see [What it says back](#what-it
   from the highest id the firewall has seen from it that day: its reports, stored or refused by the hourly limit,
   and the reasons of its actions and mode changes, so two incidents never share one.
 - A **notification** at the verdict's severity when the verdict is `real` or `unclear` and `warn` or worse.
-  A `false_alarm` is reported, not notified, unless a rule holds the device (then one `info`). An incident without a model verdict is reported and notified
+  A `false_alarm` is reported, not notified, unless a rule holds the device (then one `info` from the brain). An incident without a model verdict is reported and notified
   as a warning, notified once per incident: a retry that gets no verdict either adds a report, not a
   notification. Each [rule that acts without a model](brain-defense.md#when-the-model-does-not-answer) acts at most once per incident.
 - When more than 12 incidents need triage in an hour, the rest are reported with their signals only, folded into

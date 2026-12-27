@@ -7,14 +7,19 @@ model is asked (`Pipeline._hold_first`; the conditions, the exceptions and the r
 - `real`: lengthened to the rule's minutes, or to the minutes the model gave for that device when the gate allows them;
 - `unclear`: lengthened to the rule's minutes when a protected host was the target; else it runs out, and one warn asks
   a person to look;
-- `false_alarm`: it runs out, and one info says so. It is not released: a model can be talked into a false alarm by text
-  a device chose. The rule holds the incident again only once its score has grown;
+- `false_alarm`: released at once, and one info says why. Had the rule waited for the verdict, the device would not have
+  been cut off at all, so the release gives away nothing that waiting would have kept. When a protected host was the target
+  it is not released and runs out: a model can be talked into a false alarm by text a device chose, and there the five
+  minutes do not depend on it. It also runs out when the firewall does not release it. Either way the rule holds the
+  incident again only once its score has grown;
 - no verdict when it is about to end: lengthened to the rule's minutes, as the rule acts without a verdict.
 
 The hold is an entry of `Incident.acted` like any action, `by` "rule", with `hold`: one of STATES, and with `score`, the
-score its verdict was given at. The lengthening is the same action: the entry's `minutes` become its whole length. The
-firewall announces the start and every lengthening itself, so the agent sends no message of its own for those; it tells
-what the firewall cannot know: a hold that runs out, and a lengthening that was refused."""
+score its verdict was given at; `untold` while a release's one message is still owed (a link that drops in between). The
+lengthening is the same action: the entry's `minutes` become its whole length. The firewall announces the start, every
+lengthening and the release itself, so the agent does not repeat those; it tells what the firewall cannot know: why a hold
+was released (the firewall's message has only the reason the hold began with), a hold that runs out, and a lengthening that
+was refused."""
 from __future__ import annotations
 
 import math
@@ -26,6 +31,7 @@ from .loop import shorten
 
 HOLD_MINUTES = defense.HOLD_MINUTES
 TOOL = "action_extend"
+RELEASE = "action_release"
 LAST_S = 60                     # a hold with this little left and no verdict is lengthened
 SLACK_S = 10                    # what the firewall's count of an action may be ahead of the agent's
 # "open": no verdict yet; "refused": a lengthening was refused, so it ends by itself
@@ -87,16 +93,21 @@ def _name(a: dict) -> str:
     return a["target"] + (f" (action {a['id']})" if a.get("id") else "")
 
 
-def _fits(channel, a: dict, minutes: int, ceiling: int | None, now: float) -> tuple[int, float]:
-    """The minutes to ask for, and the seconds the action has left: `minutes`, or what the ceiling leaves of the action's
-    whole length when that is less (what it has used is the firewall's own count, when `actions` can be read)."""
-    left, used = a["at"] + a["minutes"] * 60 - now, now - a["at"]
+def _ledger_row(channel, a: dict) -> dict:
+    """The firewall's own row of the running action, {} when `actions` cannot be read or does not hold it."""
     try:
         out = channel.call("actions") if "actions" in listed_to_act(channel) else {}
     except ToolRefused:
         out = {}
-    row = next((r for r in out.get("live") or [] if isinstance(r, dict) and r.get("id") == a.get("id")), {}) \
+    return next((r for r in out.get("live") or [] if isinstance(r, dict) and r.get("id") == a.get("id")), {}) \
         if isinstance(out, dict) else {}
+
+
+def _fits(channel, a: dict, minutes: int, ceiling: int | None, now: float) -> tuple[int, float]:
+    """The minutes to ask for, and the seconds the action has left: `minutes`, or what the ceiling leaves of the action's
+    whole length when that is less (what it has used is the firewall's own count, when `actions` can be read)."""
+    left, used = a["at"] + a["minutes"] * 60 - now, now - a["at"]
+    row = _ledger_row(channel, a)
     num = [row.get(k) for k in ("seconds_left", "created_at", "expires_at")]
     if all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in num):
         left, used = num[0], num[2] - num[1] - num[0]
@@ -179,7 +190,8 @@ def settle(dfn, channel, incident, answer: dict, mode: str, now: float, owner: c
     it answered, so its "unclear" or "false alarm" decides nothing yet (the next look does)."""
     a = running(incident, now)
     if a is None:
-        return answer, []
+        a = _untold(incident) if answer.get("verdict") == "false_alarm" else None
+        return answer, [] if a is None else [_tell_released(channel, incident, a, now)]
     rest = {**answer, "actions": [x for x in answer.get("actions") or [] if not (
         isinstance(x, dict) and x.get("kind") == "isolate_device" and about(incident, a, x.get("target")))]}
     if undecided(incident, now) is None:
@@ -189,26 +201,98 @@ def settle(dfn, channel, incident, answer: dict, mode: str, now: float, owner: c
     if verdict == "real":
         minutes = _model_minutes(dfn, incident, a, answer, mode) or defense.rule_minutes(dfn.ceiling)
         return rest, [lengthen(dfn, channel, incident, a, minutes, now, verdicts.verdict_reason(incident, answer))]
-    if verdict == "unclear" and (incident.protected_rule       # its own rule made the hold (or the signals say so)
-                                 or backstop.protected_hit(channel, incident, owner or calibration.NOBODY)[0]):
+    if verdict == "unclear" and _protected_target(channel, incident, owner):
         return rest, [lengthen(dfn, channel, incident, a, defense.rule_minutes(dfn.ceiling), now,
                                f"{incident.id}: the model could not tell, and a protected host was the target")]
     if stale or verdict not in ("unclear", "false_alarm"):
         return rest, []
+    why, news = "", a["hold"] != verdict or a.get("untold") is True
+    if verdict == "false_alarm" and news:
+        if _asked_again(incident):
+            return rest, []
+        if _protected_target(channel, incident, owner):
+            why = "a protected host was the target"
+        else:
+            line, why = _release(channel, incident, a, now)
+            if line is not None:
+                return rest, [line]
     left = _left(a, now)
-    line = f"Done: isolated {_name(a)} by the rule's hold. This verdict does not lengthen it: it ends by itself in {left} min."
-    if a["hold"] != verdict:
-        _tell_running_out(channel, incident, a, verdict, left)
-        incident.note(now, f"the hold of {_name(a)} is not lengthened (the model said {verdict}): it ends by itself")
-    a["hold"], a["score"] = verdict, incident.triaged_score if incident.triaged_score is not None else incident.score
+    line = f"Done: isolated {_name(a)} by the rule's hold. " + (
+        f"It is not released ({why}): it ends by itself in {left} min." if why else
+        f"This verdict does not lengthen it: it ends by itself in {left} min.")
+    if news:
+        _tell_running_out(channel, incident, a, verdict, left, why)
+        incident.note(now, f"the hold of {_name(a)} is not lengthened (the model said {verdict})"
+                           + (f" and not released ({why})" if why else "") + ": it ends by itself")
+    a["hold"], a["score"] = verdict, _judged_score(incident)
+    a.pop("untold", None)
     return rest, [line]
 
 
-def _tell_running_out(channel, incident, a: dict, verdict: str, left: int) -> None:
+def _protected_target(channel, incident, owner: calibration.Owner | None) -> bool:
+    """Was a protected host the target? Its own rule made the hold, or the signals say so."""
+    return bool(incident.protected_rule or backstop.protected_hit(channel, incident, owner or calibration.NOBODY)[0])
+
+
+def _judged_score(incident) -> int:
+    return incident.triaged_score if incident.triaged_score is not None else incident.score
+
+
+def _asked_again(incident) -> bool:
+    """Is the model asked again about evidence this verdict did not see? A verdict carried out after a dropped link says so
+    only here: what the call itself knew of newer evidence is gone by then."""
+    return incident.triaged_score is None or incident.score - incident.triaged_score >= incidents.RETRIAGE_GROWTH
+
+
+def _release(channel, incident, a: dict, now: float) -> tuple[str | None, str]:
+    """End the hold early, on a false alarm. Returns (the report's line, ""), or (None, why the firewall did not do it).
+    Asked once per hold: refused, it runs out."""
+    if RELEASE not in listed_to_act(channel):
+        return None, defense.not_granted_why(RELEASE)
+    by = _ledger_row(channel, a).get("extended_by")
+    if isinstance(by, str) and defense.by_person(by):
+        a["hold"], a["score"] = "false_alarm", _judged_score(incident)
+        incident.note(now, f"the hold of {_name(a)} was not released: a person lengthened it")
+        return f"Done: isolated {_name(a)} by the rule's hold. It is not released: a person lengthened it.", ""
+    # Before the call: when its answer is lost, the entry says what the release was for and that nobody was told.
+    a["hold"], a["score"], a["untold"] = "false_alarm", _judged_score(incident), True
+    try:
+        channel.call(RELEASE, {"id": a["id"], "reason": f"{incident.id}: the model called it a false alarm"})
+    except ToolRefused as e:
+        text = " ".join(str(e).split())
+        log.event("hold_not_released", incident=incident.id, action=a.get("id"), error=text[:100])
+        if "already released" in text or "already ended" in text:
+            del a["untold"]
+            return f"The rule's hold of {_name(a)} was over before this verdict could release it.", ""
+        return None, f"the firewall refused it: {shorten(text, 200).rstrip('.')}"
+    a["released"] = True
+    log.event("hold_released", incident=incident.id, action=a.get("id"))
+    return _tell_released(channel, incident, a, now), ""
+
+
+def _untold(incident) -> dict | None:
+    """The incident's newest hold, when it was released on a false alarm and the message about it did not go."""
+    a = next((a for a in reversed(incident.acted) if a.get("hold") in STATES), None)
+    return a if a is not None and a["released"] and a.get("untold") and not a.get("person") else None
+
+
+def _tell_released(channel, incident, a: dict, now: float) -> str:
+    """The one message about a release: why. That the device is released is the firewall's own message."""
+    defense.notify(channel, "info", f"Incident {incident.id}: the model called it a false alarm",
+                   f"The model called this a false alarm, so the rule's five-minute hold of {_name(a)}, address "
+                   f"{incident.host}, was ended early. Signals: {verdicts._signals_text(incident)}."
+                   f"{defense.cut_note(incident)}", device=a["target"])
+    a.pop("untold", None)                   # last: a link that drops at the message leaves it owed
+    incident.note(now, f"released the hold of {_name(a)}: the model called it a false alarm")
+    return f"Released: {_name(a)}, isolated by the rule's hold — the model called it a false alarm."
+
+
+def _tell_running_out(channel, incident, a: dict, verdict: str, left: int, why: str = "") -> None:
     if verdict == "false_alarm":
         severity, what = "info", "the model called it a false alarm"
         text = (f"The model called this a false alarm. The rule's five-minute hold of {_name(a)}, address {incident.host}, is "
-                f"not lengthened: it ends by itself in about {left} min. A person can release it earlier on the Actions page.")
+                f"not released ({why}): it ends by itself in about {left} min. A person can release it earlier on the "
+                "Actions page.")
     else:
         severity, what = "warn", "the model could not tell"
         text = (f"The model could not tell whether this is an attack, and no protected host was the target. The rule's "

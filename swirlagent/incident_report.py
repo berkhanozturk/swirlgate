@@ -44,7 +44,8 @@ def _action(a: dict, rule: str) -> str:
     if a.get("hold"):
         out = out.rsplit(", by the rule", 1)[0] + ", by the rule before the model looked (a hold" + {
             "lengthened": ", then lengthened)", "refused": "; lengthening it was refused)",
-            "open": ")"}.get(a["hold"], ", not lengthened: it ran out)")
+            "open": ")", "false_alarm": "; the model called it a false alarm)" if a.get("released") else
+            ", not lengthened: it ran out)"}.get(a["hold"], ")" if a.get("released") else ", not lengthened: it ran out)")
     return out + (", released early" if a.get("released") else "")
 
 
