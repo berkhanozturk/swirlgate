@@ -335,6 +335,8 @@ class FakePriv:
             return 0, {"probed": False, "neighbours": []}
         if verb == "suricata-window":
             return 0, {"rows": []}
+        if verb == "suricata-host":
+            return 0, {"available": False}
         if verb == "suricata-alerts":
             return 0, {"alerts": self.alerts}
         if verb == "ntp-status":

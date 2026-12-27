@@ -475,6 +475,14 @@ def main(argv: list[str] | None = None, paths: apply.Paths | None = None, run: a
             rank = None
         print(json.dumps(suricata_alerts.window(*parsed, rank=rank)))
         return 0
+    if verb == "suricata-host":
+        from swirlgate.addons import suricata_alerts
+        parsed = suricata_alerts.window_args(argv[1:])
+        if parsed is None or parsed[1] is None:
+            print(json.dumps({"error": "minutes: 1-1440, host: an address"}))
+            return 2
+        print(json.dumps(suricata_alerts.host_window(*parsed)))
+        return 0
     if verb == "zeek-status":
         from swirlgate.addons import zeek_status
         print(json.dumps(zeek_status.status(run)))
