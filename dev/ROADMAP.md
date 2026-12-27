@@ -37,7 +37,8 @@ comes in its narrowest form first.
 0.0.65 and 0.0.66 are for hardening and optimisation of what is there. 0.0.65 carried one change of shape, for the same
 reason: the brain's agent runs on the firewall box as an add-on, and the second machine it needed is gone
 ([release note](../docs/releases/0.0.65.md)). 0.0.66 closed what was known to be wrong or unfinished, moved the PPPoE
-program off root and started fuzzing ([release note](../docs/releases/0.0.66.md)). The feature list is held where it is
+program off root and started fuzzing ([release note](../docs/releases/0.0.66.md)). 0.0.67 shortens the brain's time from the
+first evidence to an action, and measures it ([release note](../docs/releases/0.0.67.md)). The feature list is held where it is
 for now: the rows marked "later" wait, and have no release yet.
 
 | Release | Item | Kind | Narrowest form |
