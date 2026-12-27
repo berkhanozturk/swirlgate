@@ -3339,7 +3339,8 @@ def dumps(cfg: Config, keep_retired: bool = False) -> str:
         data["brain"] = {**kept, **_clean(cfg.brain)}
         for key, default in (("may_enter", "defense"), ("defense_minutes", 60), ("fallback", "act"), ("digest_hour", 7),
                              ("poll_management", 30), ("poll_monitoring", 30), ("poll_defense", 10),
-                             ("actions_per_hour", 20), ("max_action_minutes", 240), ("start_minutes", 15)):
+                             ("actions_per_hour", 20), ("max_action_minutes", 240), ("start_minutes", 15),
+                             ("incident_reads", False)):
             if data["brain"].get(key) == default:
                 del data["brain"][key]
         if isinstance(data["brain"].get("model"), dict) and data["brain"]["model"].get("temperature") == 0.2:

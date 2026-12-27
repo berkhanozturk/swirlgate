@@ -74,6 +74,8 @@ def test_the_setting_is_off_by_default_and_takes_only_true_or_false():
         return cfg, [f"{e.path}: {e.message}" for e in [*errors, *config.validate(cfg)]]
     cfg, errors = load("")
     assert cfg.brain.incident_reads is False and errors == []
+    # off is the default and stays out of the written file: a version that does not know the key refuses a file with it
+    assert "incident_reads" not in config.dumps(cfg)
     cfg, errors = load("incident_reads = true\n")
     assert cfg.brain.incident_reads is True and errors == []
     assert "incident_reads = true" in config.dumps(cfg) and config.loads(config.dumps(cfg))[0].brain.incident_reads is True
