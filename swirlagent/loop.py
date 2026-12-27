@@ -36,7 +36,8 @@ Every run appends one line to `runs.jsonl` in the state directory (rotated at 5 
 task, the outcome, the steps, the tool names, the token counts and the seconds: `seconds` is the whole time from the
 call, `wait_seconds` the part of it spent waiting for the one model slot (before the first step, and between steps
 while a triage went first) and `run_seconds` the rest, the time the task itself ran. A line from an older agent has
-only `seconds`. No prompt, no result."""
+only `seconds`. A triage that asked the firewall for its host's evidence (triage.py) also has `evidence_bytes`, its
+size in the packet (0: refused), and `evidence_ms`, how long the firewall took. No prompt, no result."""
 from __future__ import annotations
 
 import json
@@ -278,6 +279,23 @@ def wrap_untrusted(result: dict) -> dict:
     return out
 
 
+def compact(value) -> str:
+    """JSON as the model is given it."""
+    return json.dumps(value, separators=(",", ":"))
+
+
+def _window(model) -> int:
+    """The characters a whole conversation may take."""
+    return max(1024, int(model.context_tokens * CHARS_PER_TOKEN * CONTEXT_USE))
+
+
+def packet_room(model, task: str) -> int:
+    """The characters of a packet's JSON that are not cut: half the window, or what the task's prompt leaves of a small
+    one (a packet of half would end the task before its first step)."""
+    window = _window(model)
+    return min(window // 2, max(500, window - len(system_prompt(task)) - 500))
+
+
 def cut(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit] + f"[cut {len(text) - limit} characters]"
 
@@ -378,12 +396,13 @@ def runs_file() -> Path:
     return paths.state_dir() / "runs.jsonl"
 
 
-def record_run(task: str, out: Outcome, *, wall: Callable[[], float] = time.time) -> None:
-    """One line, names and counts only. A failure to write is a log line, never a failed task."""
+def record_run(task: str, out: Outcome, *, wall: Callable[[], float] = time.time, figures: dict | None = None) -> None:
+    """One line, names and counts only (`figures`: the caller's own numbers, by name). A failure to write is a log line,
+    never a failed task."""
     append_line(runs_file(), {"at": int(wall()), "task": task, "ok": out.ok, "why": out.why[:WHY_MAX], "steps": out.steps,
                               "tools": out.tools, "tokens_in": out.tokens["input"], "tokens_out": out.tokens["output"],
                               "seconds": round(out.seconds, 1), "wait_seconds": round(out.waited, 1),
-                              "run_seconds": round(max(out.seconds - out.waited, 0.0), 1)}, "runs_not_written")
+                              "run_seconds": round(max(out.seconds - out.waited, 0.0), 1), **(figures or {})}, "runs_not_written")
 
 
 def append_line(path: Path, record: dict, failed: str) -> None:
@@ -413,8 +432,11 @@ def _size(messages: list[dict]) -> int:
 
 def run(task: str, packet: dict, *, channel, model: Model, budget: Budget | None = None,
         clock: Callable[[], float] = time.monotonic, wall: Callable[[], float] = time.time,
-        on_slot: Callable[[], None] | None = None, slot_wait: float | None = None) -> Outcome:
-    """Run one task to an answer or a failure. Waits for the one model slot (up to `slot_wait`, else the budget's seconds). `on_slot` is called once the slot is this task's: the time before it was another task's call."""
+        on_slot: Callable[[], None] | None = None, slot_wait: float | None = None,
+        figures: dict | None = None) -> Outcome:
+    """Run one task to an answer or a failure. Waits for the one model slot (up to `slot_wait`, else the budget's
+    seconds). `on_slot` is called once the slot is this task's: the time before it was another task's call. `figures`:
+    numbers for its line in runs.jsonl."""
     budget = budget or BUDGETS.get(task) or BUDGETS["checkup"]
     started = clock()
     out = Outcome(False)
@@ -440,7 +462,7 @@ def run(task: str, packet: dict, *, channel, model: Model, budget: Budget | None
             if slot["held"]:
                 _LOCK.release()
     out.seconds = clock() - started
-    record_run(task, out, wall=wall)
+    record_run(task, out, wall=wall, figures=figures)
     return out
 
 
@@ -458,12 +480,15 @@ def _run(task, packet, channel, model, budget, out, clock, started, slot=None) -
     deny = DENY.get(task, NEVER | ACT)
     tools = [t for t in listed if t["name"] != FINISH and t["name"] not in deny and task not in TOOLLESS]
     allowed = {t["name"] for t in tools}
-    window = max(1024, int(model.context_tokens * CHARS_PER_TOKEN * CONTEXT_USE))
+    window = _window(model)
     share = max(500, model.context_tokens * CHARS_PER_TOKEN // (2 * budget.steps))
-    body = json.dumps(wrap_untrusted(packet), separators=(",", ":"))
+    body = compact(wrap_untrusted(packet))
     messages: list[dict] = [{"role": "system", "text": system},
                             {"role": "user", "text": f"Task: {task}\n\nThe packet (JSON):\n"
-                                                     + cut(body, window // 2)}]
+                                                     + cut(body, packet_room(model, task))}]
+    if task == "triage":
+        # A packet full of evidence leaves less for the results of the tools: their shares together still fit
+        share = max(500, min(share, (window - _size(messages)) // budget.steps))
     nudged = retried = widened = False
     max_tokens = budget.max_tokens
     while True:

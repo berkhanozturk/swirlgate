@@ -15,6 +15,7 @@ facts, never from a device. `evidence_of` is the agent's own ruling on whose the
 one: the same line the digest and the incident report read."""
 from __future__ import annotations
 
+import time
 from collections import deque
 
 from . import calibration, log, loop, signals
@@ -26,6 +27,10 @@ SLOT_WAIT_S = 180                   # another task's call in the model slot is w
 #                                     a triage that gave up on the slot is tried again only minutes later
 EVIDENCE_MINUTES = 15               # the window the incident's own signals live in
 SECTIONS = ("device", "alerts", "connections", "dns", "actions")     # of `host_view`, each with the owner's grant
+# What goes from the evidence when the packet is too long for the model, in this order: the list, and how many of its first
+# entries stay. The alert rows are newest first (the counts per rule still tell of the older ones), the peers and the
+# names begin with the biggest.
+DROP = (("alerts", "rows", 0), ("connections", "outside", 10), ("dns", "names", 10))
 # Why the packet has no evidence, in the agent's own words: a refusal's text is the firewall's and may change
 MISSING = {
     "not_triggered": "the firewall's own data does not show this host as triggered, and the mode grants no read of it",
@@ -143,11 +148,13 @@ def _missing(e: ToolRefused) -> str:
     return MISSING_OUTSIDE if text.startswith("address: ") else MISSING_OTHER
 
 
-def _evidence(channel, host: str) -> dict:
+def _evidence(channel, host: str, figures: dict) -> dict:
     """What the packet says of the firewall's view of the host: {"evidence": …}, {"evidence_missing": why}, or nothing
-    when it is not to be asked (`box`, `noise`, a MAC, an outside address, a firewall that does not list the tool)."""
+    when it is not to be asked (`box`, `noise`, a MAC, an outside address, a firewall that does not list the tool).
+    `figures` gets the time the answer took."""
     if not signals._inside(host) or not _listed(channel, "host_view"):
         return {}
+    started = time.monotonic()
     try:
         out = channel.call("host_view", {"address": host, "minutes": EVIDENCE_MINUTES})
     except ToolRefused as e:
@@ -156,14 +163,32 @@ def _evidence(channel, host: str) -> dict:
         if any(isinstance(out.get(name), dict) for name in SECTIONS):
             return {"evidence": loop.wrap_untrusted(out)}
         why = MISSING_EMPTY
+    finally:
+        figures["evidence_ms"] = round((time.monotonic() - started) * 1000)
     log.event("triage_evidence_missing", why=why)
     return {"evidence_missing": why}
 
 
+def fit(body: dict, room: int) -> None:
+    """Take entries out of the packet's evidence until its JSON fits `room` characters or DROP has nothing more to give.
+    `dropped` in the evidence counts what went, by list."""
+    evidence = body["evidence"]
+    for section, name, keep in DROP:
+        part = evidence.get(section)
+        items = part.get(name) if isinstance(part, dict) else None
+        if not isinstance(items, list):
+            continue
+        while len(items) > keep and len(loop.compact(body)) > room:
+            items.pop()
+            gone = evidence.setdefault("dropped", {})
+            gone[f"{section}.{name}"] = gone.get(f"{section}.{name}", 0) + 1
+
+
 def packet(incident, channel, mode: str, owner: calibration.Owner | None = None, ceiling: int | None = None,
-           same: dict | None = None) -> dict:
+           same: dict | None = None, figures: dict | None = None) -> dict:
     """Everything the model starts with. Signal facts are the rules' own (no device text outside a wrapper).
-    `ceiling`: the firewall's `max_action_minutes`, so the model asks for what it may have."""
+    `ceiling`: the firewall's `max_action_minutes`, so the model asks for what it may have. `figures`: gets
+    `evidence_ms` when the firewall was asked for the evidence."""
     owner = owner or calibration.NOBODY
     out = {"task": "triage", "mode": mode,
            "incident": {"id": incident.id, "host": incident.host, "score": incident.score,
@@ -200,12 +225,18 @@ def packet(incident, channel, mode: str, owner: calibration.Owner | None = None,
     actions = _running_actions(channel, incident)
     if actions is not None:
         out["running_actions"] = actions
-    out.update(_evidence(channel, incident.host))       # last: a packet too long for the model is cut at its end
+    # Last: a packet still too long for the model is cut at its end
+    out.update(_evidence(channel, incident.host, {} if figures is None else figures))
     return out
 
 
 def run(incident, channel, model, mode: str, owner: calibration.Owner | None = None,
         ceiling: int | None = None, same: dict | None = None, on_slot=None) -> loop.Outcome:
-    body = packet(incident, channel, mode, owner, ceiling, same)
-    return loop.run("triage", body, channel=channel, model=model, on_slot=on_slot, slot_wait=SLOT_WAIT_S,
+    figures: dict = {}
+    body = packet(incident, channel, mode, owner, ceiling, same, figures)
+    if "evidence" in body:
+        fit(body, loop.packet_room(model, "triage"))
+    if figures:
+        figures["evidence_bytes"] = len(loop.compact(body["evidence"])) if "evidence" in body else 0
+    return loop.run("triage", body, channel=channel, model=model, on_slot=on_slot, slot_wait=SLOT_WAIT_S, figures=figures,
                     budget=None if "evidence" in body else WITHOUT_EVIDENCE)
