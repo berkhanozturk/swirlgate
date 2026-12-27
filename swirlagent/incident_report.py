@@ -4,13 +4,14 @@ defense, when the mode leaves defense or the incident has had no new signal for 
 With a model: task `incident_report` (loop.run, 20 steps, 5 minutes, no act tool in its tool set) answers
 {title, timeline, done, open, for_a_person}. Without one (none configured, down, or the task failed): the same
 sections filled from the incident's own record (its timeline, the actions it started), no prose. Either way the
+timeline's first line is the agent's own sentence on how long the incident took (timing.sentence), and the
 agent appends "Suggested, not done" from the record, with the reasons, and the text goes to the Brain page as
 `report(kind="incident")` under the incident's id. Plain text: no markup is rendered there."""
 from __future__ import annotations
 
 import time
 
-from . import boxclock, log, loop, reports
+from . import boxclock, log, loop, reports, timing
 from .defense import VERB, rule_name
 
 TITLE_MAX, BODY_MAX = 120, 8000
@@ -51,7 +52,9 @@ def packet(inc, now: float) -> dict:
     """What the model is shown: the incident and the agent's own record of it. Facts are the rules' (no device text).
     `evidence_of` when the ruling said the evidence is another (isolated) device's."""
     from .defense import evidence_of
+    took = timing.sentence(inc)
     return {"task": "incident_report", "now": stamp(now), "times": f"local time ({zone(now)})",
+            **({"time_to_action": took} if took else {}),
             "incident": {"id": inc.id, "host": inc.host, "score": inc.score, "codes": sorted(inc.codes),
                          "opened": stamp(inc.opened_at), "last_signal": stamp(inc.last_at), "verdict": inc.verdict,
                          "signals": [{"code": s.code, "weight": s.weight, "facts": s.facts} for s in inc.signals],
@@ -59,6 +62,12 @@ def packet(inc, now: float) -> dict:
             "timeline": [{"at": stamp(e["at"]), "what": e["what"]} for e in inc.log],
             "done": [{**a, "at": stamp(a["at"]), "ends": stamp(a["at"] + a["minutes"] * 60)} for a in inc.acted],
             "suggested_not_done": list(inc.not_done)}
+
+
+def _led(timeline: list, inc) -> list:
+    """The timeline with the sentence on the incident's times as its first line, whatever the model did with it."""
+    took = timing.sentence(inc)
+    return timeline if took is None else [took] + [line for line in timeline if line != took]
 
 
 def plain(inc, now: float) -> dict:
@@ -75,7 +84,7 @@ def plain(inc, now: float) -> dict:
         person.append("No model looked at this incident: check the host yourself.")
     if inc.not_done:
         person.append("Some suggested actions were not taken (below): decide whether one is needed.")
-    return {"title": f"Incident {inc.id}: {inc.host}, defense report", "timeline": timeline,
+    return {"title": f"Incident {inc.id}: {inc.host}, defense report", "timeline": _led(timeline, inc),
             "done": [_action(a, rule_name(inc)) for a in inc.acted], "open": open_,
             "for_a_person": person or ["Nothing to do: nothing was started."]}
 
@@ -105,7 +114,7 @@ def run(channel, model, inc, now: float) -> None:
     if model is not None:
         out = loop.run("incident_report", packet(inc, now), channel=channel, model=model)
         if out.ok:
-            sections, by_model = out.answer, True
+            sections, by_model = {**out.answer, "timeline": _led(out.answer["timeline"], inc)}, True
         else:
             log.event("incident_report_failed", why=out.why)
     if sections is None:

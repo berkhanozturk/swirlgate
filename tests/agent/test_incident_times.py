@@ -113,6 +113,10 @@ def test_damaged_times_are_none(raw):
     assert timing.clean(raw) is None
 
 
+def test_stored_evidence_later_than_the_round_that_saw_it_is_that_rounds():
+    assert timing.clean({"evidence_at": 9, "seen_at": 2}) == {"evidence_at": 2, "seen_at": 2}
+
+
 def test_a_stored_action_of_an_unknown_kind_is_dropped_with_its_time():
     raw = {"evidence_at": 1, "seen_at": 2, "acted_at": 3, "acted_by": "rule", "acted_kind": "reboot", "x": 1}
     assert timing.clean(raw) == {"evidence_at": 1, "seen_at": 2}

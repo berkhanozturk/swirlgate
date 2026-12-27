@@ -30,6 +30,8 @@ from . import loop, paths
 
 MOMENTS = ("evidence_at", "seen_at", "triage_at", "verdict_at", "acted_at")
 KINDS = ("isolate_device", "block_ip")
+NOUN = {"isolate_device": "isolation", "block_ip": "block"}
+BY = {"rule": "by the rule", "model": "by the model's verdict"}
 PARTS = ("seen", "triage", "verdict", "action")         # MOMENTS after the evidence, as `seconds` names them
 JITTER_S = 3            # the offset between the clocks is followed only from about this on (fwclock.py)
 FUTURE_S = 300          # a stamp this far ahead of the firewall's clock is not believed (as incidents.Book.add)
@@ -89,6 +91,7 @@ def clean(raw) -> dict | None:
     if not isinstance(raw, dict) or not _num(raw.get("evidence_at")) or not _num(raw.get("seen_at")):
         return None
     out = {key: int(raw[key]) for key in MOMENTS if _num(raw.get(key))}
+    out["evidence_at"] = min(out["evidence_at"], out["seen_at"])        # as `begin` has it
     if raw.get("acted_by") in ("rule", "model") and raw.get("acted_kind") in KINDS:
         out.update({"acted_by": raw["acted_by"], "acted_kind": raw["acted_kind"]})
     else:
@@ -104,6 +107,36 @@ def seconds(times: dict) -> dict:
         after = times[moment] - times["evidence_at"] if moment in times else None
         out[part] = None if after is None or after < -JITTER_S else max(0, after)
     return out
+
+
+def span(s: int) -> str:
+    """Seconds as the owner reads them: "41 s", "3 min 5 s", "2 h 10 min"."""
+    if s < 120:
+        return f"{s} s"
+    if s < 7200:
+        return f"{s // 60} min" + (f" {s % 60} s" if s % 60 else "")
+    return f"{s // 3600} h" + (f" {s % 3600 // 60} min" if s % 3600 // 60 else "")
+
+
+def sentence(inc) -> str | None:
+    """The incident's times in one ready line for its report (English, under 200 characters: a line of the report's
+    timeline is cut there), or None when it has none. The model repeats it and computes nothing."""
+    t = inc.times
+    if t is None:
+        return None
+    after = seconds(t)
+    seen = f"Seen after {span(after['seen'])}"
+    verdict = ("no verdict" if "verdict_at" not in t else "verdict at a time not known" if after["verdict"] is None else
+               f"verdict after {span(after['verdict'])}")
+    if "acted_by" in t:
+        what = f"the {NOUN[t['acted_kind']]} {BY[t['acted_by']]}"
+        took = "not known" if after["action"] is None else span(after["action"])
+        return f"From the first evidence to {what}: {took}. {seen}, {verdict}."
+    if inc.acted:                       # taken over from the incidents merged into this one
+        return f"From the first evidence to the first action: not known. {seen}, {verdict}."
+    if after["verdict"] is None:
+        return f"{seen}, {verdict}. No action was started."
+    return f"From the first evidence to the verdict: {span(after['verdict'])}. {seen}. No action was started."
 
 
 def incidents_log() -> Path:
