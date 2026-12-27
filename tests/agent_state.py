@@ -35,7 +35,7 @@ TABLES = (
     "swirlagent.defense.CAUSE_WORDS", "swirlagent.defense.SPARED_WHY",
     "swirlagent.incident_report.VERB",
     "swirlagent.loop.DENY", "swirlagent.loop.TRIAGE_SCHEMA", "swirlagent.loop.SCHEMAS", "swirlagent.loop.TRIM",
-    "swirlagent.loop.BUDGETS",
+    "swirlagent.loop.BUDGETS", "swirlagent.triage.MISSING", "swirlagent.triage.WITHOUT_EVIDENCE",
     "swirlagent.monitor.DEFAULTS", "swirlagent.words.RANK",
     "swirlagent.calibration.NOBODY", "swirlagent.timing.NOUN", "swirlagent.timing.BY",
 )

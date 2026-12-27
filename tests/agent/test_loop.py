@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from swirlagent import loop
+from swirlagent import loop, triage
 from swirlagent.channel import ChannelDown, ToolRefused
 from swirlagent.model import ModelError, Reply, ToolCall
 
@@ -351,10 +351,11 @@ def test_a_reply_without_a_call_that_was_not_cut_is_still_no_answer():
 
 
 def test_the_time_budgets_fit_a_local_thinking_model():
-    # A local model with thinking on (~95 tok/s, a 4.6K-token prompt) needs 4 steps for one triage: 12 s + 8 s +
-    # 36 s (3281 tokens) + 5 s = about 61 s, which a 60 s budget does not fit. 180 s is the model's read timeout
-    # for one call.
-    assert loop.BUDGETS["triage"] == loop.Budget(12, 180)
+    # A local model with thinking on (~95 tok/s, a 4.6K-token prompt) needs 4 steps for one triage that has to read for
+    # itself: 12 s + 8 s + 36 s (3281 tokens) + 5 s = about 61 s, which a 60 s budget does not fit. 180 s is the model's
+    # read timeout for one call.
+    assert loop.BUDGETS["triage"] == loop.Budget(6, 90)
+    assert triage.WITHOUT_EVIDENCE == loop.Budget(12, 180)
     assert loop.BUDGETS["checkup"] == loop.Budget(12, 240)
     assert loop.BUDGETS["incident_report"].seconds >= 180
 
