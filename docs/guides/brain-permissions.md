@@ -435,8 +435,9 @@ the tool at all.
 | `action_release` | `block` or `isolate` | Ends early an action **the brain itself started**, with a reason. An action a person started is refused. |
 | `maintain` | `maintain` | One of three chores: refresh the DNS block lists, refresh the block feeds, refresh the update lists. The same as the console's buttons. |
 
-`block_pair` and `action_extend` are there only for an agent (`swirlagent`) of version 0.0.67 or newer: an older one does not
-know them and would hand them to its model, so the firewall neither lists them to it nor takes a call.
+`block_pair`, `action_extend` and the agent's own `wait` are there only for an agent (`swirlagent`) of version 0.0.67 or
+newer: an older one does not know them and would hand them to its model, so the firewall neither lists them to it nor takes a
+call.
 
 ### The limits
 

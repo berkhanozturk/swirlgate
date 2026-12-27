@@ -48,9 +48,9 @@ GROUP_OF = {BLOCK_IP: "block", BLOCK_PAIR: "block", ISOLATE_DEVICE: "isolate"}  
 KIND_OF = {BLOCK_IP: actions.BLOCK, BLOCK_PAIR: actions.PAIR, ISOLATE_DEVICE: actions.ISOLATE}
 GROUP_OF_KIND = {KIND_OF[tool]: group for tool, group in GROUP_OF.items()}
 
-# The first agent that keeps `block_pair` and `action_extend` from its model. An agent keeps the tools it knows from the
-# model by name and hands it the rest of the list, so an older one would let the model itself close a path or lengthen an
-# action, past the agent's own checks.
+# The first agent that keeps `block_pair`, `action_extend` and `wait` from its model. An agent keeps the tools it knows
+# from the model by name and hands it the rest of the list, so an older one would let the model itself close a path or
+# lengthen an action, past the agent's own checks, or sit out the seconds of a `wait`.
 AGENT_KNOWS = (0, 0, 67)
 _AGENT_VERSION_RE = re.compile(r"([0-9]+(?:\.[0-9]+)*)(?:[~+-].*)?")
 

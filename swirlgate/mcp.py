@@ -2044,7 +2044,7 @@ class Tool:
     required: tuple[str, ...] = ()    # arguments the tool cannot work without (the schema says so; the tool still checks)
     also: tuple[str, ...] = ()    # other groups that grant it too (action_extend, action_release: block or isolate)
     act: bool = False             # a tool that changes the firewall for a while; its effects undo themselves
-    newer: bool = False           # an act tool that agents before brain_act.AGENT_KNOWS would hand to their model
+    newer: bool = False           # a tool that agents before brain_act.AGENT_KNOWS would hand to their model
     incident: bool = False        # `[brain] incident_reads` gives it to the brain in every mode; the tool itself says for what
 
     @property
@@ -2319,7 +2319,7 @@ TOOLS = (
          "it was is for `alerts` and `events` to say. One call waits at a time: a second one ends the first.", _wait,
          {"seconds": {"type": "integer", "minimum": 1, "maximum": brain_wait.SECONDS_MAX},
           "after": {"type": "integer", "minimum": 0, "description": "the `counter` of the last answer, 0 at first"}},
-         required=("seconds", "after")),
+         newer=True, required=("seconds", "after")),
 )
 
 

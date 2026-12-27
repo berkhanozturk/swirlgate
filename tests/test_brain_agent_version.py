@@ -1,15 +1,16 @@
-"""The act tools an older agent does not know (`block_pair`, `action_extend`) are the brain's only with an agent whose
-heartbeat said a version that knows them: that agent would hand them to its model."""
+"""The tools an older agent does not know (`block_pair`, `action_extend`, `wait`) are the brain's only with an agent whose
+heartbeat said a version that knows them: an older agent would hand them to its model."""
 import pytest
 
 from swirlgate import brain, brain_act
 from tests.test_web_brain import brain_env, rpc, sent, tool_names  # noqa: F401
 from tests.web_util import env  # noqa: F401
 
-NEWER = {"block_pair", "action_extend"}
+NEWER = {"block_pair", "action_extend", "wait"}
 KNOWN = {"block_ip", "isolate_device", "action_release"}
 ARGS = {"block_pair": {"inside": "192.168.40.77", "outside": "203.0.113.7", "reason": "uploads"},
-        "action_extend": {"id": 1, "minutes": 30, "reason": "still going"}}
+        "action_extend": {"id": 1, "minutes": 30, "reason": "still going"},
+        "wait": {"seconds": 1, "after": 0}}
 
 
 @pytest.mark.parametrize("version, knows", [
@@ -47,7 +48,8 @@ def test_an_agent_that_does_not_know_them_neither_sees_nor_calls_them(brain_env,
                                   "upgrade swirlagent") and err["data"] == {"reason": "agent_version"}
         rows = conn.execute("SELECT actor, detail FROM audit WHERE action = 'brain.refused' AND detail LIKE ?",
                             (f"{tool}: agent %",)).fetchall()
-        assert [tuple(r) for r in rows] == [("brain:test", f"{tool}: agent \u2014 {err['message']}")]
+        # Only a refused act tool is the owner's to read: a refused `wait` changes nothing and leaves no row.
+        assert [tuple(r) for r in rows] == ([] if tool == "wait" else [("brain:test", f"{tool}: agent \u2014 {err['message']}")])
     assert conn.execute("SELECT COUNT(*) FROM actions").fetchone()[0] == 0
     assert call(bc, token, "brain_config")["result"]["structuredContent"]["limits"]["extend_actions"] is False
 

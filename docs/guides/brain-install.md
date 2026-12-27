@@ -90,8 +90,9 @@ The [nightly run](updates.md) takes Debian's packages only, so it upgrades neith
 other, and neither is blocked by it.
 
 The two versions may differ. Each side ignores what it does not know from the other, so a newer firewall works with an older
-agent and the other way round; a fix is in effect once the side it was made for has it. The tools `block_pair` and
-`action_extend` are given only to an agent of version 0.0.67 or newer, because an older one would hand them to its model.
+agent and the other way round; a fix is in effect once the side it was made for has it. The tools `block_pair`,
+`action_extend` and `wait` are given only to an agent of version 0.0.67 or newer, because an older one would hand them to its
+model.
 `swirlgate doctor` ([`brain-agent`](../reference/doctor.md#brain-agent)) names both versions.
 
 ## <a id="removing-it"></a>Switching it off
