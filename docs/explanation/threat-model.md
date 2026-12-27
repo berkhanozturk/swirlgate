@@ -69,10 +69,10 @@ These are real, and they are the price of letting a model act at all.
   under another device's address so that the evidence points at it. This is a denial of service against your
   own devices. It is announced at once, it ends by itself, and you end it early on **Firewall → Actions**.
 - **Call a real attack a false alarm.** In the two clearest cases a fixed rule isolates the attacker for five minutes before
-  the model has read anything, and no verdict ends that early
-  ([the five-minute hold](../guides/brain-defense.md#the-five-minute-hold)). A steered model can still call it a false alarm:
-  the isolation is then not lengthened, and the device is back after the five minutes. You were told at once, with an urgent
-  message, and have those minutes to step in. And it can decline to act on an attack only it was asked to judge.
+  the model has read anything ([the five-minute hold](../guides/brain-defense.md#the-five-minute-hold)). A steered model can
+  still call it a false alarm. When a host on your protected list was the target, the isolation is then only not lengthened:
+  the device is back after the five minutes, and you have those minutes to step in. Otherwise the device is released at once,
+  as if the rule had waited for the verdict. You were told of the isolation at once, with an urgent message. And it can decline to act on an attack only it was asked to judge.
 - **Tell you something untrue.** A report or a digest is the model's writing and can repeat or invent
   things. The lines the brain writes itself, and the firewall's own messages, are the ones to trust.
 - **Keep the model busy.** The brain runs one model call at a time. Evidence built to take long delays the

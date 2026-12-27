@@ -60,8 +60,9 @@ monitoring by itself unless it is renewed. A brain that was just switched on sta
 
 - **The two clearest cases:** an attack on a device you protect, and a device that sends severe alerts and also spreads or
   scans. A fixed rule isolates the attacking inside device **for five minutes at once, before the model has looked**, in any
-  mode. The model's verdict then lengthens that to 30 minutes or lets it run out; without a verdict it is lengthened. No verdict
-  ends it early, you can ([the five-minute hold](brain-defense.md#the-five-minute-hold)).
+  mode. The model's verdict then lengthens that to 30 minutes, lets it run out, or releases the device when it was a false
+  alarm; without a verdict it is lengthened. Where a protected device was the target no verdict ends it
+  early, you can ([the five-minute hold](brain-defense.md#the-five-minute-hold)).
 - **How soon the brain sees it:** a severe alert brings its next look forward to within a few seconds. A scan takes longer: it
   is counted by a timer that runs once a minute, and the brain reads that count every 30 seconds by default
   ([how soon a scan reaches the brain](brain-monitoring.md#how-soon-a-scan-reaches-the-brain)). How long an
@@ -125,7 +126,8 @@ no other device can reach that machine, and what the brain is shown never crosse
   brain's own incident notes. It can describe an isolation the brain declined on purpose as a failure, or
   misstate the state of updates. **The message sent at the time of the incident is the one to trust.**
 - **Attacks only the model can judge wait for the model**, which can take minutes. The two clearest cases do not wait.
-- **A false alarm can cost a device five minutes**, when a fixed rule held it before the model looked. You can release it at once.
+- **A false alarm can cut a device off until the model has answered**, when a fixed rule held it first; for the full five
+  minutes when a protected device was the target. You can release it at once.
 - **A connection that is still open is not in the evidence** the model starts with: Zeek logs a connection when it ends.
 - **Isolation cuts only what passes the box.** Split devices into separate networks or VLANs, or use the box's
   own ports, if you want the box between them.

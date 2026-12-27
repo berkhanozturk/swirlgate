@@ -35,8 +35,8 @@ The sections below give every detail. This is the whole picture in a few lines.
   verdict that asks for a lower mode is not followed. The brain's own quiet steps (20 minutes in defense, 60 in
   monitoring) still lower any mode. `may_enter` holds back only raises.
 - **Two fixed rules hold first, for five minutes, before the model has looked.** In any mode: below defense the brain
-  first raises the mode, as far as `may_enter` allows. The verdict then lengthens the isolation (30 minutes) or lets it run
-  out; no verdict ends it early. See [The five-minute hold](#the-five-minute-hold).
+  first raises the mode, as far as `may_enter` allows. The verdict then lengthens the isolation (30 minutes), lets
+  it run out, or, for a false alarm, ends it at once unless a protected host was the target. See [The five-minute hold](#the-five-minute-hold).
     - **The rule for attacks on protected hosts:** an inside host sends severe IDS alerts at, or scans, a host in
       `[actions] protected`.
     - **The fallback rule:** an inside host has both a severe alert and a spreading pattern (`ids.severe` +
@@ -274,7 +274,8 @@ The sections below give every detail. This is the whole picture in a few lines.
    the attack's last new evidence, not after its window emptied. If it stops
    renewing for any reason, the firewall's own clock ends defense after `defense_minutes`. **Leaving defense
    releases nothing**: running actions end on their own time. The brain ends one early only when a later look
-   at the same incident says `false_alarm`, and only an action the model started, never a rule's.
+   at the same incident says `false_alarm`, and only an action the model started or a rule's
+   [five-minute hold](#the-five-minute-hold), never another action of a rule.
 7. **The report.** When defense is left, or an incident has had no new signal for an hour, the incident gets
    one final report on **Add-ons → Brain**: a title, a timeline (its first line says
    [how long the incident took](brain-monitoring.md#time-to-action)), what was done, what is still open, what a
@@ -310,12 +311,17 @@ settings a device can be isolated out of `management` before any model has seen 
 | `real`, at any severity | It is lengthened to **30 minutes** from then, or to the minutes the model asked for on that device when its verdict may act (`urgent`, within your limits). |
 | `unclear`, and a protected host was the target | It is lengthened to 30 minutes. |
 | `unclear` otherwise | It runs out. One warning asks a person to look. |
-| `false_alarm` | It runs out. One `info` message says so. |
+| `false_alarm`, and a protected host was the target | It runs out. One `info` message says so. |
+| `false_alarm` otherwise | It is **released at once**. One `info` message says why. |
 | none (no model, it does not answer, the hourly triage limit) | About a minute before the hold ends it is lengthened to 30 minutes. |
 
-- **No verdict ends a hold early.** The model reads text a device chose, so a device could otherwise talk its way out in
-  seconds. When it was a false alarm the device is back on the network after the five minutes; **you can release it at any
-  time** on **Firewall → Actions**.
+- **Why a false alarm ends the hold, and where it does not.** Had the rule waited for the verdict, a device the model calls a
+  false alarm would not have been cut off at all, so ending the hold then protects you no less. But the model reads text a
+  device chose and can be talked into a false alarm, so where a protected host was the target the five minutes stand
+  whatever it says. **You can release any hold at any time** on **Firewall → Actions**.
+- **When the release does not work** (`action_release` is not granted, or the firewall refuses it), the hold runs out and the
+  `info` message says so. A hold that you lengthened yourself is left alone. A false alarm given without having seen the
+  newest evidence releases nothing: the model is asked again first.
 - **It is one action.** A lengthening moves the end of the action that runs and the device is not let through in between. It
   does not count against `actions_per_hour`, the hold itself does. The action's whole length stays within
   `max_action_minutes`.
@@ -327,8 +333,8 @@ settings a device can be isolated out of `management` before any model has seen 
   incident and is held again, whatever the last verdict was. A device that keeps being held for ordinary work belongs in
   `[actions] testers` or `[actions] protected`.
 - **What you are told.** The firewall itself announces every hold as `urgent`, with the rule's reason (*a five-minute hold by
-  the rule (…) while the model looks*), and every lengthening by the brain as a `warn`. The brain adds a message only for
-  what the firewall cannot know: a hold that runs out, or a lengthening that was refused (`urgent`: *NOT isolated for longer
+  the rule (…) while the model looks*), and every lengthening by the brain as a `warn` and a release as an `info`. The
+  brain adds a message only for what the firewall cannot know: that a release was for a false alarm, a hold that runs out, or a lengthening that was refused (`urgent`: *NOT isolated for longer
   — a person should isolate it*).
 - **Who is not held:** a declared tester, a protected host, and a device that a person's release or mode change already
   decided about, until it sends newer evidence: as for every other action of the rules.
@@ -413,8 +419,8 @@ all you get for a `real` verdict.
 is a verdict: one inside host with `ids.severe` and `ids.spread` is a real, urgent incident whose answer is the
 30-minute isolation, and the model is told so (a name, a banner or "none of the targets is protected" is no
 reason to hold back). When it says `real` and proposes nothing, or only a mild severity, the hold is lengthened to 30
-minutes all the same. An `unclear` one lets the hold run out, unless a protected host was the target; a `false_alarm` lets it
-run out always. Testers, protected hosts and the limits hold as everywhere.
+minutes all the same. An `unclear` one lets the hold run out, unless a protected host was the target; a `false_alarm`
+releases it, with the same exception. Testers, protected hosts and the limits hold as everywhere.
 
 Where [there is no hold](#the-five-minute-hold), the fallback rule acts after a `real` or `unclear` verdict without an action
 the brain would carry out, as it would without a model and under the same `[brain] fallback`, reason *rule
@@ -524,9 +530,9 @@ brain does nothing further against the host.
   the mode](brain-permissions.md#who-changes-the-mode)). The reason names *severe IDS alerts at
   a protected host* (for a scan: *an inside scan of a protected host*); its MAC comes from its lease or, for a static address, the neighbour table.
 
-    A `false_alarm` from the model lets the hold run out and nothing more. The rule never acts against a
-  declared tester or a protected host, and the limits of every action still hold. Like the fallback rule's,
-  its action is not ended early by a `false_alarm`: release it on **Firewall → Actions** if it was one.
+    A `false_alarm` from the model lets the hold run out and nothing more: here it is not released early. The rule never acts against a
+  declared tester or a protected host, and the limits of every action still hold. Its action is
+  not ended early by a `false_alarm`: release it on **Firewall → Actions** if it was one.
 
     With `fallback = "notify"` there is no hold. In a mode whose groups hold no `isolate` you are told at once that a person
   should isolate the host. Where `isolate` is granted (`defense`) the rule still acts after a verdict: when the model says

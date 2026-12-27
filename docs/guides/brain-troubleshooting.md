@@ -13,8 +13,8 @@ What this version does not do, or does in a way you may not expect. Each is desc
 - **`management` reacts later than the other modes** to what the model has to judge: the brain sees less there and acts only
   once a verdict has raised the mode. A severe alert is noticed within seconds in every mode, and the two clearest cases are
   [held at once](brain-defense.md#the-five-minute-hold); everything else waits for `poll_management` (30 seconds by default).
-- **A false alarm can cost a device five minutes.** The fixed rules hold a device before the model has looked, and no verdict
-  ends that early. Release it on **Firewall → Actions**, list what must never be cut off in `[actions] protected` and your
+- **A false alarm can cost a device up to five minutes.** The fixed rules hold a device before the model has looked. The
+  model's `false_alarm` ends the hold at once, but not when a protected host was the target. Release it on **Firewall → Actions**, list what must never be cut off in `[actions] protected` and your
   own scanners in `[actions] testers`, or set `[brain] fallback = "notify"` ([The five-minute hold](brain-defense.md#the-five-minute-hold)).
 - **The evidence does not show a connection that is still open**, and on a busy host it can miss a peer with little traffic
   ([What the evidence cannot show](brain-monitoring.md#what-the-model-starts-with)).

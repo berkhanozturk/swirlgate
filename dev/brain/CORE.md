@@ -13,13 +13,13 @@ Two more modules stand beside them, for what happens around a decision:
 
 | module | question | holds |
 |---|---|---|
-| `ruleshold.py` | how does a rule's five-minute hold begin and end? | `possible` (may the rule hold first: the tool list in defense, `brain_config`'s `limits.extend_actions` below it, and a ceiling of ten minutes or more), `start` (the rules' own functions, called with `hold`: the same conditions, exceptions, raise and refusal words), `settle` (what a verdict does to it), `without_verdict` (about to end and no verdict: lengthened), `reopen` (after a false alarm: again only once the score has grown) |
+| `ruleshold.py` | how does a rule's five-minute hold begin and end? | `possible` (may the rule hold first: the tool list in defense, `brain_config`'s `limits.extend_actions` below it, and a ceiling of ten minutes or more), `start` (the rules' own functions, called with `hold`: the same conditions, exceptions, raise and refusal words), `settle` (what a verdict does to it: a false alarm releases it unless a protected host was the target), `without_verdict` (about to end and no verdict: lengthened), `reopen` (after a false alarm: again only once the score has grown) |
 | `timing.py` | how long did the incident take? | the moments of `Incident.times`, each written once, the sentence at the head of the incident report, `incidents.jsonl`, the summary of `swirlagent status` |
 
 A rule's hold is not the hold of `hold.py`. `hold.py` asks whether *any* running isolation holds the device, whoever
 started it; `ruleshold.py` is about the one the incident's own rule started before the model looked. That one is an entry
 of `Incident.acted` like every action, with `by` "rule", `hold` (`open`, `lengthened`, `unclear`, `false_alarm`,
-`refused`) and `score`, the score its verdict was given at. The pipeline starts it (`Pipeline._hold_first`: before the
+`refused`) `score`, the score its verdict was given at, and `untold` while the message about its release is still owed. The pipeline starts it (`Pipeline._hold_first`: before the
 round's first model call, and from the watch while a call runs), hands every verdict to `settle` before
 `defense.act_on_verdict` sees it, and lengthens what is about to end (`Pipeline._holds_end`).
 
