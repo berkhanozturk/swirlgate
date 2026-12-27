@@ -6397,6 +6397,16 @@ brain_act_test() {   # the brain's act tools — block_ip with the hourly limit,
     ok "action_release is listed" "listed action_release"
     no "isolate_device is not (that group is not ticked)" "listed isolate_device"
     no "maintain is not" "listed maintain"
+    ok "block_pair and action_extend are listed: the agent's heartbeat said its version" "listed block_pair && listed action_extend"
+    brain_call heartbeat '"agent_version":"0.0.66"' >/dev/null
+    no "with an agent of 0.0.66 block_pair is not listed" "listed block_pair"
+    no "nor is action_extend" "listed action_extend"
+    ok "block_ip still is" "listed block_ip"
+    ok "a call to block_pair is refused, with the version it needs" \
+       "brain_call block_pair '\"inside\":\"192.168.40.77\",\"outside\":\"192.0.2.77\",\"minutes\":1,\"reason\":\"bench\"' | grep -q 'needs an agent of version 0.0.67 or newer, and this one is 0.0.66'"
+    eq "and nothing was started" "brain_db 'SELECT COUNT(*) FROM actions'" 0
+    brain_call heartbeat "\"agent_version\":\"$(dpkg-query -W -f='${Version}' swirlagent)\"" >/dev/null
+    ok "with the installed version both are listed again" "listed block_pair && listed action_extend"
     eq "isolate_device is refused" "brain_try isolate_device '\"mac\":\"02:00:00:00:77:77\",\"minutes\":1,\"reason\":\"bench\"'" refused
 
     echo "-- block_ip: the first of two an hour, for one minute"

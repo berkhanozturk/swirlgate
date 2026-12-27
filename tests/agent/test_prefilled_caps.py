@@ -99,7 +99,8 @@ def box(tmp_path, monkeypatch):
     cfg, errors = config.loads(text)
     assert errors == [], errors
     conn = db.connect(tmp_path / "console")
-    client = Client(1, "example-brain", "brain", kind="brain", mode="defense", groups=brain.groups_for(cfg, "defense"))
+    client = Client(1, "example-brain", "brain", kind="brain", mode="defense", groups=brain.groups_for(cfg, "defense"),
+                    agent_version="0.0.67")
     ctx = mcp.Context(running_text=lambda: text, priv=Helper(conn, cfg, tmp_path), sys_root=tmp_path, conn=conn,
                       client=client)
     net = Net()

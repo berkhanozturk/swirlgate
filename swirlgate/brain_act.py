@@ -48,6 +48,12 @@ GROUP_OF = {BLOCK_IP: "block", BLOCK_PAIR: "block", ISOLATE_DEVICE: "isolate"}  
 KIND_OF = {BLOCK_IP: actions.BLOCK, BLOCK_PAIR: actions.PAIR, ISOLATE_DEVICE: actions.ISOLATE}
 GROUP_OF_KIND = {KIND_OF[tool]: group for tool, group in GROUP_OF.items()}
 
+# The first agent that keeps `block_pair` and `action_extend` from its model. An agent keeps the tools it knows from the
+# model by name and hands it the rest of the list, so an older one would let the model itself close a path or lengthen an
+# action, past the agent's own checks.
+AGENT_KNOWS = (0, 0, 67)
+_AGENT_VERSION_RE = re.compile(r"([0-9]+(?:\.[0-9]+)*)(?:[~+-].*)?")
+
 HOUR = 3600
 COOLDOWN = 600                                  # seconds between two runs of one maintenance task
 REASON_MAX = actions.MAX_REASON
@@ -71,6 +77,15 @@ ENGINE_WINDOW = 600
 REFUSALS_KEY = "brain_refusals_notified_at"
 
 Priv = Callable[..., tuple[int, dict]]
+
+
+def agent_knows(version: str) -> bool:
+    """Is the agent of this version (its last heartbeat's) one that keeps the newer act tools from its model? The numbers
+    decide. A pre-release (`~` and what follows) counts as its release: it is built from the same tree, and a pair of candidates
+    must behave as the release will. No version, one that does not parse and a checkout's `0.0.0+dev` do not count: an
+    agent that cannot be shown to know a tool would hand it to the model."""
+    m = _AGENT_VERSION_RE.fullmatch(version or "")
+    return m is not None and tuple(int(n) for n in m.group(1).split(".")) >= AGENT_KNOWS
 
 
 class Refused(Exception):

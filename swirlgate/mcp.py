@@ -1955,9 +1955,9 @@ def _brain_config(ctx: Context, args: dict) -> dict:
     # under a short ceiling; the firewall still refuses anything above it.
     # `extend_actions`: this firewall can lengthen a running action (action_extend). It is no grant: the tool list shows
     # that tool only in a mode that grants the action's kind, so in a lower mode the agent could not tell what it will
-    # find after a raise. An older firewall does not send it.
+    # find after a raise. An older firewall does not send it. An agent the tool is not listed to is told that there is none.
     limits = {"max_action_minutes": b.max_action_minutes, "actions_per_hour": b.actions_per_hour,
-              "extend_actions": True}
+              "extend_actions": brain_act.agent_knows(ctx.client.agent_version)}
     out = {"model": model, "fallback": b.fallback, "actions": owner, "limits": limits,
            "incident_reads": b.incident_reads,
            "poll": {"digest_hour": b.digest_hour, "poll_management": b.poll_management,
@@ -2037,6 +2037,7 @@ class Tool:
     required: tuple[str, ...] = ()    # arguments the tool cannot work without (the schema says so; the tool still checks)
     also: tuple[str, ...] = ()    # other groups that grant it too (action_extend, action_release: block or isolate)
     act: bool = False             # a tool that changes the firewall for a while; its effects undo themselves
+    newer: bool = False           # an act tool that agents before brain_act.AGENT_KNOWS would hand to their model
     incident: bool = False        # `[brain] incident_reads` gives it to the brain in every mode; the tool itself says for what
 
     @property
@@ -2050,6 +2051,14 @@ class Tool:
         return " or ".join((self.group, *self.also))
 
     def available(self, client: Client) -> bool:
+        return self.granted(client) and self.known_to(client)
+
+    def known_to(self, client: Client) -> bool:
+        """May the brain's agent have this tool, going by its version? The one place that decides it, for the list and for
+        a call."""
+        return not self.newer or client.kind != "brain" or brain_act.agent_knows(client.agent_version)
+
+    def granted(self, client: Client) -> bool:
         if client.kind == "brain" and not client.online:          # switched offline
             return self.name in OFFLINE_TOOLS
         return client.allows(self.group) or any(client.allows(g) for g in self.also) \
@@ -2229,7 +2238,7 @@ TOOLS = (
                       "description": "how long it lasts; above the owner's ceiling it is refused, not shortened"},
           "reason": {"type": "string", "minLength": 1, "maxLength": brain_act.REASON_MAX,
                      "description": "why, on one line; stored and shown to the owner as text"}},
-         writes=True, act=True, required=("inside", "outside", "reason")),
+         writes=True, act=True, newer=True, required=("inside", "outside", "reason")),
     Tool("isolate_device", "isolate", "Cut one device off the network for a while: its MAC may get an address from "
          f"DHCP and nothing else. It ends by itself when the time is up. `minutes` (default {actions_mod.DEFAULT_MINUTES}) cannot exceed the "
          "owner's ceiling for the brain; you may start only so many actions an hour. The box's own ports "
@@ -2251,7 +2260,7 @@ TOOLS = (
                       "description": "how long it shall run from now; above the owner's ceiling it is refused, not shortened"},
           "reason": {"type": "string", "minLength": 1, "maxLength": brain_act.REASON_MAX,
                      "description": "why, on one line; shown to the owner as text"}},
-         writes=True, act=True, required=("id", "minutes", "reason"), also=("isolate",)),
+         writes=True, act=True, newer=True, required=("id", "minutes", "reason"), also=("isolate",)),
     Tool("action_release", "block", "End early a timed action THIS brain started (block_ip, block_pair or isolate_device), with a "
          "reason. An action a person started is not yours to release and is refused. You need the group of the "
          "action's kind (block or isolate) in the current mode.", _action_release,
@@ -2282,8 +2291,8 @@ TOOLS = (
          writes=True, required=("request",)),
     Tool("brain_config", "brain", "The owner's model for the brain (api, url, model, context_tokens, temperature when it is not 0.2, and for a model given "
          "by name the `addresses` this box resolved it to), what to do when the model does not answer ('fallback'), the owner's protected hosts and declared "
-         "testers ('actions'), the limits on actions ('limits'; `extend_actions`: this firewall has `action_extend`, in the modes "
-         "that grant it), the polling settings, the counts behind the scan, failed-sign-in, alert, refusal and DNS-burst signals ('thresholds', present only when one is not its default), and whether the owner shares a triggered device's logs in every mode ('incident_reads'). The model's API "
+         "testers ('actions'), the limits on actions ('limits'; `extend_actions`: `action_extend` is there for an agent of your "
+         "version, in the modes that grant it), the polling settings, the counts behind the scan, failed-sign-in, alert, refusal and DNS-burst signals ('thresholds', present only when one is not its default), and whether the owner shares a triggered device's logs in every mode ('incident_reads'). The model's API "
          "key is not here: the agent has it as a credential of its systemd unit.", _brain_config),
     Tool("mode_get", "brain", "The brain's current mode: since when, set by whom and why, the highest mode it may enter on "
          "its own, when defense runs out, the permission groups it has now, the mode before the last change ('from'), "
@@ -2365,6 +2374,14 @@ def _instructions(client: Client) -> str:
             f"This client's scope: {client.scope}. " + untrusted)
 
 
+def tool_too_new(tool: Tool, client: Client) -> str:
+    """Why a tool the mode grants is still refused: the agent's version. The version is the brain's own text, so it is
+    shown only when it reads as one."""
+    said = client.agent_version if re.fullmatch(r"[0-9][0-9A-Za-z.~+-]{0,31}", client.agent_version) else ""
+    return (f"tool {tool.name!r} needs an agent of version {'.'.join(map(str, brain_act.AGENT_KNOWS))} or newer, and "
+            f"this one {'is ' + said if said else 'did not say a version'}: upgrade swirlagent")
+
+
 def tools_for(client: Client) -> list[Tool]:
     return [t for t in TOOLS if t.available(client)]
 
@@ -2403,6 +2420,8 @@ def handle(message, client: Client, ctx: Context) -> tuple[dict | None, str | No
         if not tool.available(client):
             if client.kind == "brain" and not client.online:
                 return _error(id_, -32602, OFFLINE, "offline"), name
+            if tool.granted(client):
+                return _error(id_, -32602, tool_too_new(tool, client), "agent_version"), name
             if client.kind == "brain":
                 return _error(id_, -32602, NOT_GRANTED.format(name=name, group=tool.needs, mode=client.mode),
                               "not_granted", client.mode), name
