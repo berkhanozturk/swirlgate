@@ -109,6 +109,7 @@ console killed in between, `web_e2e.py`).
 | Unbound (`swirlgate-unbound.service`) | `unbound` | nothing | writes `/var/lib/unbound`, where it keeps the root key current. Debian's AppArmor profile confines it as well. It has no control socket, and asks no name server at a private address or at the box's own |
 | Node exporter (`swirlgate-node-exporter.service`) | a user made at each start | nothing | IPv4 sockets, and reading what every user may read of `/proc` and `/sys` |
 | Swirlgate's exporter (`swirlgate-metrics.service`) | a user made at each start | nothing | IPv4 sockets; writes the time of the last scrape |
+| Severe alerts for the brain (`swirlgate-alert-stamp.service`) | `swirlgate-alert-stamp`, in the group `suricata` to read its log | nothing | no network of any kind; writes two numbers in `/run/swirlgate-alert-stamp` ([below](#in-place-root-in-the-add-ons-log-directories)) |
 
 Each also has no new privileges, a system call filter and a read-only system, with the directories it writes to listed in
 the unit. The CrowdSec units stay root, and root is trusted by systemd: its private socket and the
@@ -758,6 +759,13 @@ the directories as hostile.
 | Log trim | `swirlgate-logtrim.service` | can write the three directories and nothing else; two capabilities, to work in directories closed to others and to see which files are held open |
 | Counters | `swirlgate-addon-summary.service` | two capabilities, reading and changing a file's group; stopped after 200 s |
 | Read-only helper | `swirlgate-priv-ro@.service` | eight capabilities, listed with their reasons in the unit; none lets root write what is closed to it, `zeekctl` runs as Zeek's user and `upsc` as `nut` |
+
+One reader is not root. While the brain is online and Suricata is on, `swirlgate-alert-stamp.service` follows `eve.json`
+every second, so that the brain hears of a severe alert in seconds. When an alert of the highest severity names an inside
+address, it adds one to a counter in a file; the console sees the counter move and the brain asks its ordinary questions.
+The file holds that counter and a time: no address, no rule, no text. Taken over, the process can read Suricata's logs and
+what every user may read, and it can wake the brain for nothing, which then looks at most every five seconds. It has no
+network, no capability, no configuration, no socket of the box, and one directory it can write.
 
 What this does not cover:
 

@@ -124,6 +124,7 @@ SANDBOXED_UNITS: dict[str, tuple[bool, int]] = {
     "swirlgate-upsd.service": (False, 0),
     "swirlgate-upsmon.service": (False, 0),
     "swirlgate-unbound.service": (False, 0),
+    "swirlgate-alert-stamp.service": (False, 0),
     # the brain's agent: it reads text an attacker chooses and acts on a model's answer
     "swirlagent.service": (False, 0),
 }
