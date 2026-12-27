@@ -90,7 +90,9 @@ with the reason.
 For the paired brain, `[brain] incident_reads = true` adds one thing: while the firewall's own data shows the address as
 triggered, the answer holds every section, whatever the mode grants
 ([`[brain]`](../reference/configuration.md#brain) says what triggers). For any other address the mode's groups decide as
-before, and when they grant no section the call is refused with the reason `not_triggered`.
+before, and when they grant no section the call is refused with the reason `not_triggered`. The first such read of an
+address writes one audit row, `brain.incident_read`, with the address, the sections the mode alone would not have given
+and what triggered; as long as the address stays triggered there is no second one.
 
 | Section | Group | Holds |
 |---|---|---|

@@ -1389,6 +1389,8 @@ INCIDENT_MINUTES = 15                               # how long a trigger counts
 INCIDENT_ALERTS = {"severity": 1, "alerts": 1}      # Suricata: at least so many alerts of this severity or a worse one
 ALERT_SEVERITIES = ("high", "medium", "low")        # suricata-host's names for the severities 1, 2 and 3
 _SSH_TIMES_RE = re.compile(r" \u00d7(\d{1,7})\Z")    # a row of sshd that stands for several failures
+# Address -> until when its trigger counted at the last such read. In memory: after a restart one more row is written.
+_INCIDENT_READS: dict[str, float] = {}
 
 
 def _alerts_trigger(host: _Host, now: float) -> tuple[str, float] | None:
@@ -1450,6 +1452,22 @@ def _triggered(host: _Host) -> tuple[list[str], float] | None:
     return ([why for why, _ in found], max(at for _, at in found)) if found else None
 
 
+def _incident_row(host: _Host, sections: list[str], why: list[str], last: float) -> None:
+    """The owner's record that a triggered address's logs went to the brain: one row for as long as the address stays
+    triggered, however many reads there are."""
+    now, keep = host.ctx.clock(), INCIDENT_MINUTES * 60
+    with _HOST_LOCK:
+        until = _INCIDENT_READS.get(host.address)
+        # The trigger seen now came before the one known ended: the same period. A time past `keep` from now is of a clock
+        # that was set back since
+        if until is None or not last <= until <= now + keep:
+            audit.record(host.ctx.conn, f"brain:{host.ctx.client.name}", "brain.incident_read",
+                         f"{host.address}: {', '.join(sections)} \u2014 {'; '.join(why)}")
+        _INCIDENT_READS[host.address] = min(last, now) + keep
+        for address in [a for a, t in _INCIDENT_READS.items() if t < now - keep]:
+            del _INCIDENT_READS[address]
+
+
 def _host_view(ctx: Context, args: dict) -> dict:
     address, minutes = _address(args.get("address"), "address"), args.get("minutes", HOST_MINUTES)
     if isinstance(minutes, bool) or not isinstance(minutes, int) or not 1 <= minutes <= HOST_MINUTES_MAX:
@@ -1465,10 +1483,12 @@ def _host_view(ctx: Context, args: dict) -> dict:
             "actions": lambda: _host_actions(host)}
     out: dict = {"address": address, "minutes": minutes, "now_local": _local_text(ctx.clock())}
     not_granted = [name for name, group in HOST_SECTIONS if ctx.client is None or not ctx.client.allows(group)]
-    unavailable: dict[str, str] = {}
+    unavailable, trigger, opened = {}, None, []
+    # Every such read is recorded, so without the audit trail there is none
     if not_granted and ctx.client is not None and ctx.client.incident_reads and ctx.conn is not None:
-        if _triggered(host) is not None:
-            not_granted = []
+        trigger = _triggered(host)
+        if trigger is not None:
+            opened, not_granted = not_granted, []
     if len(not_granted) == len(HOST_SECTIONS):
         raise NotTriggered(NOT_TRIGGERED.format(mode=ctx.client.mode))
     for name, _ in HOST_SECTIONS:
@@ -1478,6 +1498,8 @@ def _host_view(ctx: Context, args: dict) -> dict:
             out[name] = read[name]()
         except ToolError as e:
             unavailable[name] = str(e)
+    if trigger is not None and (shared := [name for name in opened if name in out]):
+        _incident_row(host, shared, *trigger)
     out |= {"not_granted": not_granted, "unavailable": unavailable,
             "untrusted": [p for p in HOST_UNTRUSTED if p.split(".")[0] in out]}
     return _host_fit(out)

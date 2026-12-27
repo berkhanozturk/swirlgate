@@ -1,6 +1,7 @@
 """`[brain] incident_reads`: while the firewall's own data shows an inside address as triggered, the brain's `host_view`
 of it holds every section, in any mode (swirlgate/mcp.py)."""
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,11 @@ BOX = "192.168.40.1"
 WORDS = json.loads((Path(__file__).parent / "fixtures/refusal_wording.json").read_text())["not_triggered"]
 NOTHING = frozenset({"brain", "health"})              # a mode that grants no section
 QUIET = (0, alerts(count=2, severity={"high": 0, "medium": 1, "low": 1}, sids=1, by_sid=[], rows=[]))
+
+
+@pytest.fixture(autouse=True)
+def no_read_before():
+    mcp._INCIDENT_READS.clear()
 
 
 @pytest.fixture
@@ -228,6 +234,55 @@ def test_what_a_call_asks_of_the_helper(tmp_path, conn):
     assert sorted(verb for verb, *_ in priv.calls) == sorted(verbs)
 
 
+# The owner's record
+
+
+def shared(conn):
+    return audit_rows(conn, "brain.incident_read")
+
+
+def test_the_first_read_is_recorded_with_the_sections_and_the_reasons(tmp_path, conn):
+    fail(conn, NOW - 60, times=20)
+    ask(tmp_path, conn, helper(suricata_host=severe(), zeek_scans=scan()), groups={"alerts"})
+    assert shared(conn) == [("brain:b", f"{HOST}: device, connections, dns \u2014 Suricata alert of severity 1; "
+                                        "scan of inside hosts; failed sign-ins to this box")]
+
+
+def test_a_read_that_shared_nothing_more_is_not_recorded(tmp_path, conn):
+    loud = quiet(suricata_host=severe())
+    ask(tmp_path, conn, loud, on=False, groups={"alerts"})
+    ask(tmp_path, conn, loud, groups={"alerts", "devices", "dns", "traffic"})
+    ask(tmp_path, conn, quiet(), groups={"alerts"})
+    ask(tmp_path, conn, quiet())
+    off = (0, {"available": False})
+    ask(tmp_path, conn, quiet(suricata_host=severe(), zeek_conns=off, dns_queries=(2, {})), groups={"alerts", "devices"})
+    assert shared(conn) == []
+
+
+def test_without_an_audit_trail_nothing_is_opened(tmp_path):
+    assert refused(ask(tmp_path, None, quiet(suricata_host=severe())))
+
+
+def test_one_row_for_as_long_as_the_address_stays_triggered(tmp_path, conn, monkeypatch):
+    from tests import test_mcp_host_view
+
+    def read(minute, alert, address=HOST):
+        """A read at `minute`, the newest severe alert being of minute `alert`."""
+        at = NOW + minute * 60
+        monkeypatch.setattr(test_mcp_host_view, "NOW", at)            # the clock of `view`
+        row = {"at": NOW + alert * 60, "sid": 2005, "severity": 1, "direction": "from", "peer": "198.51.100.7"}
+        priv = quiet(suricata_host=(0, alerts(rows=[row])), zeek_scans=(2, {}))
+        out = ask(tmp_path, conn, priv, address=address)
+        return isinstance(out, dict), len(shared(conn))
+    assert read(1, 0) == (True, 1)
+    assert read(5, 0) == (True, 1) and read(14, 13) == (True, 1)
+    assert read(27, 13) == (True, 1)                                  # still the period the alert of minute 13 prolonged
+    assert read(41, 27) == (True, 1)                                  # an alert at 27, seen late, came before the end at 28
+    assert read(60, 50) == (True, 2)                                  # it had ended at 42
+    assert read(61, 50, OTHER) == (True, 3)                           # each address for itself
+    assert read(-300, -301) == (True, 4)                              # the clock was set back: not hidden by an end ahead
+
+
 # Over the console's endpoint, with the setting in the running configuration
 
 
@@ -281,3 +336,16 @@ def test_not_triggered_is_an_answer_the_agent_does_not_count_as_steering(brain_e
     rows = [(r["action"], r["detail"]) for r in conn.execute("SELECT action, detail FROM audit WHERE actor LIKE 'brain%'")]
     assert ("mcp.call.host_view", "\u00d75") in rows
     assert not [a for a, _ in rows if a == "brain.refused" or a.startswith("mcp.refused.")]
+
+
+def test_the_owner_finds_the_row_in_the_audit_page(brain_env):  # noqa: F811
+    admin, bc, conn, _ = brain_env
+    token = paired_token(brain_env)
+    running(admin)
+    fail(conn, int(time.time()) - 5, times=10)
+    for _ in range(3):
+        assert call(bc, token, "host_view", {"address": HOST})["result"]["isError"] is False
+    [(actor, detail)] = shared(conn)
+    assert actor == "brain:test" and detail.startswith(HOST + ": device") and detail.endswith("failed sign-ins to this box")
+    page = admin.get("/audit").text
+    assert "brain.incident_read" in page and detail in page
