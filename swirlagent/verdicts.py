@@ -391,6 +391,16 @@ def with_verdict(channel, incident, answer: dict, current: str, action_lines: li
     return after
 
 
+def closer_look(channel, incident, current: str, why: str) -> str:
+    """With no verdict to go by, score 5 or more raises management to monitoring. Returns the mode afterwards."""
+    if getattr(incident, "tester", False):
+        log.event("mode_not_raised_tester", incident=incident.id)     # the owner: a declared tester
+    elif incident.score >= NO_MODEL_RAISE_SCORE and current == "management":
+        if _mode_set(channel, "monitoring", f"{incident.id}: {why}, score {incident.score}") is None:
+            return "monitoring"
+    return current
+
+
 def without_model(channel, incident, current: str, why: str = "no model verdict", *, notify: bool = True,
                   cause: str | None = None, report: bool = True, protected: list[str] | None = None,
                   owner=None, held: str | None = None) -> str:
@@ -403,12 +413,7 @@ def without_model(channel, incident, current: str, why: str = "no model verdict"
             f"Score {incident.score}."
             + (f" Aimed at protected {', '.join(protected)}." if protected else "") + defense.cut_note(incident)
             + (f" Nothing is done for it: {held}." if held else ""))
-    after = current
-    if getattr(incident, "tester", False):
-        log.event("mode_not_raised_tester", incident=incident.id)     # the owner: a declared tester
-    elif incident.score >= NO_MODEL_RAISE_SCORE and current == "management":
-        if _mode_set(channel, "monitoring", f"{incident.id}: {why}, score {incident.score}") is None:
-            after = "monitoring"
+    after = closer_look(channel, incident, current, why)
     if not report:
         return after
     severity = "warn"

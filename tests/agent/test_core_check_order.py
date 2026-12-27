@@ -20,7 +20,7 @@ Addresses and MACs are invented (documentation ranges, locally administered MACs
 import pytest
 from pipeline_fakes import Chan, incident
 
-from swirlagent import calibration, defense, device
+from swirlagent import calibration, defense, device, powers
 from swirlagent.signals import Signal
 
 HOST = "192.0.2.10"
@@ -60,6 +60,7 @@ class Case:
         self.neighbours: tuple = ()
         self.conflict = False
         self.mode = "defense"
+        self.level = "full"
         self.verdict, self.severity = "real", "urgent"
 
     @property
@@ -80,7 +81,7 @@ class Case:
         return defense.decide(inc, answer, self.mode, listed=set(self.listed), running=set(self.running),
                               lease=self.lease, owner=calibration.Owner.from_config(self.owner) if self.owner else None,
                               neighbours=self.neighbours, released=set(self.released), other=self.other,
-                              held=set(self.held))
+                              held=set(self.held), level=self.level)
 
     def why(self):
         return self.run()[-1].why
@@ -381,6 +382,22 @@ def test_the_same_input_under_a_passing_and_a_failing_gate(rules, kind, target, 
     got_up, got_down = up.why(), down.why()
     assert (got_up is None) if passes is None else says(passes, got_up), got_up
     assert got_down == mode_text() if fails == "mode" else says(fails, got_down), got_down
+
+
+@pytest.mark.parametrize("rules", [r for r, kind, *_ in PAIRED if kind == "block_pair"], ids="+".join)
+def test_the_level_is_the_reason_only_for_a_path_nothing_else_speaks_against(rules):
+    at_full, at_judges = case(rules, "block_pair", PATH), case(rules, "block_pair", PATH)
+    at_judges.level = "judges"
+    assert at_judges.why() == (at_full.why() or powers.why_not("judges", powers.PAIR))
+
+
+@pytest.mark.parametrize("rules, kind, target, fails", [(r, k, t, f) for r, k, t, _, f in PAIRED])
+@pytest.mark.parametrize("mode", ["monitoring", "defense"])
+def test_at_explains_the_level_stands_where_the_mode_does_below_defense(rules, kind, target, fails, mode):
+    c = case(rules, kind, target)
+    c.level, c.mode = "explains", mode
+    got = c.why()
+    assert got == powers.why_not("explains", powers.START) if fails == "mode" else says(fails, got), got
 
 
 def test_a_covered_mac_the_incident_never_saw_is_covered_below_defense_and_unknown_in_defense():

@@ -15,6 +15,7 @@ lists for the brain right now (`channel.tools()`). Then, per action:
 - a `block_pair` (one path of a device; only a verdict proposes one, the rules isolate) must have the incident's host as
   its inside end and, as its outside end, an address the evidence shows as that host's peer. One device gets one action: a
   running isolation of the device, or one the same verdict takes, covers it, and a running path keeps no isolation back.
+Over all of it stands the model's level (powers.py): at `explains` a verdict starts nothing, and only at `full` is a path closed.
 The model cannot name a target the incident never mentioned. A declared tester or a protected host (brain_config's
 `actions`) is never a target. Whatever does not pass is "suggested, not done", with the reason.
 
@@ -63,7 +64,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from typing import NamedTuple
 
-from . import calibration, incidents, log, notices, signals, timing, triage, verdicts
+from . import calibration, incidents, log, notices, powers, signals, timing, triage, verdicts
 from . import device as ties
 from . import incidents as incidents_mod
 from .device import (NO_MAC_WHY, address_mac, host_tie, listed_to_act, names_of, neighbour_macs, norm_addr, norm_as, norm_mac,
@@ -259,13 +260,16 @@ def gate(incident, answer: dict, mode: str) -> str | None:
 def decide(incident, answer: dict, mode: str, *, listed: set[str], running: set[str],
            lease: dict | None = None, owner: calibration.Owner | None = None,
            neighbours: Iterable[str] = (), released: set[str] = frozenset(),
-           ceiling: int | None = None, other: tuple | None = None, held: Iterable[str] = ()) -> list[Decision]:
+           ceiling: int | None = None, other: tuple | None = None, held: Iterable[str] = (),
+           level: str | None = None) -> list[Decision]:
     """The gate and the agent-side checks for every proposed action, in order. `listed` is the tool names the
     firewall lists now, `running` the (normalised) targets of the timed actions running now, `lease` the host's
     lease row, `owner` the owner's protected hosts and testers, `neighbours` the MACs the neighbour table maps to
-    the host. Pure: nothing is called. `ceiling`: the firewall's max_action_minutes, when known."""
+    the host. Pure: nothing is called. `ceiling`: the firewall's max_action_minutes, when known. `level`: the model's
+    (powers.py)."""
     props = proposals(answer, rule_minutes(ceiling))
-    why_all = gate(incident, answer, mode)
+    level = level or powers.UNMEASURED
+    why_all = powers.why_not(level, powers.START) or gate(incident, answer, mode)
     if why_all is not None:
         # A target a running action already covers is "already covered", not held back by the mode. A tester's or
         # protected host's own device is held for that, in every mode (the mode is no cause: defense would not act on
@@ -301,6 +305,9 @@ def decide(incident, answer: dict, mode: str, *, listed: set[str], running: set[
         # a path of that address.
         if d.go and d.proposal.kind != "isolate_device" and _covered(d.proposal, running, incident):
             d.why = COVERED
+        # Last: the level is the reason only for a path that nothing else speaks against
+        if d.go and d.proposal.kind == "block_pair":
+            d.why = powers.why_not(level, powers.PAIR)
     return out
 
 
@@ -1445,6 +1452,7 @@ class Defense:
         # (incident) -> its permit now (pipeline `Pipeline.permit`), asked immediately before every action (`_execute`)
         # and by the defense clock (`counts`); None (a caller without a pipeline): everything allowed.
         self.permit = None
+        self.level = lambda: powers.UNMEASURED      # what the model's verdicts may do now (the pipeline sets it)
         self.counts = None                  # (incident, now) -> does it renew defense / keep it from ending
         self.to_agent = lambda t: t         # a firewall time on the agent's clock
         self.fw = lambda t: t               # an agent time on the firewall's clock
@@ -1547,7 +1555,8 @@ class Defense:
         lease, neigh = None, set()
         held_now = None
         other = None
-        if gate(incident, answer, mode) is None:
+        level = self.level()
+        if powers.why_not(level, powers.START) is None and gate(incident, answer, mode) is None:
             listed = listed_to_act(channel)
             if any(p.kind in listed for p in props):
                 # An isolation is covered only by a running isolation, never by a block of the address (a block does not cut
@@ -1593,7 +1602,7 @@ class Defense:
         for d in decide(incident, answer, mode, listed=listed, running=running, lease=lease, owner=owner,
                         neighbours=neigh, ceiling=self.ceiling, other=other,
                         held={norm_mac(held_now.get("target")), norm_target(incident.host)} - {None}
-                        if held_now is not None else ()):
+                        if held_now is not None else (), level=level):
             # No agent-side stop after a limit refusal: the call is cheap (refused before the root helper), and the
             # firewall's refusal is what names the device to the owner, in its own budget.
             if d.go:
@@ -1929,6 +1938,8 @@ class Defense:
                 listed = listed_to_act(channel)
                 why = ("not_listed" if r["kind"] not in listed else
                        "closed" if not inc.is_open(now) else    # e.g. while the agent was down
+                       "level" if r["by"] == "model" and powers.why_not(
+                           self.level(), powers.PAIR if r["kind"] == "block_pair" else powers.START) else
                        "running" if r["target"] in running_targets(channel, listed) | still_running(inc, now) else
                        "stopped" if self.stopped(now) else None)
                 if why == "stopped":
@@ -1961,8 +1972,12 @@ class Defense:
             return []
         listed = listed_to_act(channel)
         lines = []
+        barred = powers.why_not(self.level(), powers.RELEASE)
         for a in todo:
             what = f"{asked(a['kind'], a['target'])} (action {a['id']})"
+            if barred is not None:
+                lines.append(f"Not released: {what} — {barred}")
+                continue
             if "action_release" not in listed:
                 lines.append(f"Not released: {what} — {not_granted_why('action_release')}")
                 continue
