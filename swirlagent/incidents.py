@@ -81,11 +81,13 @@ SIGNALS_MAX = 12                # the packet's signals per incident (latest per 
 ID_RE = re.compile(r"^[A-Za-z0-9-]{1,32}$")
 _CODE_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _HOST_RE = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
-_TARGET_RE = re.compile(r"^[A-Za-z0-9._:/-]{1,64}$")
+_TARGET_RE = re.compile(r"^[A-Za-z0-9._:/-]{1,64}(?:,[A-Za-z0-9._:/-]{1,64})?$")      # a closed path has two ends
+TARGET_MAX = 129
+PEERS_MAX = 64                  # the outside addresses kept per incident (the newest)
 VERDICTS = ("real", "false_alarm", "unclear")
 SEVERITIES = ("info", "warn", "urgent")
 MODES = ("stay", "management", "monitoring", "defense")
-ACTION_KINDS = ("block_ip", "isolate_device")
+ACTION_KINDS = ("block_ip", "isolate_device", "block_pair")
 ACTIONS_MAX = 3
 ACTED_MAX, NOT_DONE_MAX, LOG_MAX = 20, 20, 40
 TEXT_MAX = 300
@@ -182,6 +184,9 @@ class Incident:
     # Another device's isolation began between this incident's evidence (evidence.split_record): {mac, action, since, now,
     # old, new}; set at a verdict, read by the reports and the triage (evidence.split_line)
     split: dict | None = None
+    # The outside addresses the firewall's evidence showed as peers of its host at its looks, the newest last: what a
+    # verdict may close a path to (defense.peers_of)
+    peers: list = field(default_factory=list)
     repeats: int = 0                                # the same evidence again after it closed (Book.repeat_of)
     repeat_first: float | None = None
     repeat_at: float | None = None
@@ -226,6 +231,10 @@ class Incident:
         # Done now, so no longer "suggested, not done" (a first verdict in monitoring
         # proposed it, the second look under defense carried it out)
         self.not_done = [n for n in self.not_done if (n["kind"], n["target"]) != (entry["kind"], entry["target"])]
+
+    def saw_peers(self, addresses) -> None:
+        new = list(dict.fromkeys(addresses))
+        self.peers = ([p for p in self.peers if p not in new] + new)[-PEERS_MAX:]
 
     def not_doing(self, entry: dict) -> None:
         self.not_done = (self.not_done + [entry])[-NOT_DONE_MAX:]
@@ -282,7 +291,7 @@ def _retries(raw) -> dict:
     if not isinstance(raw, dict):
         return out
     for iid, r in list(raw.items())[:64]:
-        if not isinstance(iid, str) or not isinstance(r, dict) or r.get("kind") not in ("isolate_device", "block_ip") \
+        if not isinstance(iid, str) or not isinstance(r, dict) or r.get("kind") not in ACTION_KINDS \
                 or not isinstance(r.get("target"), str) or not isinstance(r.get("by"), str) \
                 or not all(_num(r.get(k)) for k in ("at", "minutes", "tries")):
             continue
@@ -693,10 +702,19 @@ def owed_of(row) -> dict | None:
     for x in a.get("actions") if isinstance(a.get("actions"), list) else []:
         if isinstance(x, dict) and x.get("kind") in ACTION_KINDS and isinstance(x.get("target"), str) \
                 and isinstance(x.get("minutes"), int) and not isinstance(x.get("minutes"), bool) and x["minutes"] >= 1:
-            actions.append({"kind": x["kind"], "target": x["target"][:64], "minutes": x["minutes"],
+            actions.append({"kind": x["kind"], "target": action_target(x)[:TARGET_MAX], "minutes": x["minutes"],
                             "reason": str(x.get("reason") or "")[:200] or "-"})
     return {"answer": {"verdict": a["verdict"], "severity": a["severity"], "mode": a["mode"],
                        "summary": a["summary"][:400], "reasons": reasons, "actions": actions[:3]}, **out}
+
+
+def action_target(action: dict):
+    """The target of a proposed action as one text: a `block_pair`'s two fields in the firewall's written form (one that
+    has it already is left as it is), any other kind's `target`."""
+    target, outside = action.get("target"), action.get("outside")
+    if action.get("kind") == "block_pair" and isinstance(target, str) and isinstance(outside, str):
+        return f"{target.strip()},{outside.strip()}"
+    return target
 
 
 def clean_verdict(verdict: dict | None) -> dict:
@@ -714,7 +732,7 @@ def clean_verdict(verdict: dict | None) -> dict:
     for a in verdict.get("actions") if isinstance(verdict.get("actions"), list) else []:
         if not isinstance(a, dict) or a.get("kind") not in ACTION_KINDS:
             continue
-        target, minutes = a.get("target"), a.get("minutes")
+        target, minutes = action_target(a), a.get("minutes")
         if not isinstance(target, str) or not _TARGET_RE.match(target):
             continue
         if isinstance(minutes, bool) or not isinstance(minutes, int) or minutes < 1:
@@ -1026,7 +1044,7 @@ class Book:
                                "verdict_owed": i.verdict_owed,
                                "rule_seen": i.rule_seen,
                                "was_spared": i.was_spared, "fw_spared": i.fw_spared,
-                               "timed": i.timed, "judged": i.judged, "split": i.split, "repeats": i.repeats,
+                               "timed": i.timed, "judged": i.judged, "split": i.split, "peers": i.peers, "repeats": i.repeats,
                                "repeat_first": i.repeat_first, "repeat_at": i.repeat_at,
                                "repeat_seen": i.repeat_seen, "times": i.times,
                                "recorded": i.recorded}
@@ -1205,6 +1223,7 @@ def _from_row(row) -> Incident | None:
                      if isinstance(sp, dict) and isinstance(sp.get("mac"), str) and len(sp["mac"]) <= 64
                      and _count(sp.get("action")) and _num(sp.get("since")) and isinstance(sp.get("old"), list)
                      and isinstance(sp.get("new"), list) else None)
+        inc.peers = [p for p in _list(row, "peers") if _text(p) and len(p) <= 64][-PEERS_MAX:]
         n_rep = row.get("repeats")
         inc.repeats = n_rep if isinstance(n_rep, int) and not isinstance(n_rep, bool) and n_rep >= 0 else 0
         for key in ("repeat_first", "repeat_at", "repeat_seen"):
@@ -1279,5 +1298,5 @@ def _acted_ok(a) -> bool:
 
 def _not_done_ok(a) -> bool:
     return (isinstance(a, dict) and a.get("kind") in ACTION_KINDS and isinstance(a.get("target"), str)
-            and 0 < len(a["target"]) <= 64 and a["target"].isprintable() and _count(a.get("minutes"))
+            and 0 < len(a["target"]) <= TARGET_MAX and a["target"].isprintable() and _count(a.get("minutes"))
             and _text(a.get("why")))

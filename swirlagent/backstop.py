@@ -42,7 +42,8 @@ def reason_of(incident, found: list[str]) -> str:
 
 
 def _model_acts(incident, answer: dict, mode: str, lease: dict | None) -> bool:
-    """The model's own verdict isolates or blocks the host: now (defense), or after the mode it asked for."""
+    """The model's own verdict isolates or blocks the host: now (defense), or after the mode it asked for. Closing one
+    path of the host does neither: the rules isolate all the same."""
     if answer.get("verdict") != "real" or answer.get("severity") != "urgent":
         return False
     if mode != "defense" and answer.get("mode") != "defense":
@@ -86,8 +87,7 @@ def run(dfn, channel, incident, answer: dict, mode: str, now: float,
         dfn.covered_now = held
         return mode, answer, [defense.note_hold(incident, held, now)]
     host = incident.host
-    said = f"{answer['verdict']}, {answer['severity']}, " + ("no action" if not answer.get("actions") else
-                                                             "no action the agent carries out")
+    said = defense.said_of(answer)
     incident.protected_rule = True                          # once per incident, with or without a verdict
     log.event("calibration_override", incident=incident.id, verdict=answer["verdict"], severity=answer["severity"])
 

@@ -185,6 +185,21 @@ def fit(body: dict, room: int) -> None:
             gone[f"{section}.{name}"] = gone.get(f"{section}.{name}", 0) + 1
 
 
+def peers_of(body: dict) -> list[str]:
+    """The outside addresses the packet's evidence shows as the host's peers. Zeek's list is of outside peers by the
+    firewall's own reckoning; an alert's peer can be another inside host, which is no outside end of a path."""
+    from .defense import norm_addr
+    evidence = body.get("evidence") if isinstance(body.get("evidence"), dict) else {}
+
+    def rows(section: str, name: str) -> list[dict]:
+        part = evidence.get(section)
+        items = part.get(name) if isinstance(part, dict) else None
+        return [r for r in items if isinstance(r, dict)] if isinstance(items, list) else []
+    found = [norm_addr(r.get("peer")) for r in rows("alerts", "rows") if not signals._inside(r.get("peer"))] \
+        + [norm_addr(r.get("address")) for r in rows("connections", "outside")]
+    return list(dict.fromkeys(a for a in found if a))
+
+
 def packet(incident, channel, mode: str, owner: calibration.Owner | None = None, ceiling: int | None = None,
            same: dict | None = None, figures: dict | None = None) -> dict:
     """Everything the model starts with. Signal facts are the rules' own (no device text outside a wrapper).
@@ -239,5 +254,7 @@ def run(incident, channel, model, mode: str, owner: calibration.Owner | None = N
         fit(body, loop.packet_room(model, "triage"))
     if figures:
         figures["evidence_bytes"] = len(loop.compact(body["evidence"])) if "evidence" in body else 0
-    return loop.run("triage", body, channel=channel, model=model, on_slot=on_slot, slot_wait=SLOT_WAIT_S, figures=figures,
-                    budget=None if "evidence" in body else WITHOUT_EVIDENCE)
+    out = loop.run("triage", body, channel=channel, model=model, on_slot=on_slot, slot_wait=SLOT_WAIT_S, figures=figures,
+                   budget=None if "evidence" in body else WITHOUT_EVIDENCE)
+    out.peers = peers_of(body)              # of what is left after `fit`: what the model was shown
+    return out

@@ -5,7 +5,8 @@ Every row takes two adjacent rules, builds an input that trips both and says whi
 also built with each rule alone, so a row proves that both really trip: a row that passed only because the second
 rule never fired would pin nothing. The rules of the gate-passes branch, in order:
 
-    spared, released, other (the ruling), not_granted, limit, minutes, held, conflict, not_seen, covered, device_isolated
+    spared, released, other (the ruling), not_granted, limit, minutes, held, conflict, not_seen, not_an_address,
+    not_a_path, covered, device_isolated
 
 (`spared`..`other` are the `or` chain in `decide`, `not_granted`..`covered` are `_check`, `device_isolated` is
 `_one_device_one_action` after it.) "covered" answering before "not seen" would swallow the attacker when a verdict names another device's isolated MAC:
@@ -26,12 +27,14 @@ HOST = "192.0.2.10"
 MAC = "02:00:5e:00:53:10"
 MAC2 = "02:00:5e:00:53:99"
 ADDRS = ["198.51.100.7", "198.51.100.8", "198.51.100.9", "198.51.100.20"]
-ALL = {"block_ip", "isolate_device"}
+ALL = {"block_ip", "isolate_device", "block_pair"}
 CLAIM = {"mac": MAC2, "action": 7, "since": 1_795_000_000.0}
 OTHER_WHY = defense.other_why(CLAIM, None)
 LIMIT3 = "at most 3 actions for one verdict"
 MINUTES = "minutes must be 5-240"
 NOT_ADDRESS = "not an address from this incident"
+PEER = "198.51.100.20"
+PATH = f"{HOST},{PEER}"
 
 
 @pytest.fixture(autouse=True)
@@ -86,7 +89,7 @@ class Case:
 # --- what trips each rule ----------------------------------------------------------------------------------------
 
 def trip_spared(c):
-    c.owner = {"testers": [c.target]}
+    c.owner = {"testers": [c.target.split(",")[0]]}
 
 
 def trip_released(c):
@@ -122,7 +125,7 @@ def trip_not_seen(c):
 
 
 def trip_not_in_incident(c):
-    c.addrs = [a for a in ADDRS if a != c.target]
+    c.addrs = [a for a in ADDRS if a not in c.target.split(",")]
 
 
 def trip_covered(c):
@@ -142,13 +145,13 @@ def says(rule: str, why: str | None) -> bool:
         "spared": lambda: why == calibration.TESTER_WHY,
         "released": lambda: why == defense.PERSON_RELEASED,
         "other": lambda: why == OTHER_WHY,
-        "not_granted": lambda: why == defense.not_granted_why("isolate_device"),
+        "not_granted": lambda: why.endswith(defense.NOT_GRANTED_WHY),
         "limit": lambda: why == LIMIT3,
         "minutes": lambda: why == MINUTES,
         "held": lambda: why == defense.COVERED,
         "conflict": lambda: why.startswith(defense.NO_MAC_WHY) and "two devices claim this address" in why,
         "not_seen": lambda: why.startswith(defense.NOT_SEEN),
-        "not_in_incident": lambda: why == NOT_ADDRESS,
+        "not_in_incident": lambda: why == NOT_ADDRESS or why.startswith(defense.NOT_A_PATH),
         "covered": lambda: why == defense.COVERED,
     }[rule]()
 
@@ -177,6 +180,15 @@ ADJACENT = [
     ("limit", "minutes", "block_ip", "198.51.100.20"),
     ("minutes", "not_in_incident", "block_ip", "198.51.100.20"),
     ("not_in_incident", "covered", "block_ip", "198.51.100.20"),
+    # and for one path of the host: it has no MAC to be in conflict or unseen; its "not seen" is "not a path of this incident"
+    ("spared", "released", "block_pair", PATH),
+    ("released", "other", "block_pair", PATH),
+    ("other", "not_granted", "block_pair", PATH),
+    ("not_granted", "limit", "block_pair", PATH),
+    ("limit", "minutes", "block_pair", PATH),
+    ("minutes", "held", "block_pair", PATH),
+    ("held", "not_in_incident", "block_pair", PATH),
+    ("not_in_incident", "covered", "block_pair", PATH),
     # not adjacent, but the pair that matters (a verdict naming another device's isolated MAC)
     ("held", "not_seen", "isolate_device", MAC),
 ]
@@ -349,12 +361,18 @@ PAIRED = [
     ([], "block_ip", "198.51.100.20", None, "mode"),
     (["not_in_incident"], "block_ip", "198.51.100.20", "not_in_incident", "mode"),
     (["covered"], "block_ip", "198.51.100.20", "covered", "covered"),
+    ([], "block_pair", PATH, None, "mode"),
+    (["spared"], "block_pair", PATH, "spared", "spared"),
+    (["not_granted"], "block_pair", PATH, "not_granted", "mode"),
+    (["not_in_incident"], "block_pair", PATH, "not_in_incident", "mode"),
+    (["covered"], "block_pair", PATH, "covered", "covered"),
 ]
 
 
 @pytest.mark.parametrize("rules, kind, target, passes, fails", PAIRED,
                          ids=["+".join(r) or "clean" for r, *_ in PAIRED[:13]]
-                         + ["block-" + ("+".join(r) or "clean") for r, *_ in PAIRED[13:]])
+                         + ["block-" + ("+".join(r) or "clean") for r, *_ in PAIRED[13:16]]
+                         + ["path-" + ("+".join(r) or "clean") for r, *_ in PAIRED[16:]])
 def test_the_same_input_under_a_passing_and_a_failing_gate(rules, kind, target, passes, fails):
     up = case(rules, kind, target)
     up.mode = "defense"
