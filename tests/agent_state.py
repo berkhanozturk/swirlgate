@@ -39,6 +39,8 @@ TABLES = (
     "swirlagent.loop.BUDGETS", "swirlagent.triage.MISSING", "swirlagent.triage.WITHOUT_EVIDENCE",
     "swirlagent.monitor.DEFAULTS", "swirlagent.words.RANK",
     "swirlagent.calibration.NOBODY", "swirlagent.timing.NOUN", "swirlagent.timing.BY",
+    "swirlagent.powers.NEEDS", "swirlagent.powers._MAY", "swirlagent.powers._WHAT",
+    "swirlagent.score.CONDITIONS", "swirlagent.score.GROUP_WORDS", "swirlagent.score.MIN_CASES", "swirlagent.score.REPEATS",
 )
 
 # Objects that hold state of their own and have a way to forget it; the value is that way.

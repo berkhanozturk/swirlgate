@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "agent"))
 
 from pipeline_fakes import incident  # noqa: E402
 
-from swirlagent import defense  # noqa: E402
+from swirlagent import defense, powers  # noqa: E402
 from swirlagent.channel import ToolRefused  # noqa: E402
 from swirlgate import actions, mcp  # noqa: E402
 from tests.test_brain_act import T0, conn, ledger, run_tool, sent  # noqa: E402,F401  (fixtures)
@@ -42,6 +42,7 @@ def verdict(ctx, hide=()):
     _, inc = incident(host=IN)
     inc.peers = [OUT]
     dfn = defense.Defense()
+    dfn.level = lambda: powers.LEVELS[-1]              # the one level that closes a path
     return dfn, inc, dfn.act_on_verdict(Firewall(ctx, hide), inc, ANSWER, "defense", T0)
 
 

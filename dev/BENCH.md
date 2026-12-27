@@ -86,8 +86,9 @@ The header comment of `tests/vm/bench.sh` lists them; `bench.sh` with no argumen
   `brain-drill` install the Suricata add-on from Debian's archive, `brain-host-view` that and Zeek from the Zeek project's (the
   internet on eth0). In minutes: `brain-drill` about 45 by the length of its waits, `brain-agent` 20, `brain-addon` 15,
   `brain-watchdog` 10, `brain-caps` 3; `brain` 25 for its first three parts, and `brain-host-view` has not been timed yet.
-- `brain` has four parts, each a suite of its own too: `brain-pair`, `brain-act`, `brain-model` and `brain-host-view`. The last
-  one asks for `host_view` on live Suricata and Zeek logs, with `[brain] incident_reads` off and on. It installs the two
+- `brain` has five parts, each a suite of its own too: `brain-pair`, `brain-act`, `brain-model`, `brain-host-view` and
+  `brain-score` (the level a model is measured at and what each level lets it do, with a scripted model; not timed yet).
+  `brain-host-view` asks for `host_view` on live Suricata and Zeek logs, with `[brain] incident_reads` off and on. It installs the two
   add-ons when they are missing and removes them again, and for a moment it puts its own rule in
   `/etc/swirlgate/suricata.local.rules` and a one-minute log rotation in Zeek's `zeekctl.cfg`; it puts both back. A run cut off
   in between leaves them.

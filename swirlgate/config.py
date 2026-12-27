@@ -619,6 +619,10 @@ class BrainGrants:
 
 
 BRAIN_APIS = ("openai", "anthropic")
+# What the agent lets the model's answers do, low to high (swirlagent/powers.py), and the setting that leaves it to a measurement
+BRAIN_LEVELS = ("explains", "judges", "full")
+BRAIN_LEVEL_UNMEASURED = "judges"
+BRAIN_POWERS = ("measured", *BRAIN_LEVELS)
 BRAIN_FALLBACKS = ("act", "notify")
 BRAIN_POLL_KEYS = ("poll_management", "poll_monitoring", "poll_defense")   # seconds between polls, per mode
 BRAIN_WINDOW_MIN = 15                 # the shortest daily window, minutes
@@ -656,6 +660,7 @@ class BrainModel:
     context_tokens: int = 32768
     allow_external: bool = False
     temperature: float = 0.2          # what the agent asks the model with (0-2); a server's own default is not used
+    powers: str = "measured"          # what the agent lets its answers do: BRAIN_POWERS
 
 
 def model_endpoint(url) -> tuple[str, int, str] | None:
@@ -3109,6 +3114,8 @@ def _validate_brain_model(m: BrainModel, err, retired_address=None) -> None:
             or not 0 <= m.temperature <= 2:
         err("brain.model.temperature", "0-2 (a number); the Anthropic API takes at most 1, so the agent sends "
                                        "min(temperature, 1) there")
+    if m.powers not in BRAIN_POWERS:
+        err("brain.model.powers", f"one of {', '.join(BRAIN_POWERS)}")
     if not isinstance(m.allow_external, bool):
         err("brain.model.allow_external", "true or false")
         return
@@ -3345,6 +3352,8 @@ def dumps(cfg: Config, keep_retired: bool = False) -> str:
                 del data["brain"][key]
         if isinstance(data["brain"].get("model"), dict) and data["brain"]["model"].get("temperature") == 0.2:
             del data["brain"]["model"]["temperature"]                 # the default stays out of the file
+        if isinstance(data["brain"].get("model"), dict) and data["brain"]["model"].get("powers") == "measured":
+            del data["brain"]["model"]["powers"]
         th = data["brain"].get("thresholds")
         if th is not None:
             th = {k: v for k, v in th.items() if v != BRAIN_THRESHOLDS[k][0]}

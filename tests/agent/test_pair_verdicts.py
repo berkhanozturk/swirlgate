@@ -7,7 +7,8 @@ import pytest
 from pipeline_fakes import ANSWER, MS, TOOLS, Scripted, alerts, incident, poll, spread
 from test_evidence_packet import HOST, MAC, chan, view
 
-from swirlagent import calibration, defense, digest, incident_report, incidents, loop, reports, timing, triage, verdicts
+from swirlagent import (calibration, defense, digest, incident_report, incidents, loop, powers, reports, timing, triage,
+                        verdicts)
 from swirlagent.channel import ToolRefused
 from swirlagent.pipeline import Permit, Pipeline
 from swirlagent.signals import Signal
@@ -28,6 +29,7 @@ RUNNING = {"id": 9, "kind": "isolate_device", "target": MAC, "actor": "admin", "
 @pytest.fixture(autouse=True)
 def state(tmp_path, monkeypatch):
     monkeypatch.setenv("SWIRLAGENT_STATE", str(tmp_path))
+    monkeypatch.setattr(powers, "UNMEASURED", "full")       # the one level that closes a path
     reports.reset()
     yield
     reports.reset()

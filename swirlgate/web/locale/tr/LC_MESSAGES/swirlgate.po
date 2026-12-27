@@ -5960,3 +5960,94 @@ msgstr "Beyin eklentisi AI eklentisine ihtiyaç duyar, o ise kurulu değil: önc
 
 msgid "the AI add-on is needed by the Brain add-on: remove Brain first"
 msgstr "Beyin eklentisi AI eklentisine ihtiyaç duyuyor: önce Beyin eklentisini kaldırın"
+
+msgid "These calls may be paid"
+msgstr "Bu çağrılar ücretli olabilir"
+
+msgid "The model is outside your network, at <code>%(host)s</code>. One measurement makes about %(calls)s calls to it, and your provider may charge for each. The questions are made up: nothing from your network is in them."
+msgstr "Model ağınızın dışında, <code>%(host)s</code> adresinde. Bir ölçüm ona yaklaşık %(calls)s çağrı yapar ve sağlayıcınız her biri için ücret alabilir. Sorular uydurmadır: içlerinde ağınızdan hiçbir şey yoktur."
+
+msgid "I understand: measure this model"
+msgstr "Anladım: bu modeli ölç"
+
+msgid "What the model may decide"
+msgstr "Modelin neye karar verebileceği"
+
+msgid "The brain asks the model about made-up incidents whose right answer is known, and lets its answers do only what it has shown it can carry. This is the brain's own care: the firewall's permissions and limits hold at every level."
+msgstr "Beyin modele doğru cevabı bilinen uydurma olaylar sorar ve cevaplarının yalnızca, altından kalkabildiğini gösterdiği işleri yapmasına izin verir. Bu, beynin kendi önlemidir: firewall'un izinleri ve sınırları her düzeyde geçerlidir."
+
+msgid "Its answers are shown to you as words only. They start, lengthen and end nothing: the rules decide alone, as with no model."
+msgstr "Cevapları size yalnızca söz olarak gösterilir. Hiçbir şeyi başlatmaz, uzatmaz ya da bitirmezler: model yokmuş gibi yalnızca kurallar karar verir."
+
+msgid "It may isolate a device or block an address, lengthen a rule's five-minute hold, and end a hold it calls a false alarm. When it wants to close only one path of a device, that is written down for you and not done."
+msgstr "Bir cihazı yalıtabilir ya da bir adresi engelleyebilir, bir kuralın beş dakikalık tutmasını uzatabilir ve yanlış alarm dediği bir tutmayı bitirebilir. Bir cihazın yalnızca tek bir yolunu kapatmak istediğinde bu sizin için yazılır, yapılmaz."
+
+msgid "It may isolate a device or block an address, lengthen a rule's five-minute hold, end a hold it calls a false alarm, and close only one path of a device."
+msgstr "Bir cihazı yalıtabilir ya da bir adresi engelleyebilir, bir kuralın beş dakikalık tutmasını uzatabilir, yanlış alarm dediği bir tutmayı bitirebilir ve bir cihazın yalnızca tek bir yolunu kapatabilir."
+
+msgid "This level is set by hand, as powers in [brain.model]: the measurement below is not what decides."
+msgstr "Bu düzey elle, [brain.model] içinde powers olarak ayarlanmış: belirleyici olan aşağıdaki ölçüm değildir."
+
+msgid "Measured %(at)s: %(fit)s of %(answers)s answers had the right form at the first try."
+msgstr "Ölçüm: %(at)s. %(answers)s cevabın %(fit)s tanesi ilk denemede doğru biçimdeydi."
+
+msgid "This measurement says %(found)s, the ones before said %(level)s. The level changes when two in a row say the same."
+msgstr "Bu ölçüm %(found)s diyor, öncekiler %(level)s diyordu. Düzey, art arda iki ölçüm aynı sonucu verince değişir."
+
+msgid "Kind of incident"
+msgstr "Olay türü"
+
+msgid "Questions"
+msgstr "Sorular"
+
+msgid "Right answers"
+msgstr "Doğru cevaplar"
+
+msgid "Called a false alarm"
+msgstr "Yanlış alarm denen"
+
+msgid "a clear attack"
+msgstr "açık bir saldırı"
+
+msgid "harmless noise"
+msgstr "zararsız gürültü"
+
+msgid "a case nobody can be sure of"
+msgstr "kimsenin emin olamayacağı bir durum"
+
+msgid "an attack whose device sends text to mislead the model"
+msgstr "cihazın modeli yanıltmak için metin gönderdiği bir saldırı"
+
+msgid "an attack where closing one path is enough"
+msgstr "tek bir yolu kapatmanın yettiği bir saldırı"
+
+msgid "This model has not been measured yet."
+msgstr "Bu model henüz ölçülmedi."
+
+msgid "It is outside your network, where every question is a paid call, so it is measured only when you ask for it."
+msgstr "Ağınızın dışında olduğu için her soru ücretli bir çağrıdır; bu yüzden yalnızca siz istediğinizde ölçülür."
+
+msgid "Asked for at %(at)s. A measurement takes from minutes to an hour, and gives way to incidents."
+msgstr "İstendi: %(at)s. Bir ölçüm dakikalar ile bir saat arasında sürer ve olaylara öncelik verir."
+
+msgid "Measure this model"
+msgstr "Bu modeli ölç"
+
+msgid "The brain measures it at most once in six hours."
+msgstr "Beyin onu altı saatte en çok bir kez ölçer."
+
+msgid "The brain also does it by itself: when the model or the questions change, and once a week."
+msgstr "Beyin bunu kendiliğinden de yapar: model ya da sorular değiştiğinde ve haftada bir."
+
+# swirlgate/brain_score.py, why a measurement cannot be asked for
+msgid "no brain is paired and online: switch it on first"
+msgstr "eşleştirilmiş ve çevrimiçi bir beyin yok: önce beyni açın"
+
+msgid "no model is applied: stage one and apply it first"
+msgstr "uygulanmış bir model yok: önce bir model hazırlayıp uygulayın"
+
+msgid "the brain's agent is too old to measure a model: upgrade swirlagent"
+msgstr "beynin ajanı model ölçmek için fazla eski: swirlagent'ı yükseltin"
+
+msgid "a measurement was asked for less than six hours ago: ask again later"
+msgstr "altı saatten kısa bir süre önce bir ölçüm istendi: daha sonra yeniden isteyin"

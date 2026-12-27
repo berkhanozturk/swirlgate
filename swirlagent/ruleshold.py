@@ -14,6 +14,9 @@ model is asked (`Pipeline._hold_first`; the conditions, the exceptions and the r
   incident again only once its score has grown;
 - no verdict when it is about to end: lengthened to the rule's minutes, as the rule acts without a verdict.
 
+A model at the level `explains` (powers.py) decides none of this: after `real` or `unclear` the rule lengthens the hold
+before it ends, as without a verdict, and a `false_alarm` does not release it: it runs out.
+
 The hold is an entry of `Incident.acted` like any action, `by` "rule", with `hold`: one of STATES, and with `score`, the
 score its verdict was given at; `untold` while a release's one message is still owed (a link that drops in between). The
 lengthening is the same action: the entry's `minutes` become its whole length. The firewall announces the start, every
@@ -24,7 +27,7 @@ from __future__ import annotations
 
 import math
 
-from . import backstop, calibration, defense, incidents, log, triage, verdicts
+from . import backstop, calibration, defense, incidents, log, powers, triage, verdicts
 from .channel import ToolRefused
 from .device import listed_to_act, norm_addr, norm_mac, norm_target
 from .loop import shorten
@@ -198,6 +201,10 @@ def settle(dfn, channel, incident, answer: dict, mode: str, now: float, owner: c
         said = {"lengthened": "lengthened before this verdict", "refused": "which ends by itself"}[a["hold"]]
         return rest, [f"Done: isolated {_name(a)} by the rule's hold, {said} ({_left(a, now)} min left)."]
     verdict = answer.get("verdict")
+    if verdict in ("real", "unclear") and (barred := powers.why_not(dfn.level(), powers.LENGTHEN)) is not None:
+        a["hold"] = "open"
+        return rest, [f"Done: isolated {_name(a)} by the rule's hold ({_left(a, now)} min left). The rule decides how it ends, as "
+                      f"without a verdict: {barred}."]
     if verdict == "real":
         minutes = _model_minutes(dfn, incident, a, answer, mode) or defense.rule_minutes(dfn.ceiling)
         return rest, [lengthen(dfn, channel, incident, a, minutes, now, verdicts.verdict_reason(incident, answer))]
@@ -212,6 +219,8 @@ def settle(dfn, channel, incident, answer: dict, mode: str, now: float, owner: c
             return rest, []
         if _protected_target(channel, incident, owner):
             why = "a protected host was the target"
+        elif (barred := powers.why_not(dfn.level(), powers.RELEASE)) is not None:
+            why = barred
         else:
             line, why = _release(channel, incident, a, now)
             if line is not None:
@@ -316,12 +325,14 @@ def without_verdict(dfn, channel, incident, now: float, owner: calibration.Owner
     a = running(incident, now)
     if a is None:
         return
+    # A verdict was given, by a model whose level lets it decide nothing: the rule does not say that none came
+    words = powers.why_not(dfn.level(), powers.LENGTHEN) is not None and (incident.verdict or {}).get("verdict") is not None
     if defense.fallback_applies(incident):
-        reason = defense.fallback_reason(incident)
+        reason = defense.fallback_reason(incident, "" if words else None)
     else:
         found = calibration.protected_targets(incident, owner or calibration.NOBODY,
                                               triage.lease_macs(channel) if owner and owner.protected.macs else {})
         # After a restart the signals are gone; the incident's codes are its own.
         reason = (backstop.reason_of(incident, found) if found else backstop.OVERRIDE_REASON if "ids.severe" in incident.codes
-                  else backstop.SCAN_REASON) + backstop.NO_VERDICT
+                  else backstop.SCAN_REASON) + ("; the verdict took no action" if words else backstop.NO_VERDICT)
     lengthen(dfn, channel, incident, a, defense.rule_minutes(dfn.ceiling), now, f"{incident.id}: {reason}")

@@ -115,7 +115,7 @@ def default_jobs(model=None, mode: Callable[[], str | None] | None = None,
     period, and the monitor's incident ids continue from the firewall's."""
     if model is None:
         return [checkup_job()]
-    from . import monitor, silence
+    from . import monitor, score, silence
     away = digest.Away(period) if period is not None else None
     # After a cold boot the model server is still loading when the agent starts; the start
     # waits for a probe that answers (or SETTLE_S), so the checkup gets its words and the catch-up its model
@@ -129,7 +129,8 @@ def default_jobs(model=None, mode: Callable[[], str | None] | None = None,
                                 stamp=(lambda: tuple((period() or {}).get(k) for k in ("online", "online_since", "config")))
                                 if period is not None else None),
             silence.silence_job(model, lambda: (period() or {}).get("silence_request") if period is not None else None,
-                                mode or (lambda: None))]
+                                mode or (lambda: None)),
+            score.job(model, period)]
 
 
 _NO_PERIOD = object()             # before the first online heartbeat of this start

@@ -220,6 +220,7 @@ def test_brain_config_hands_the_paired_brain_its_model_without_the_key(mbox):
     assert r["structuredContent"] == {"model": {"api": "anthropic", "url": "https://api.example.net/v1", "model": "big-one",
                                                 "context_tokens": 32768},
                                       "fallback": "act", "actions": NO_LISTS, "limits": LIMITS, "poll": POLL,
+                                      "powers": {"setting": "measured", "outside": True, "measure": None},
                                       "incident_reads": False}
 
 

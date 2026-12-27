@@ -36,7 +36,7 @@ from pathlib import Path
 
 from swirlgate import actions as actions_mod
 from swirlgate import backup as backup_files
-from swirlgate import __version__, addon_summary, alert_stamp, apply, audit, brain, brain_act, brain_egress, brain_proposals, brain_reports, brain_wait, config, db, mcp_tokens, netparse, notify, status, sysinfo, urltext
+from swirlgate import __version__, addon_summary, alert_stamp, apply, audit, brain, brain_act, brain_egress, brain_proposals, brain_reports, brain_score, brain_wait, config, db, mcp_tokens, netparse, notify, status, sysinfo, urltext
 from swirlgate.addons import zeek_conns
 from swirlgate.addons.suricata_alerts import HOST_ALERTS
 from swirlgate.mcp_tokens import Client
@@ -252,8 +252,10 @@ def _heartbeat(ctx: Context, args: dict) -> dict:
         raise ToolError(str(e)) from None
     # A stamp of the running configuration, so the agent fetches brain_config again at once after an
     # apply (a lowered poll_management would otherwise wait for the next 10-minute refresh).
+    # A person's request to measure the model counts in: it is brain_config that says it.
     try:
-        out["config"] = hashlib.sha256(ctx.running_text().encode()).hexdigest()[:16]
+        asked = brain_score.stamp(ctx.conn, ctx.running(), ctx.clock())
+        out["config"] = hashlib.sha256((ctx.running_text() + (asked or "")).encode()).hexdigest()[:16]
     except Exception:                       # noqa: BLE001 — a stamp never costs the heartbeat
         pass
     # A person waits for rules to silence: said here, so the brain need not poll for it
@@ -1530,12 +1532,15 @@ def _report(ctx: Context, args: dict) -> dict:
         raise ToolError("no brain is paired")
     brain_reports.note_seq(ctx.conn, args.get("incident"))       # stored or refused
     try:
+        if args.get("kind") == brain_score.KIND:
+            brain_score.take(ctx.conn, args.get("body"), actor=f"brain:{ctx.client.name}")
+            return {"stored": True}
         rid = brain_reports.add(ctx.conn, kind=args.get("kind"), severity=args.get("severity"),
                                 title=args.get("title"), body=args.get("body"), incident=args.get("incident"),
                                 actor=f"brain:{ctx.client.name}")
-    except brain_reports.ReportLimit as e:
+    except (brain_reports.ReportLimit, brain_score.ScoreLimit) as e:
         raise CapFull(str(e)) from None
-    except brain_reports.ReportError as e:
+    except (brain_reports.ReportError, brain_score.ScoreError) as e:
         raise ToolError(str(e)) from None
     return {"stored": True, "id": rid}
 
@@ -1964,6 +1969,8 @@ def _brain_config(ctx: Context, args: dict) -> dict:
                     "poll_monitoring": b.poll_monitoring, "poll_defense": b.poll_defense}}
     # The counts behind the scan and failed-sign-in signals, all of them, only when one is not its default: a brain
     # that is sent none uses the defaults it knows
+    if (level := brain_score.for_brain(ctx.conn, ctx.running(), ctx.clock())) is not None:
+        out["powers"] = level
     if b.thresholds is not None and b.thresholds != config.BrainThresholds():
         out["thresholds"] = {k: getattr(b.thresholds, k) for k in config.BRAIN_THRESHOLDS}
     return out
@@ -2180,8 +2187,9 @@ TOOLS = (
     Tool("report", "brain", "Leave a report on the firewall's Brain page, for the owner to read: a checkup, an incident, a "
          "digest or a note, with a severity, a short title and a plain-text body (no markup is rendered, no link "
          f"is followed). At most {brain_reports.PER_HOUR} reports an hour; the newest {brain_reports.KEEP} are kept. It does not notify anyone: use "
-         "`notify` for that.", _report,
-         {"kind": {"type": "string", "enum": list(brain_reports.KINDS)},
+         "`notify` for that. The kind `score` is the agent's own: its measurement of the model, as JSON, shown with the "
+         "model instead of among the reports.", _report,
+         {"kind": {"type": "string", "enum": [*brain_reports.KINDS, brain_score.KIND]},
           "severity": {"type": "string", "enum": list(brain_reports.SEVERITIES)},
           "title": {"type": "string", "minLength": 1, "maxLength": brain_reports.TITLE_MAX},
           "body": {"type": "string", "minLength": 1, "maxLength": brain_reports.BODY_MAX,
@@ -2292,7 +2300,8 @@ TOOLS = (
     Tool("brain_config", "brain", "The owner's model for the brain (api, url, model, context_tokens, temperature when it is not 0.2, and for a model given "
          "by name the `addresses` this box resolved it to), what to do when the model does not answer ('fallback'), the owner's protected hosts and declared "
          "testers ('actions'), the limits on actions ('limits'; `extend_actions`: `action_extend` is there for an agent of your "
-         "version, in the modes that grant it), the polling settings, the counts behind the scan, failed-sign-in, alert, refusal and DNS-burst signals ('thresholds', present only when one is not its default), and whether the owner shares a triggered device's logs in every mode ('incident_reads'). The model's API "
+         "version, in the modes that grant it), the polling settings, the counts behind the scan, failed-sign-in, alert, refusal and DNS-burst signals ('thresholds', present only when one is not its default), and whether the owner shares a triggered device's logs in every mode ('incident_reads'), and with a model 'powers': the owner's setting for what its answers "
+         "may do, whether it is outside the owner's network, and 'measure', which changes when a person asks to have it measured. The model's API "
          "key is not here: the agent has it as a credential of its systemd unit.", _brain_config),
     Tool("mode_get", "brain", "The brain's current mode: since when, set by whom and why, the highest mode it may enter on "
          "its own, when defense runs out, the permission groups it has now, the mode before the last change ('from'), "
