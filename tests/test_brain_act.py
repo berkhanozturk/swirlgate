@@ -608,6 +608,8 @@ EVERY_TOOL_A_BRAIN_MAY_SEE = sorted(BRAIN_OWN | {
     "config", "history",
     # alerts
     "alerts", "scans", "events", "actions",
+    # any of alerts, devices, dns, traffic: a section for each
+    "host_view",
     # devices, dns, traffic
     "leases", "neighbours", "dns_queries", "counters",
     # notify
