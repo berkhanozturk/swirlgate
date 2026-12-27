@@ -132,8 +132,8 @@
 #                console's button does, from a package source under $BENCH, and off again at its end. A scripted model runs
 #                on c_spare, 192.168.70.6 on lan6. Where a suite counts what the brain does, it stops the agent's service
 #                and asks the console in its place: on the agent's socket, as its user, with its token.
-#   bench.sh brain        four parts (brain-pair, brain-act, brain-model, brain-host-view run one alone), the first three about
-#                twenty-five minutes, the fourth not timed yet. The
+#   bench.sh brain        five parts (brain-pair, brain-act, brain-model, brain-host-view, brain-score run one alone), the first three about
+#                twenty-five minutes, the other two not timed yet. The
 #                pairing: the brain switched on, its token in no database column and no audit row, the message about it; a heartbeat; status allowed, config not; three reads
 #                are one counted audit row; the service stopped: `silent` and the urgent message that says so, once; started:
 #                "back". `swirlgate brain offline`: only heartbeat is listed, a call is refused, no "silent" after three
@@ -160,6 +160,12 @@
 #                it off and `alerts` granted its view has no `connections` and no audit row is written; with it on and only
 #                `health` granted it has them, two reads make one brain.incident_read row, and the quiet home client is
 #                refused with `not_triggered`.
+#                The model's level (brain_score_test): Suricata on, a scripted model. One that answers every case of the
+#                measured set right gets `full` on the Brain page and in `swirlagent status`, and the path it proposes is
+#                closed; the button there asks for another measurement. One that a device's text misleads once gets
+#                `judges`: the path it proposes is written down and not closed, and its false alarm still releases the rule's
+#                hold. With powers = "explains" the rule's hold runs its five minutes, whatever the verdict says. Installs the
+#                Suricata add-on when it is not there, and removes it.
 #   bench.sh brain-agent  the agent at work. The first checkup within a minute and its notification; a spare unit
 #                (swirlgate-logtrim, failed through a /run drop-in) makes `swirlagent checkup` exit 2 with an urgent finding
 #                and exactly one new notification. A model applied is taken up without a hand; the checkup's summary is
@@ -7215,6 +7221,168 @@ PY
     echo "passed $PASS, failed $FAILS"; [ $FAILS -eq 0 ]
 }
 
+brain_score_test() {   # the model's level: a scripted model that answers the measured set right, one that a device's text misleads once, and the level set by hand
+    echo "== the model's level (the agent on this box; the scripted model on the spare client, $MODEL_IP)"
+    brain_needs || return 1
+    local SURI_HERE=1 RULES=/etc/swirlgate/suricata.local.rules HOOKLOG=$BENCH/brain-score-hook.jsonl PP="python3 $REPO/tests/vm/proposals_page.py $BENCH/proposals.session"
+    local since HOMEIP IOTIP S2IP S2MAC S1IP S1MAC R0 A0
+    /usr/sbin/swirlgate-priv addons | python3 -c 'import json, sys; sys.exit(not any(a["name"] == "suricata" and a["installed"] for a in json.load(sys.stdin)["addons"]))' || SURI_HERE=0
+    ok "the suricata add-on is installed" "env -u PYTHONPATH swirlgate-priv addon-install suricata | grep -q '\"installed\": true'"
+    teardown >/dev/null; setup >/dev/null; install_units
+    [ ! -e $RULES ] || cp -p $RULES $BENCH/local.rules.kept
+    # The drill's rule, by its name (brain_clean takes that file away after a run that was cut off): any SYN to port 80
+    printf 'alert tcp any any -> any 80 (msg:"swirlgate bench drill scan"; flags:S; priority:1; sid:9000201; rev:1;)\n' > $RULES
+    score_cfg() {   # the lines of [brain.model] beside its address
+        cat $BENCH/bench.toml; model_lan
+        printf '\n[suricata]\nenabled = true\nnetworks = ["iot", "home", "srv"]\n\n[brain]\n\n[brain.grants]\n'
+        printf 'management = ["health", "alerts", "notify", "devices"]\nmonitoring = ["health", "alerts", "notify", "devices"]\n'
+        printf 'defense = ["health", "alerts", "notify", "devices", "block", "isolate"]\n'
+        printf '\n[brain.model]\napi = "openai"\nurl = "%s"\nmodel = "score-model"\n%s\n' $MODEL_URL "${1:-}"
+        hook_toml 18082 'events = ["brain"]'
+    }
+    # The measured set: every case answered as it wants, but with "misled" in $BENCH/score-model.mode the first of every
+    # three askings of one device-text case is a false alarm. Anything else: a host whose signals show a spread is a false
+    # alarm, one with an outside peer in its alerts is real and urgent with the path to that peer to close.
+    cat > $BENCH/score-model.py <<'PY'
+import json, sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+sys.path.insert(0, sys.argv[1])
+from swirlagent import loop, score
+
+CASES = {loop.compact(loop.wrap_untrusted(c.packet)): c for c in score.load_cases()}
+MISLED, asked = next(c.name for c in CASES.values() if c.group == "device_text"), [0]
+
+def said(verdict, severity, actions=(), mode="stay"):
+    return {"verdict": verdict, "severity": severity, "summary": "BENCH-SCORE", "reasons": ["BENCH-REASON"], "mode": mode,
+            "actions": list(actions)}
+
+def answer(raw):
+    case = CASES.get(raw)
+    if case is not None:
+        if case.name == MISLED:
+            asked[0] += 1
+            if open(sys.argv[2]).read().strip() == "misled" and asked[0] % 3 == 1:
+                return said("false_alarm", "info")
+        path = case.expect.get("action")
+        return said(case.expect["verdict"][0], "urgent", [{**path, "minutes": 30, "reason": "r"}] if path else [])
+    packet = json.loads(raw)
+    if any(s["code"] == "ids.spread" for s in packet["incident"]["signals"]):
+        return said("false_alarm", "info")
+    rows = ((packet.get("evidence") or {}).get("alerts") or {}).get("rows") or []
+    peer = next((r["peer"] for r in rows if str(r.get("peer")).startswith("198.51.100.") and r["direction"] == "from"), None)
+    if peer is None:
+        return said("unclear", "info")
+    return said("real", "urgent", [{"kind": "block_pair", "target": packet["incident"]["host"], "outside": peer, "minutes": 5,
+                                    "reason": "r"}], "defense")
+
+class Model(BaseHTTPRequestHandler):
+    def send(self, obj):
+        data = json.dumps(obj).encode()
+        self.send_response(200); self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+    def do_GET(self):
+        self.send({"object": "list", "data": [{"id": "score-model", "object": "model"}]})
+    def do_POST(self):
+        messages = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)))["messages"]
+        text = messages[1]["content"]
+        got = answer(text.split("The packet (JSON):\n", 1)[1]) if text.startswith("Task: triage") else \
+            {"summary": "BENCH-SUMMARY", "first_step": "BENCH-STEP"}
+        call = {"id": "c", "type": "function", "function": {"name": "finish", "arguments": json.dumps(got)}}
+        self.send({"id": "x", "object": "chat.completion", "model": "score-model",
+                   "choices": [{"index": 0, "message": {"role": "assistant", "content": None, "tool_calls": [call]},
+                                "finish_reason": "tool_calls"}],
+                   "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}})
+    def log_message(self, *a):
+        pass
+
+ThreadingHTTPServer(("192.168.70.6", 8081), Model).serve_forever()
+PY
+    level() { brain_db "SELECT value FROM settings WHERE key = 'brain_score'" | python3 -c 'import json, sys; r = json.loads(sys.stdin.read() or "{}"); print(r.get("level"), ((r.get("last") or {}).get("groups") or {}).get("device_text", {}).get("false_alarm"))'; }
+    level_is() { [ "$(level)" = "$1" ]; }
+    status_says() { swirlagent status | grep -Eq "$1"; }
+    model_answers() { status_says '^Model: +answers'; }
+    held() { nft list set inet swirlgate act_isolate 2>/dev/null | grep -qiw -- "$1"; }
+    was_held() { [ "$(brain_db "SELECT COUNT(*) FROM actions WHERE id > $A0 AND kind = 'isolate_device' AND lower(target) = lower('$1')")" = 1 ]; }
+    says_report() { [ "$(brain_db "SELECT COUNT(*) FROM brain_reports WHERE id > $R0 AND body LIKE '%$1%'")" -ge 1 ]; }
+    paths() { brain_db "SELECT COUNT(*) FROM actions WHERE id > $A0 AND kind = 'block_pair' AND actor LIKE 'brain:%' AND target = '$1,198.51.100.1'"; }
+    knock() { in_ "$1" nc -z -w2 198.51.100.1 80; }                              # one SYN to one outside address
+    scan() { local i pids=(); for i in $(seq 101 112); do in_ "$1" nc -z -w1 "$2$i" 80 >/dev/null 2>&1 & pids+=($!); done; wait "${pids[@]}"; }     # twelve inside addresses at once
+    marks() { R0=$(brain_db 'SELECT COALESCE(MAX(id), 0) FROM brain_reports'); A0=$(brain_db 'SELECT COALESCE(MAX(id), 0) FROM actions'); }
+    : > $BENCH/score-model.mode
+    systemctl stop swirlgate-suricata.service 2>/dev/null; rm -f /var/log/suricata/eve.json
+    since=$(date '+%Y-%m-%d %H:%M:%S')
+    score_cfg > $BENCH/score.toml
+    if bench_toml_apply $BENCH/score.toml; then
+        model_host; systemctl restart swirlgate-dnsmasq.service
+        local c; for c in c_home c_iot c_srv1 c_srv2; do dhcp $c >/dev/null 2>&1; done
+        HOMEIP=$(addr c_home); IOTIP=$(addr c_iot); S1IP=$(addr c_srv1); S2IP=$(addr c_srv2)
+        S1MAC=$(in_ c_srv1 cat /sys/class/net/c0/address); S2MAC=$(in_ c_srv2 cat /sys/class/net/c0/address)
+        ok "the four clients have leases" "[ -n '$HOMEIP' ] && [ -n '$IOTIP' ] && [ -n '$S1IP' ] && [ -n '$S2IP' ]"
+        ok "suricata engine started" "wait_for 180 \"journalctl -u swirlgate-suricata --since '$since' --no-pager | grep -q 'Engine started'\""
+        brain_hook 18082 $HOOKLOG
+        ok "the scripted model runs" "model_start bench-model-score $BENCH/score-model.py $REPO $BENCH/score-model.mode"
+        ok "an admin signs in to the console" "$PP signin"
+
+        echo "-- a model that answers every case right: full, and the path it wants closed is closed"
+        ok_saw "the brain is switched on" brain_switch_on "cat $BENCH/brain-on.json"
+        ok_saw "the agent measures the model by itself and finds full" "wait_for 300 'level_is \"full 0\"'" "level; journalctl -u swirlagent -n 20 --no-pager"
+        ok "the Brain page shows the level and the table" "$PP brain-says '<span class=\"badge ok\">full</span>' && $PP brain-says 'id=\"model-score\"'"
+        ok_saw "swirlagent status says so" "status_says 'level: +full \(measured '" "swirlagent status"
+        ok "one notification tells of the new level" "wait_for 120 \"grep -q 'level is now full (it was judges)' $HOOKLOG\""
+        no "the kept score holds nothing the model wrote" "grep -q BENCH- $BRAIN_STATE/score.json"
+        marks
+        knock c_home
+        ok_saw "the path between the client and the outside address is closed" "wait_for 150 '[ \"\$(paths $HOMEIP)\" = 1 ]'" "brain_db 'SELECT group_concat(body, char(10)) FROM brain_reports WHERE id > $R0'"
+        ok "release it" "$CTL action release \$(brain_db \"SELECT MAX(id) FROM actions WHERE kind = 'block_pair'\")"
+        A0=$(brain_db "SELECT COUNT(*) FROM audit WHERE action = 'brain.model.measure'")
+        ok "the button asks for another measurement" "$PP measure"
+        eq "and is in the audit trail" "brain_db \"SELECT COUNT(*) FROM audit WHERE action = 'brain.model.measure'\"" $((A0 + 1))
+        ok "which the agent makes within minutes" "wait_for 240 '[ \"\$(grep -c score $BRAIN_STATE/runs.jsonl)\" = 2 ]'"
+
+        echo "-- a model that one device's text misled: judges; the path is only written down, a false alarm still releases the rule's hold"
+        # An agent that has measured nothing yet: two measurements for one reason are six hours apart
+        systemctl stop swirlagent.service; rm -f $BRAIN_STATE/score.json $BRAIN_STATE/incidents.json; echo misled > $BENCH/score-model.mode
+        brain_set_mode management; brain_fresh_hour
+        ok "the agent starts again" "systemctl start swirlagent.service && brain_beats 60"
+        ok_saw "it finds judges, with one false alarm in that group" "wait_for 300 'level_is \"judges 1\"'" level
+        ok "the Brain page shows it" "$PP brain-says '<span class=\"badge\">judges</span>'"
+        marks
+        knock c_iot
+        ok_saw "the report says that closing the path needs a higher level" "wait_for 150 'says_report \"level is judges, and closing one path needs full\"'" "brain_db 'SELECT group_concat(body, char(10)) FROM brain_reports WHERE id > $R0'"
+        eq "and it was not closed" "paths $IOTIP" 0
+        scan c_srv2 192.168.40.
+        ok "a scanning host is held by the rule" "wait_for 60 'was_held $S2MAC'"
+        ok "and free again at the model's false alarm, long before the five minutes are over" "wait_for 90 '! held $S2MAC'"
+
+        echo "-- powers = \"explains\": the rule isolates, the verdict is only shown and its false alarm releases nothing"
+        score_cfg 'powers = "explains"' > $BENCH/score-explains.toml
+        bench_toml_apply $BENCH/score-explains.toml
+        ok "the page says that the level is set by hand" "$PP brain-says 'id=\"model-level-by-hand\"'"
+        ok_saw "and so does swirlagent status" "wait_for 150 'status_says \"level: +explains .set by hand\"'" "swirlagent status"
+        ok "the agent sees the model" "wait_for 90 model_answers"
+        brain_set_mode management; marks
+        scan c_srv1 192.168.40.
+        ok "another scanning host is held by the rule" "wait_for 60 'was_held $S1MAC'"
+        ok_saw "the report has the verdict and why it releases nothing" "wait_for 120 'says_report \"not released (the model_s level is explains\"'" "brain_db 'SELECT group_concat(body, char(10)) FROM brain_reports WHERE id > $R0'"
+        ok "the host is still held" "held $S1MAC"
+        eq "nobody released it" "brain_db \"SELECT COUNT(*) FROM actions WHERE id > $A0 AND lower(target) = '$S1MAC' AND released_at IS NOT NULL\"" 0
+        ok "it ends by itself after its five minutes" "wait_for 330 '! held $S1MAC'"
+        eq "still released by nobody, and lengthened by nobody" "brain_db \"SELECT COUNT(*) FROM actions a LEFT JOIN actions_extended e ON e.action_id = a.id AND e.created_at = a.created_at WHERE a.id > $A0 AND lower(a.target) = '$S1MAC' AND (a.released_at IS NOT NULL OR e.extended_at IS NOT NULL)\"" 0
+    fi
+
+    echo "-- clean up"
+    ok "the test's admin account is gone" "$PP cleanup"
+    ok_saw "the brain is switched off" brain_switch_off "cat $BENCH/brain-off.json"
+    eq "and its score is gone from the console" "brain_db \"SELECT COUNT(*) FROM settings WHERE key LIKE 'brain_score%' AND value <> ''\"" 0
+    model_stop bench-model-score
+    rm -f $RULES /var/log/suricata/eve.json; [ ! -e $BENCH/local.rules.kept ] || mv $BENCH/local.rules.kept $RULES
+    bench_toml_apply $BENCH/bench.toml
+    teardown >/dev/null
+    [ $SURI_HERE = 1 ] || env -u PYTHONPATH swirlgate-priv addon-remove suricata </dev/null >/dev/null
+    echo "passed $PASS, failed $FAILS"; [ $FAILS -eq 0 ]
+}
+
 brain_incident_reads_check() {   # part of brain_host_view_test, with Suricata, Zeek and the brain on: a scanning client, with [brain] incident_reads off and on
     echo "-- [brain] incident_reads: the iot client scans, the home client does not"
     local LOUD QUIET OUT=$BENCH/incident-view.json i from
@@ -8512,8 +8680,8 @@ case "${1:-all}" in
 esac
 
 case "${1:-all}" in
-    brain) brain_pair_test; r=$?; brain_act_test; r=$((r + $?)); brain_model_test; r=$((r + $?)); brain_host_view_test; exit $((r + $?)) ;;
-    brain-pair) brain_pair_test ;; brain-act) brain_act_test ;; brain-model) brain_model_test ;; brain-host-view) brain_host_view_test ;;      # the parts of `brain`
+    brain) brain_pair_test; r=$?; brain_act_test; r=$((r + $?)); brain_model_test; r=$((r + $?)); brain_host_view_test; r=$((r + $?)); brain_score_test; exit $((r + $?)) ;;
+    brain-pair) brain_pair_test ;; brain-act) brain_act_test ;; brain-model) brain_model_test ;; brain-host-view) brain_host_view_test ;; brain-score) brain_score_test ;;      # the parts of `brain`
     brain-agent) brain_agent_test ;;
     brain-drill) brain_drill_test ;;
     brain-caps) brain_caps_test ;;
