@@ -609,6 +609,11 @@ def main(argv: list[str] | None = None, paths: apply.Paths | None = None, run: a
         _note(paths, staged, "pppoe", argv[1])
         print(json.dumps(out))
         return 0
+    if verb == "brain-alert-watch":
+        from swirlgate import alert_stamp
+        why = alert_stamp.follow(run, paths.root)
+        print(json.dumps({"error": why} if why else {"ok": True}))
+        return 2 if why else 0
     if verb == "suricata-source-secret":
         # The source name is the argument, the code comes from STDIN (never argv, never printed
         # back), the way the PPPoE password and the Console key arrive.

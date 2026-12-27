@@ -50,6 +50,8 @@ if [ "$1" = configure ]; then
     # the notes' directory are made ready now and not only at a session's start: before the path unit below makes the directory.
     # sysusers and not adduser: swirlgate-pppd-prepare.service makes the user from the same file, when an upgrade was cut off here.
     systemd-sysusers swirlgate-ppp.conf
+    # The user that reads Suricata's log for the brain (swirlgate-alert-stamp.service).
+    systemd-sysusers swirlgate-alert-stamp.conf
     if [ -d /run/systemd/system ]; then
         udevadm control --reload >/dev/null 2>&1 || true
         systemd-tmpfiles --create /usr/lib/tmpfiles.d/swirlgate-pppd.conf || true
@@ -316,6 +318,9 @@ print("; ".join(" ".join(str(p).split()) for p in parts if p)[:600])' 2>/dev/nul
         # the kernel's rules, tables and marks, so traffic is not cut; try-restart leaves a box that does not use several
         # uplinks alone.
         systemctl try-restart swirlgate-multiwan.service >/dev/null 2>&1 || true
+        # The watch for severe alerts, for the same reason; and it is enabled here for a brain that is online already (an
+        # upgrade from a version without the unit, or the way back from one), disabled for one that is not.
+        timeout 60 /usr/bin/python3 -I -m swirlgate.alert_stamp follow --changed || echo "swirlgate: the brain's watch for severe alerts was not started; it looks at its ordinary interval" >&2
         # A running Suricata goes on as the old unit started it (as root) until something restarts it. try-restart
         # leaves a box without the add-on alone; in ips mode the queue lets traffic through while it starts.
         systemctl try-restart swirlgate-suricata.service >/dev/null 2>&1 || echo "swirlgate: could not restart swirlgate-suricata.service (masked or failing); swirlgate doctor will show it" >&2

@@ -214,6 +214,8 @@ _ALL = (
     # the model's API key crosses as input, never argv
     _admin("brain-model-key", "store the brain's model API key read from STDIN (an empty line removes it)",
            stdin=STDIN_SECRET, clears=True),
+    # after a switch of the brain, online or offline. No argument: root reads the switch itself
+    _admin("brain-alert-watch", "run the watch for severe alerts while the brain is online and Suricata is on, else stop it", timeout=60),
     # timed actions. actions-status only reads, but it opens the console's SQLite database,
     # which writes its -wal/-shm beside it: not possible in the read-only helper's sandbox.
     Verb("actions-status", "timed actions: the live ones with seconds left, and the last 50 ended", console=True, quiet=True),

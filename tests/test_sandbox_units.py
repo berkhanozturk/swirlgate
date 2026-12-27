@@ -75,6 +75,13 @@ def _pinned() -> dict[str, dict[str, str]]:
             "InaccessiblePaths": closed, "BindReadOnlyPaths": "/run/swirlgate/unbound:/etc/unbound",
             "RestrictAddressFamilies": "AF_INET AF_INET6 AF_UNIX AF_NETLINK", "PrivateDevices": "yes",
             "SystemCallFilter": "@system-service|~@privileged @resources", "AmbientCapabilities": ""},
+        # what notices a severe alert for the brain: no address family at all, one directory to write
+        "swirlgate-alert-stamp.service": {
+            "TemporaryFileSystem": "/run:ro", "BindPaths": "/run/swirlgate-alert-stamp",
+            "BindReadOnlyPaths": "/run/swirlgate/alert-networks", "RuntimeDirectory": "swirlgate-alert-stamp",
+            "InaccessiblePaths": "-/etc/swirlgate -/var/lib/swirlgate -/var/lib/swirlagent -/var/lib/suricata",
+            "RestrictAddressFamilies": "none", "PrivateDevices": "yes",
+            "SystemCallFilter": "@system-service|~@privileged @resources", "AmbientCapabilities": ""},
         # the brain's agent: of /run and /var it has the console's socket for it, systemd's notify socket and its state
         "swirlagent.service": {
             "TemporaryFileSystem": "/run:ro /var:ro /tmp:ro /dev/shm:ro",
@@ -105,6 +112,7 @@ UNITS = [   # the file, the doctor table's name for it, the bounding set it decl
     ("swirlgate-unbound.service", "swirlgate-unbound.service", set()),
     ("swirlgate-node-exporter.service", "swirlgate-node-exporter.service", set()),
     ("swirlgate-metrics.service", "swirlgate-metrics.service", set()),
+    ("swirlgate-alert-stamp.service", "swirlgate-alert-stamp.service", set()),
     ("../agent/swirlagent.service", "swirlagent.service", set()),       # in the agent's own package
 ]
 JOBS = [    # the same for the short jobs, which doctor reads from systemd

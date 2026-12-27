@@ -548,3 +548,27 @@ def test_beside_swirlgate_it_says_nothing_and_restarts_a_running_agent(tmp_path,
     r, calls = agent_postinst(tmp_path, state)
     assert (r.returncode, r.stdout, r.stderr) == (0, "", "")
     assert calls[-1] == "try-restart swirlagent.service"
+
+
+def test_the_watch_for_severe_alerts_runs_from_the_switch_on_to_the_switch_off(box_root):
+    from swirlgate.alert_stamp import UNIT
+    box, _ = on(box_root)
+    steps = [" ".join(c) for c in box.calls]
+    assert steps.index("systemctl restart swirlagent.service") < steps.index(f"systemctl enable {UNIT}") < steps.index(f"systemctl start {UNIT}")
+    assert f"systemctl disable --now {UNIT}" not in steps
+    install.remove("brain", box, box_root)
+    assert f"systemctl disable --now {UNIT}" in [" ".join(c) for c in box.calls]
+
+
+def test_a_switch_on_that_fails_leaves_no_watch_for_severe_alerts(box_root):
+    from swirlgate.alert_stamp import UNIT
+
+    class Broken(Box):
+        def __call__(self, argv, *a, **k):
+            r = super().__call__(argv, *a, **k)
+            return subprocess.CompletedProcess(argv, 1, "", "no") if argv[:3] == ["systemctl", "restart", "swirlagent.service"] else r
+    box = Broken()
+    with pytest.raises(AddonError, match="starting the agent failed"):
+        on(box_root, box)
+    steps = [" ".join(c) for c in box.calls]
+    assert f"systemctl disable --now {UNIT}" in steps and f"systemctl start {UNIT}" not in steps

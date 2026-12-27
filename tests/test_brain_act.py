@@ -600,7 +600,7 @@ def test_maintain_needs_its_group_and_no_token_has_it(conn):
 # --- the enumerating test, the annotations ----------------------------------------------------
 
 # Adding a tool is a deliberate diff here. The brain's own few tools, then the groups' tools.
-BRAIN_OWN = {"heartbeat", "mode_get", "mode_set", "brain_config", "report"}
+BRAIN_OWN = {"heartbeat", "mode_get", "mode_set", "brain_config", "report", "wait"}
 EVERY_TOOL_A_BRAIN_MAY_SEE = sorted(BRAIN_OWN | {
     # health
     "status", "doctor", "ipv6", "updates", "backup", "snapshots", "storage", "services", "uplink",

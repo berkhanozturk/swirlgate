@@ -10,6 +10,12 @@ mode goes up), a run scheduled with the longer one comes forward to its last run
 `default_jobs()` is the list `swirlagent run` starts with. SIGTERM ends the loop within two seconds, even in the
 middle of a call to the firewall.
 
+A background job with a `wait` spends the time between two runs in it, in a thread of its own: `wait(channel, seconds)`
+blocks for that long at most and says whether the next run is worth making now. True brings the run forward, at most once
+in EARLY_EVERY seconds; False asks again until the run is due; None sleeps until then. It is asked only while the job may
+run and after a run that worked, and one that raises counts as a run that failed (`retry`). The heartbeat and the loop
+never wait for it, and a run that is due does not either.
+
 Online and offline: the heartbeat's answer says whether the owner has switched the brain online (`state`,
 `online_since`, `offline_at`; a firewall that does not say counts as online). Offline, no job starts (one already
 running in the background is left to end: the firewall refuses its next tool) and the heartbeat slows to
@@ -35,6 +41,7 @@ bring the console back. The background jobs are not covered: each has its own ti
 from __future__ import annotations
 
 import json
+import queue
 import signal
 import threading
 import time
@@ -53,6 +60,8 @@ BEAT_OFFLINE = 60                 # switched offline on the firewall: only a slo
 BACKOFF = (15, 30, 60)
 SETTLE_S = 240                    # how long a start step waits to settle (the model loading)
 SETTLE_EVERY = 15
+EARLY_EVERY = 5                   # a run brought forward by its job's `wait` starts at most this often
+EARLY_SAID_EVERY = 60             # ... and the log says so at most this often: a flood of alerts is no flood of lines
 
 
 @dataclass
@@ -71,6 +80,7 @@ class Job:
     # once more after the head step settled (its words were missing)
     eager: bool = False
     again: Callable[[], bool] | None = None
+    wait: Callable[[Channel, float], bool | None] | None = None     # between two runs of a background job (above)
 
 
 def every(job: Job) -> float:
@@ -168,7 +178,10 @@ class Daemon:
         self.state_path = state_path or state_file()
         self.clock, self.wall = clock, wall
         self._stop = threading.Event()
-        self._wait = wait or (lambda seconds: self._stop.wait(seconds))
+        # What ends the loop's sleep early: a stop, or the answer of a job's `wait`. A SimpleQueue and not an Event, because
+        # the signal handler puts into it while the same thread may be inside it
+        self._wake: queue.SimpleQueue = queue.SimpleQueue()
+        self._wait = wait or self._sleep
         self._signals = signals
         self._in_call = False
         self._bg: dict[str, tuple[threading.Thread, list, int]] = {}  # background jobs running now (+ their period)
@@ -182,6 +195,11 @@ class Daemon:
         self._owed: list[str] = []                    # eager steps that ran while the head waited, to run again if they owe words
         self._fresh = False                           # a period began at the last beat: the loop reschedules
         self._ran: dict[str, tuple[float, bool]] = {}  # job -> (when its last run ended, ok): a callable interval follows
+        self._asked: dict[str, list] = {}              # job -> the answer of its `wait`, [] while it still waits
+        self._early: set[str] = set()                  # jobs whose next run was brought forward
+        self._early_at: dict[str, float] = {}          # job -> when its last such run started
+        self._early_said: dict[str, float] = {}        # job -> when the log last said so
+        self._quiet: set[str] = set()                  # jobs whose `wait` is not asked again before their next run
         self.refused: tuple[str, str] | None = None    # (kind, message) while the token is refused
         self.refused_periods: list[list] = _kept_periods(self.state_path)   # [start, end|None], wall clock
         self.state: dict = {"agent_version": __version__, "last_ok": None, "last_error": None,
@@ -191,9 +209,16 @@ class Daemon:
 
     def stop(self) -> None:
         self._stop.set()
+        self._wake.put(None)
+
+    def _sleep(self, seconds: float) -> None:
+        try:
+            self._wake.get(timeout=seconds)
+        except queue.Empty:
+            pass
 
     def _on_term(self, signum, frame) -> None:
-        self._stop.set()
+        self.stop()
         if self._in_call:                            # blocked on the network: leave it now
             raise Terminated()
 
@@ -346,15 +371,64 @@ class Daemon:
                 del self._bg[job.name]
                 due[job.name] = self.clock() + self._after(job, bool(result and result[0]))
                 self._ended(job)
+                self._between(job, due)
             return True
+        self._between(job, due)
         if self.clock() < due[job.name] or not self._ready(job):
             return True
+        if job.name in self._early:
+            self._early.discard(job.name)
+            self._early_at[job.name] = now = self.clock()
+            if now - self._early_said.get(job.name, float("-inf")) >= EARLY_SAID_EVERY:
+                self._early_said[job.name] = now
+                log.event("early_run", job=job.name)
+        self._quiet.discard(job.name)
         result: list = []
         thread = threading.Thread(target=lambda: result.append(self._run_job(job)), daemon=True)
         self._bg[job.name] = (thread, result, self._epoch)
         due[job.name] = self.clock() + 1
         thread.start()
         return True
+
+    def _between(self, job: Job, due: dict) -> None:
+        """No run of the job is going on: take the answer of its `wait` if there is one, and ask again while there is time.
+        There is one question at a time: one that is still open when a run starts goes on, and is heard after it."""
+        if job.wait is None:
+            return
+        name, answer = job.name, self._asked.get(job.name)
+        if answer is not None:
+            if not answer:
+                return
+            del self._asked[name]
+            self._heard(job, answer[0], due)
+        left = due[name] - self.clock()
+        if left < 1 or name in self._quiet or not self._ready(job) or not self._ran.get(name, (0.0, False))[1]:
+            return
+        answer = self._asked[name] = []
+
+        def ask() -> None:
+            try:
+                said = job.wait(self.channel, left)
+            except Exception as e:                    # noqa: BLE001 — `_heard` says it, as `_run_job` does for a run
+                said = e
+            answer.append(said)                       # before the wake: the loop finds it when it looks
+            self._wake.put(None)
+        threading.Thread(target=ask, daemon=True).start()
+
+    def _heard(self, job: Job, said, due: dict) -> None:
+        name, now = job.name, self.clock()
+        if said is False:
+            return
+        self._quiet.add(name)
+        if said is True:
+            self._early.add(name)
+            due[name] = min(due[name], max(now, self._early_at.get(name, float("-inf")) + EARLY_EVERY))
+        elif isinstance(said, Unauthorized):
+            self._refuse("token", str(said))
+        elif isinstance(said, Exception):
+            log.event("job_failed", job=name, error=f"{type(said).__name__}: {said}")
+            self._ran[name] = (now, False)
+            due[name] = min(due[name], now + self._wait_for(job, False))
 
     def _wait_for(self, job: Job, ok: bool) -> float:
         return every(job) if ok or job.retry is None else min(job.retry, every(job))

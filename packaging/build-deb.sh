@@ -82,6 +82,7 @@ install -m 755 packaging/lib/pppd-stop "$ROOT/usr/lib/swirlgate/pppd-stop"
 python3 tools/pppd_uid_filter.py > "$ROOT/usr/lib/swirlgate/pppd-uid.bpf"
 install -d "$ROOT/usr/lib/tmpfiles.d" "$ROOT/usr/lib/sysusers.d"
 install -m 644 packaging/sysusers/swirlgate-ppp.conf "$ROOT/usr/lib/sysusers.d/swirlgate-ppp.conf"
+install -m 644 packaging/sysusers/swirlgate-alert-stamp.conf "$ROOT/usr/lib/sysusers.d/swirlgate-alert-stamp.conf"
 install -m 644 packaging/tmpfiles/swirlgate-pppd.conf "$ROOT/usr/lib/tmpfiles.d/swirlgate-pppd.conf"
 # The UPS add-on: upsmon's hook, and the very last step of a shutdown on battery (it ends at once in any other).
 install -m 755 packaging/lib/ups-notify "$ROOT/usr/lib/swirlgate/ups-notify"

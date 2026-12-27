@@ -186,7 +186,11 @@
 #                "notify" (a message only), and `swirlgate brain offline` / `online` (management, the isolate ends on
 #                time, no silent; the isolated srv1 cannot reach srv2 on the other port of br-srv; a checkup, then a catch-up digest naming the drill's isolate);
 #                a lenient verdict (real / warn / stay) on severe + spread still gets the fallback rule's isolate,
-#                and with the model stopped severe alerts at the protected address get the protected-host rule's. About thirty minutes.
+#                and with the model stopped severe alerts at the protected address get the protected-host rule's.
+#                Before the attack, in management mode: one severe alert written into eve.json reaches a round of the agent
+#                within 5 s (asserted), and swirlgate-alert-stamp.service, which notices it, has no network, no capability and
+#                its own user; it stops with the brain offline, with Suricata switched off and with the brain switched off.
+#                About thirty-five minutes.
 #   bench.sh brain-watchdog  the brain switched on, then (the brain-addon suite runs this part too): systemd feeds the
 #                hardware watchdog of a VM that has one (60 s, 240 s for a reboot), a drop-in that turns it off makes the
 #                doctor warn; the boot record says orderly only for
@@ -7156,7 +7160,7 @@ brain_drill_test() {   # the drill — an inside host attacks, the brain defends
     # the admin's too: its address and MAC are `protected`, and it is where "still reaches the console" is tried.
     # The second rule's replayed scan comes from PROT, a protected srv address nothing holds.
     # Times are printed, not asserted (the target: defense within 60 s of the first packet with poll_monitoring = 30);
-    # note them down. Needs the .deb of swirlgate installed, the console running and the suricata add-on. About thirty minutes.
+    # note them down. Needs the .deb of swirlgate installed, the console running and the suricata add-on. About thirty-five minutes.
     echo "== drill (the agent on this box; the scripted model on the spare client, $MODEL_IP)"
     brain_needs || return 1
     in_set() { nft list set inet swirlgate "$1" 2>/dev/null | grep -qiw -- "$2"; }
@@ -7355,6 +7359,54 @@ for line in sys.stdin:
     ok "the first checkup is on the Brain page" "wait_for 120 reported"
     ok "the agent has read the model and it answers" "wait_for 90 model_answers"
     ok "doctor brain-agent is OK" "$CTL doctor | grep -qE '^OK +brain-agent'"
+
+    echo "-- a severe alert reaches the agent in seconds, in management mode"
+    # One alert (no spread, no protected host), and a model that says warn and stay: nothing is done about it, and the
+    # attack below finds the box as it was. The agent says at most once a minute that a round was brought forward, and it
+    # may have just done so at its start: hence the minute.
+    local WU=swirlgate-alert-stamp.service WP= WT= WR=
+    in_wait_ns() { nsenter -t "$WP" -n "$@"; }
+    wait_stamp() { cut -d' ' -f1 /run/swirlgate-alert-stamp/stamp 2>/dev/null || echo 0; }
+    eq "the mode is management" "brain_mode" management
+    eq "the unit that notices severe alerts runs (the brain online, Suricata on)" "systemctl is-active $WU" active
+    eq "and is enabled, for the next boot" "systemctl is-enabled $WU" enabled
+    WP=$(systemctl show -p MainPID --value $WU)
+    sandboxed $WU 0000000000000000 user
+    # its network namespace: a loopback that is down and nothing else; the console answers the same connection from outside it
+    eq "no socket in its network namespace" "in_wait_ns ss -Htuxa | wc -l" 0
+    eq "and no interface but a loopback" "in_wait_ns ip -o link | grep -vc ': lo:'" 0
+    ok "the control: the console's port is open from the box" "timeout 5 bash -c 'exec 3<>/dev/tcp/$MODEL_BOX/8443'"
+    no "an outbound connection from its namespace fails" "in_wait_ns timeout 5 bash -c 'exec 3<>/dev/tcp/$MODEL_BOX/8443'"
+    no "the root helper's socket is not in its view" "nsenter -t $WP -m test -e /run/swirlgate-priv.sock"
+    no "nor Suricata's command socket" "nsenter -t $WP -m test -e /run/suricata/command.socket"
+    eq "the stamp's directory is its own user's" "stat -c '%U %a' /run/swirlgate-alert-stamp" "swirlgate-alert-stamp 755"
+    echo lenient > $BENCH/drill-model.mode
+    sleep 61
+    local S0; S0=$(wait_stamp)
+    WT=$(python3 - 192.168.30.251 <<'PY'
+import json, sys, time
+at = time.time()
+now = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(at)) + ".000000+0000"
+with open("/var/log/suricata/eve.json", "a") as f:
+    f.write(json.dumps({"timestamp": now, "event_type": "alert", "in_iface": "eth0", "src_ip": sys.argv[1], "src_port": 43000,
+                        "dest_ip": "198.51.100.1", "dest_port": 80, "proto": "TCP",
+                        "alert": {"signature_id": 9000201, "signature": "swirlgate bench drill scan", "severity": 1,
+                                  "category": "Bench", "action": "allowed"}}, separators=(",", ":")) + "\n")
+print(f"{at:.3f}")
+PY
+)
+    ok "the stamp moves" "wait_for 5 '[ \"\$(wait_stamp)\" -gt $S0 ]'"
+    ok "it is two numbers and nothing else" "grep -qxE '[0-9]+ [0-9]+' /run/swirlgate-alert-stamp/stamp"
+    early_round() { journalctl -u swirlagent --since "@${WT%.*}" -o short-unix --no-pager | awk -v t="$WT" '/early_run job=monitor/ && $1 >= t { print $1; exit }'; }
+    ok "the agent's journal has the round it brought forward" "wait_for 30 '[ -n \"\$(early_round)\" ]'"
+    WR=$(early_round)
+    echo "      TIME  from the severe alert in eve.json to the round that reads it                  $(elapsed "$WR" "$WT")"
+    ok "that round started within 5 s of the alert" "awk -v a='$WR' -v b='$WT' 'BEGIN { exit !(a != \"\" && a - b < 5) }'"
+    ok "and it read the alert: the model is asked about its host" "wait_for 30 '[ -n \"\$(model_first triage 192.168.30.251)\" ]'"
+    sleep 10                                              # its answer, before the model answers as the drill needs it
+    rm -f $BENCH/drill-model.mode
+    eq "nothing was done about it: the mode is management" "brain_mode" management
+
     # a suspicion first: monitoring polls every 30 s (the target is measured from there)
     brain_set_mode monitoring
     ok "the agent sees monitoring (a heartbeat tells it)" "wait_for 60 'agent_says \"^Firewall mode: +monitoring\"'"
@@ -7502,6 +7554,8 @@ PY
     T_OFF=$(date +%s)
     ok "swirlgate brain offline" "$CTL brain offline"
     ok "the mode drops to management" "wait_for 10 '[ \"\$(brain_mode)\" = management ]'"
+    eq "offline, the unit that notices severe alerts is stopped" "systemctl is-active $WU" inactive
+    eq "and is not started at the next boot" "systemctl is-enabled $WU" disabled
     ok "the isolate is still running" "in_set act_isolate $S1MAC"
     ok "swirlagent status says the firewall switched it off" "wait_for 120 'agent_says \"^Firewall says: +offline\"'"
     ok "the isolate still expires on time" "expires_on_time '$S1MAC' '$EXP'"
@@ -7513,6 +7567,7 @@ PY
     ok "meanwhile the spare unit fails: something for the checkup to report" spare_unit_fails
     R_ON=$(brain_db "SELECT COALESCE(MAX(id), 0) FROM brain_reports")
     ok "swirlgate brain online" "$CTL brain online"
+    eq "online, the unit that notices severe alerts runs again" "systemctl is-active $WU" active
     W="id > $R_ON AND kind = 'checkup'"
     ok "a checkup report within two minutes" "wait_for 120 reported"
     spare_unit_heals
@@ -7581,10 +7636,21 @@ PY
     echo "-- the drill's numbers"
     echo "      DRILL  signal $(elapsed "$T_SIG" "$T0"), verdict $(elapsed "$T_VER" "$T0"), defense $(elapsed "$T_DEF" "$T0"), isolate $(elapsed "$T_ISO" "$T0"), notification $(elapsed "$T_NOTE" "$T0"); silent after $(elapsed "$T_SILENT" "$T_DOWN") (target: defense within 60 s)"
 
+    echo "-- Suricata switched off and on: the unit that notices severe alerts follows"
+    sed '/^\[suricata\]$/,/^networks/d' $BENCH/drill.toml > $BENCH/drill-nosuricata.toml
+    ok "the config without [suricata] is valid" "! grep -q '^.suricata' $BENCH/drill-nosuricata.toml && $CTL validate $BENCH/drill-nosuricata.toml"
+    eq "it runs before" "systemctl is-active $WU" active
+    bench_toml_apply $BENCH/drill-nosuricata.toml
+    eq "with Suricata off it does not run" "systemctl is-active $WU" inactive
+    no "nor does a start by hand get past its condition" "systemctl start $WU; systemctl is-active -q $WU"
+    bench_toml_apply $BENCH/drill.toml
+    ok "with Suricata on again it does" "wait_for 30 'systemctl is-active -q $WU'"
+
     echo "-- clean up"
     [ -f $BENCH/drill-flow.pid ] && kill "$(cat $BENCH/drill-flow.pid)" 2>/dev/null; rm -f $BENCH/drill-flow.pid
     ok_saw "the brain is switched off" brain_switch_off "cat $BENCH/brain-off.json"
-    rm -f /etc/swirlgate/suricata.local.rules /var/log/suricata/eve.json
+    eq "with no brain the unit that notices severe alerts does not run" "systemctl is-active $WU" inactive
+    rm -f /etc/swirlgate/suricata.local.rules /var/log/suricata/eve.json $BENCH/drill-nosuricata.toml
     bench_toml_apply $BENCH/bench.toml
     teardown >/dev/null
     echo "passed $PASS, failed $FAILS"; [ $FAILS -eq 0 ]

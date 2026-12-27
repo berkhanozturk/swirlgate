@@ -10,6 +10,7 @@ Network edits never touch the running system: they change the staged copy (stagi
 Changes page shows the diff, and Apply hands it to the root helper, which arms the rollback timer;
 the Pending page asks for Confirm before the timer runs out.
 """
+import contextlib
 import gettext
 import hmac
 import json
@@ -34,7 +35,7 @@ from fastapi.templating import Jinja2Templates
 from jinja2.environment import create_cache
 from starlette.concurrency import run_in_threadpool
 
-from swirlgate import (__version__, actions, addon_summary, audit, bootmark, brain, brain_local, config, db, setup_code, snapshots,
+from swirlgate import (__version__, actions, addon_summary, alert_stamp, audit, bootmark, brain, brain_local, config, db, setup_code, snapshots,
                        status, storage, sysinfo, users)
 from swirlgate.modules import ups
 from swirlgate.web.bodyguard import BodyGuard
@@ -372,6 +373,13 @@ def create_app(state_dir: Path | None = None, staging: Staging | None = None,
         finally:
             c.close()
     failed_rows = login_rows.FailedSignins(count_failed)
+
+    def failed_sign_in_row(conn: sqlite3.Connection, action: str, ip: str, username: str) -> None:
+        """The audit row, and the word to a waiting brain that there is one (swirlgate/alert_stamp.py). A stamp that cannot
+        be written costs the sign-in nothing: the brain finds the row in its next round."""
+        audit.record(conn, audit.NOT_SIGNED_IN, action, audit.login_detail(ip, username))
+        with contextlib.suppress(OSError):
+            alert_stamp.bump(sys_root / alert_stamp.SIGN_INS.relative_to("/"))
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -790,7 +798,7 @@ def create_app(state_dir: Path | None = None, staging: Staging | None = None,
             allow, now = app.state.brain_throttle.allow, time.time()
             if (allow(f"{signin_wait.source_of(ip)}:login.limited", FAIL_LIMIT, now, FAIL_WINDOW)
                     and allow("login.limited", LIMITED_ROWS, now, FAIL_WINDOW)):
-                audit.record(conn, audit.NOT_SIGNED_IN, "login.limited", audit.login_detail(ip, username))
+                failed_sign_in_row(conn, "login.limited", ip, username)
             wait = wait_for(key)
             response = render(request, "login.html", 429, username=username, next=safe_next(next),
                               error=signin_wait.wait_saying(wait))
@@ -804,7 +812,7 @@ def create_app(state_dir: Path | None = None, staging: Staging | None = None,
         if user is None:
             settle(key, slot, "wrong", name)
             if failed_rows.listed(signin_wait.source_of(ip)):
-                audit.record(conn, audit.NOT_SIGNED_IN, "login.fail", audit.login_detail(ip, username))
+                failed_sign_in_row(conn, "login.fail", ip, username)
             log_login("failed", ip, username)
             return render(request, "login.html", 401, username=username, next=safe_next(next),
                           error="Wrong username or password.")

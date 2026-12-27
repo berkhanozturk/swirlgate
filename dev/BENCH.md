@@ -83,7 +83,7 @@ The header comment of `tests/vm/bench.sh` lists them; `bench.sh` with no argumen
   code). They make a package source of their own from those two under `/run/swirlgate-bench`, switch the brain on through the root helper
   and off again at the end, with its data. `teardown` does that too after a run that was cut off. `brain-agent` and
   `brain-drill` install the Suricata add-on from Debian's archive (the internet on eth0). In minutes: `brain-drill`
-  about 30, `brain` 25, `brain-agent` 20, `brain-addon` 15, `brain-watchdog` 10, `brain-caps` 3.
+  about 35, `brain` 25, `brain-agent` 20, `brain-addon` 15, `brain-watchdog` 10, `brain-caps` 3.
 - `brain-addon` installs a second version of `swirlagent` alone and of `swirlgate` alone, and puts the installed version of
   `swirlgate` back. Its `swirlgate upgrade` runs apt for the whole box, as in production.
 - `agent-sandbox`: the agent taken for hostile; what its unit, the ruleset and the console leave it.

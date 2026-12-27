@@ -137,6 +137,7 @@ def test_the_console_verbs_are_exactly_the_pinned_set():
         "notify-status", "notify-secret", "notify-test",   # the page's read, the secret as input only, a test message
         "doctor-accept", "doctor-withdraw",       # an accepted warning: one JSON object as input, the audit row is the helper's
         "secrets-sweep",                          # settles the secrets stored for records that never became real; no argument, no input
+        "brain-alert-watch",                      # no argument: root reads the brain's switch itself
         "brain-model-key",                        # the model's API key, as input only
         "actions-status", "action-add", "action-release",   # timed actions (the helper validates again)
         "wg-status", "ntp-status", "doh-status", "unbound-status", "netflow-status", "journal-status",
