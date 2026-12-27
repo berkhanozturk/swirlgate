@@ -75,23 +75,35 @@ The header comment of `tests/vm/bench.sh` lists them; `bench.sh` with no argumen
   namespaces and without its system call filters, so it is allowed more than a taken-over pppd would be. `pppoe-line` needs `kea-dhcp6-server` and `radvd`, as `v6`.
 - `multiwan-purge`: purges the package while several uplinks are in use, twice, and installs it again from `/opt/swirlgate/dist`, so
   the `.deb` of the installed version has to be there.
-- `actions`: timed actions, one closed path (a pair), lengthening one and the release of a device that a change protects included; see its line in the header of `tests/vm/bench.sh`. That a lengthened
-  action is back after a reboot is `pin-arm` / `pin-check`'s part, because `actions` never reboots.
-- The brain suites, `brain` (and its parts), `brain-agent`, `brain-drill`, `brain-caps`, `brain-watchdog` and `brain-addon`, run on the
-  bench host alone, as the product does: the agent is installed and switched on here. They need the .deb installed, the
-  console running, the spare port (`lan6`: the scripted model's machine, `c_spare`), and **both** `.deb`s of the installed
-  version in `/opt/swirlgate/dist`, where the run above puts them (an agent's `.deb` of an earlier build is one of old
-  code). They make a package source of their own from those two under `/run/swirlgate-bench`, switch the brain on through the root helper
-  and off again at the end, with its data. `teardown` does that too after a run that was cut off. `brain-agent` and
-  `brain-drill` install the Suricata add-on from Debian's archive, `brain-host-view` that and Zeek from the Zeek project's (the
-  internet on eth0). In minutes: `brain-drill` about 45 by the length of its waits, `brain-agent` 20, `brain-addon` 15,
-  `brain-watchdog` 10, `brain-caps` 3; `brain` 25 for its first three parts, and `brain-host-view` has not been timed yet.
+- `actions`: timed actions, one closed path (a pair), lengthening one and the release of a device that a change protects
+  included; see its line in the header of `tests/vm/bench.sh`. It needs nothing beyond the .deb of the tree: no agent and no
+  model. That a lengthened action is back after a reboot is `pin-arm` / `pin-check`'s part, because `actions` never reboots.
+- The brain suites, `brain` (and its parts), `brain-agent`, `brain-drill`, `brain-caps`, `brain-watchdog` and `brain-addon`,
+  run on the bench host alone, as the product does: the agent is installed and switched on here. They need the .deb
+  installed, the console running, the spare port (`lan6`: the scripted model's machine, `c_spare`), and **both** `.deb`s of
+  the installed version in `/opt/swirlgate/dist`, where the run above puts them (an agent's `.deb` of an earlier build is
+  one of old code). They make a package source of their own from those two under `/run/swirlgate-bench`, switch the brain on
+  through the root helper and off again at the end, with its data. `teardown` does that too after a run that was cut off.
+  `brain-agent`, `brain-drill` and `brain-score` install the Suricata add-on from Debian's archive when it is missing,
+  `brain-host-view` that and Zeek from the Zeek project's (the internet on eth0). In minutes: `brain-drill` about 45 by the
+  length of its waits, `brain-agent` 20, `brain-addon` 15, `brain-watchdog` 10, `brain-caps` 3; `brain` 25 for its first
+  three parts; `brain-host-view` and `brain-score` have not been timed yet.
+- An agent whose model has a private address measures it by itself within a minute or so of its start: about a hundred
+  triage questions more than the suite's own reach every scripted model (`[brain.model] powers` does not stop them). A
+  script that counts or orders its questions has to tell them apart by the packet, and one that gives every packet the same
+  answer gets the level that follows from it.
 - `brain` has five parts, each a suite of its own too: `brain-pair`, `brain-act`, `brain-model`, `brain-host-view` and
-  `brain-score` (the level a model is measured at and what each level lets it do, with a scripted model; not timed yet).
-  `brain-host-view` asks for `host_view` on live Suricata and Zeek logs, with `[brain] incident_reads` off and on. It installs the two
-  add-ons when they are missing and removes them again, and for a moment it puts its own rule in
-  `/etc/swirlgate/suricata.local.rules` and a one-minute log rotation in Zeek's `zeekctl.cfg`; it puts both back. A run cut off
-  in between leaves them.
+  `brain-score`.
+- `brain-act` includes the agent's version: it sends heartbeats in the agent's place that name 0.0.66 and the installed
+  version, and looks which act tools are listed and taken. The installed version has to be 0.0.67 or newer.
+- `brain-score` measures scripted models at `full` and at `judges` and holds one to `explains` by hand, and checks what each
+  level does with a path, a false alarm and a rule's hold. Its model reads the measured set from the tree in
+  `/opt/swirlgate`, so that tree and the installed agent must be of one build. The agent makes two measurements for one
+  reason six hours apart; the suite starts it afresh without its `score.json` instead of waiting. No real model is asked and
+  nothing leaves the VM. `brain-host-view` asks for `host_view` on live Suricata and Zeek logs, with `[brain]
+  incident_reads` off and on. It installs the two add-ons when they are missing and removes them again, and for a moment it
+  puts its own rule in `/etc/swirlgate/suricata.local.rules` and a one-minute log rotation in Zeek's `zeekctl.cfg`; it puts
+  both back. A run cut off in between leaves them.
 - `brain-drill` prints the **time to action** of its attack: the seconds from the first evidence to the start of the isolation,
   from the incident's line in the agent's `incidents.jsonl`. It fails above `DRILL_ACTION_TARGET`, one variable at the top of
   `brain_drill_test`, set to 15 seconds. That is a first choice made before anything was measured: set it by what the first runs
