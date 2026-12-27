@@ -19,7 +19,7 @@ watching (`watch`, the monitor's poll, every WATCH_EVERY seconds):
   verdict", and the model still triages it afterwards;
 - the incident whose own call is running gets its rule once that call is RULE_WAIT_S old;
 - where the firewall can lengthen an action, a rule waits for neither: it holds the host for five minutes before the
-  model is asked (`_hold_first`);
+  model is asked (`_hold_first`), and a hold with no verdict is lengthened before it ends (`_holds_end`);
 - the watch also runs the defense clock (`hold`: renew or leave).
 Triage is the only call the round waits for.
 
@@ -638,6 +638,7 @@ class Pipeline:
                 mode = self._one(channel, inc, mode, now)
                 changed = True
                 self._save_book()                       # a verdict outlives a restart that follows it
+            changed = self._holds_end(channel, now, self._poll_every(mode)) or changed
             changed = self.defense.retry_rules(channel, self.book, now) or changed
             changed = self._offer_again(channel, now) or changed
             was = self.defense.last_mode
@@ -1873,7 +1874,7 @@ class Pipeline:
             asked_after = {id(a) for a in inc.acted}            # what ran already when the model was asked
             out, seen_score, grew = self._triage_watched(channel, inc, model, mode, owner, same)
         # What a rule did while the model was answering (its reads are older than that).
-        # (A hold is not among them.)
+        # (A hold is not among them: its own line says how this verdict ends it.)
         meanwhile = [a for a in inc.acted if id(a) not in before and a["by"] in ("rule", "calibration") and not a.get("hold")]
         ruled_first = list(meanwhile)          # the rule's own urgent already went out for these
         # A rule that acted since the incident's last verdict (in the watch, while the model answered another incident)
@@ -1966,7 +1967,9 @@ class Pipeline:
         if mode == "defense" and put_back is None:
             inc.defense = True
         spared_before = inc.fw_spared
-        lines = self.defense.act_on_verdict(channel, inc, answer, mode, now, owner)
+        # The device a rule holds: the verdict decides how that ends, and its own isolation of it is the lengthening.
+        answer, hold_lines = ruleshold.settle(self.defense, channel, inc, answer, mode, self._seen_at(now), owner, grew)
+        lines = hold_lines + self.defense.act_on_verdict(channel, inc, answer, mode, now, owner)
         if raised and inc.fw_spared and inc.fw_spared != spared_before:
             # This verdict raised the mode and the firewall refused its isolate as a tester's / a protected host's: the
             # mode goes back, as the rule's does; its message then goes through the permit (a tester: not sent; a
@@ -2133,6 +2136,10 @@ class Pipeline:
             # At most one message per incident and look: a rule acted for this look and its own urgent said what was done;
             # the verdict adds no action of its own, so its words go to its report (the message after the rule is the
             # report's first line now).
+            tell = False
+
+        if hold_lines and not undone and not [a for a in inc.acted if id(a) not in before and a["by"] == "model"]:
+            # The hold and its lengthening are the firewall's messages; what a verdict lets run out was just told.
             tell = False
 
         spared = [e for e in self.defense.undone if defense.spared_kind(e) and not e.get("rule")]
@@ -2499,6 +2506,24 @@ class Pipeline:
         self.dirty = True
         return mode
 
+    def _poll_every(self, mode: str) -> int:
+        """The seconds to the next round in `mode`."""
+        from .monitor import interval                   # here, not at the top: `monitor` builds this class
+        return interval(mode, getattr(self.model_state, "poll_cfg", None))
+
+    def _holds_end(self, channel, now: float, every: float) -> bool:
+        """Every hold that has no verdict and is about to end is lengthened, by the rule that made it. `every`: the seconds
+        until this is asked again. True when there was one."""
+        found = False
+        now = self._seen_at(now)
+        for inc in list(self.book.incidents.values()):
+            if ruleshold.about_to_end(inc, now, every) is None or inc.verdict_owed is not None:
+                continue                                # (an owed verdict decides it once the link is back)
+            self._judge(channel, inc)
+            ruleshold.without_verdict(self.defense, _Told(channel, self, inc), inc, now, calibration.owner_of(self.model_state))
+            found = self.dirty = True
+        return found
+
     def _protected_rule_at_once(self, channel, inc, mode: str, now: float, owner) -> str:
         """Where the model's verdict cannot isolate (the mode grants no `isolate`: management, and monitoring with the
         default grants), waiting RULE_WAIT_S for it only delays the rule for attacks on protected hosts: the rule acts
@@ -2712,7 +2737,8 @@ class Pipeline:
             retried = self.defense.retry_rules(channel, self.book, cur.at)
             if retried:
                 self.dirty = True
-            if todo or retried:
+            ended = self._holds_end(channel, cur.at, WATCH_EVERY)
+            if todo or retried or ended:
                 self._save_book()                   # what a rule did outlives a restart too
         finally:
             self.defense.undone = saved

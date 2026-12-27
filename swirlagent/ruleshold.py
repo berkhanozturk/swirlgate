@@ -17,10 +17,17 @@ firewall announces the start and every lengthening itself, so the agent sends no
 what the firewall cannot know: a hold that runs out, and a lengthening that was refused."""
 from __future__ import annotations
 
-from . import backstop, calibration, defense, incidents
+import math
+
+from . import backstop, calibration, defense, incidents, log, triage, verdicts
+from .channel import ToolRefused
+from .device import listed_to_act, norm_addr, norm_mac, norm_target
+from .loop import shorten
 
 HOLD_MINUTES = defense.HOLD_MINUTES
 TOOL = "action_extend"
+LAST_S = 60                     # a hold with this little left and no verdict is lengthened
+SLACK_S = 10                    # what the firewall's count of an action may be ahead of the agent's
 # "open": no verdict yet; "refused": a lengthening was refused, so it ends by itself
 STATES = incidents.HOLD_STATES
 
@@ -61,3 +68,173 @@ def start(dfn, channel, incident, mode: str, now: float, owner: calibration.Owne
     if not incident.fallback and not defense.tried_now(incident, now):
         mode, _ = backstop.without_verdict(dfn, channel, incident, mode, now, owner, "act", "", hold=True, model=model)
     return mode
+
+
+def about(incident, a: dict, target) -> bool:
+    """Is an isolation's `target` the held device: its MAC, or the incident's own address?"""
+    t = norm_target(target)
+    return t is not None and t in (norm_mac(a["target"]), norm_addr(incident.host))
+
+
+def _left(a: dict, now: float) -> int:
+    return max(1, math.ceil((a["at"] + a["minutes"] * 60 - now) / 60))
+
+
+def _name(a: dict) -> str:
+    return a["target"] + (f" (action {a['id']})" if a.get("id") else "")
+
+
+def _fits(channel, a: dict, minutes: int, ceiling: int | None, now: float) -> tuple[int, float]:
+    """The minutes to ask for, and the seconds the action has left: `minutes`, or what the ceiling leaves of the action's
+    whole length when that is less (what it has used is the firewall's own count, when `actions` can be read)."""
+    left, used = a["at"] + a["minutes"] * 60 - now, now - a["at"]
+    try:
+        out = channel.call("actions") if "actions" in listed_to_act(channel) else {}
+    except ToolRefused:
+        out = {}
+    row = next((r for r in out.get("live") or [] if isinstance(r, dict) and r.get("id") == a.get("id")), {}) \
+        if isinstance(out, dict) else {}
+    num = [row.get(k) for k in ("seconds_left", "created_at", "expires_at")]
+    if all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in num):
+        left, used = num[0], num[2] - num[1] - num[0]
+    if ceiling is not None:
+        minutes = min(minutes, int((ceiling * 60 - max(0, used) - SLACK_S) // 60))
+    return minutes, left
+
+
+def lengthen(dfn, channel, incident, a: dict, minutes: int, now: float, reason: str) -> str:
+    """Ask the firewall to let the hold run for `minutes` from now. Returns the report's line. Refused: the owner is told
+    once and the hold ends by itself."""
+    permit = dfn.permit(incident) if dfn.permit is not None else None
+    if permit is not None and not permit.may_act(a["target"]):
+        # A person's decision, a tester or a protected host: as for every other action, nothing more is done.
+        why = permit.why_act(a["target"])
+        incident.note(now, f"the hold of {_name(a)} was not lengthened: {why}")
+        a["hold"] = "refused"
+        return f"The rule's hold of {_name(a)} was not lengthened: {why}. It ends by itself."
+    minutes = defense.longer_after_expiry(incident, a["kind"], a["target"], minutes, dfn.ceiling)
+    ask, left = _fits(channel, a, minutes, dfn.ceiling, now)
+    if ask * 60 <= left:
+        a["hold"] = "lengthened"            # it runs that long already
+        return f"Done: isolated {_name(a)} by the rule's hold, which runs for {_left(a, now)} min more."
+    try:
+        if TOOL not in listed_to_act(channel):
+            raise ToolRefused(defense.not_granted_why(TOOL))
+        try:
+            channel.call(TOOL, {"id": a["id"], "minutes": ask, "reason": shorten(reason, defense.REASON_MAX)})
+        except ToolRefused as e:
+            # Above a ceiling the agent has not read yet: asked once more within the one the firewall names, as an action is.
+            m = defense.CEILING_RE.search(str(e))
+            again = _fits(channel, a, minutes, int(m.group(1)), now)[0] if m else 0
+            if not 0 < again < ask:
+                raise
+            ask = again
+            channel.call(TOOL, {"id": a["id"], "minutes": ask, "reason": shorten(reason, defense.REASON_MAX)})
+    except ToolRefused as e:
+        return _refused(dfn, channel, incident, a, ask, now, " ".join(str(e).split()))
+    at = float(dfn.seen(now))
+    a["minutes"], a["hold"] = max(1, math.ceil((at - a["at"]) / 60 + ask)), "lengthened"
+    incident.note(at, f"the hold of {_name(a)} was lengthened: {ask} min from now")
+    log.event("hold_lengthened", incident=incident.id, action=a.get("id"), minutes=ask)
+    return f"Done: isolated {_name(a)} by the rule's hold, lengthened to {ask} min from now."
+
+
+def _refused(dfn, channel, incident, a: dict, minutes: int, now: float, text: str) -> str:
+    log.event("hold_not_lengthened", incident=incident.id, action=a.get("id"), error=text[:100])
+    if "already released" in text:
+        a["hold"] = "refused"
+        incident.note(now, f"the hold of {_name(a)} was released before it could be lengthened")
+        return f"The rule's hold of {_name(a)} was released before this: not lengthened."
+    why = defense.not_granted_why(TOOL) if text.endswith(defense.NOT_GRANTED_WHY) else \
+        defense.REFUSED_BY.format(defense.refusal_kind(text))
+    incident.not_doing({"kind": a["kind"], "target": a["target"], "minutes": minutes, "why": why})
+    incident.note(now, f"the hold of {_name(a)} was not lengthened: {why}")
+    head = f"{a['target']} NOT isolated for longer \u2014 {defense.NOT_DONE_TAIL}"
+    said = f"the firewall refused it ({defense.refusal_kind(text)})" if why.startswith(defense.REFUSED_PREFIX) else why
+    if defense.notify(channel, "urgent", f"Incident {incident.id}: {head}",
+                      f"{head}. Lengthening the rule's hold: {said}: {shorten(text, 200).rstrip('.')}. The hold of "
+                      f"{_name(a)}, address {incident.host}, ends by itself in about {_left(a, now)} min."
+                      f"{defense.cut_note(incident)}", device=a["target"]):
+        incident.urgent_told = True
+    a["hold"] = "refused"                   # last: a link that drops at the message leaves the hold to be settled again
+    return f"Not lengthened: the rule's hold of {_name(a)}: {shorten(text, 200)}. It ends by itself."
+
+
+def _model_minutes(dfn, incident, a: dict, answer: dict, mode: str) -> int | None:
+    """The minutes the verdict asks for this device, when the gate lets the verdict act and they are within its limits."""
+    if defense.gate(incident, answer, mode) is not None:
+        return None
+    p = next((p for p in defense.proposals(answer, defense.rule_minutes(dfn.ceiling))
+              if p.kind == "isolate_device" and about(incident, a, p.target)), None)
+    return p.minutes if p is not None and defense.MIN_MINUTES <= p.minutes <= defense.MAX_MINUTES else None
+
+
+def settle(dfn, channel, incident, answer: dict, mode: str, now: float, owner: calibration.Owner | None,
+           stale: bool = False) -> tuple[dict, list[str]]:
+    """A verdict on an incident whose device the rule holds. Returns the answer without its isolation of that device (it
+    is the hold, not a second action) and the report's lines. `stale`: the model did not see evidence that came while
+    it answered, so its "unclear" or "false alarm" decides nothing yet (the next look does)."""
+    a = running(incident, now)
+    if a is None:
+        return answer, []
+    rest = {**answer, "actions": [x for x in answer.get("actions") or [] if not (
+        isinstance(x, dict) and x.get("kind") == "isolate_device" and about(incident, a, x.get("target")))]}
+    if undecided(incident, now) is None:
+        said = {"lengthened": "lengthened before this verdict", "refused": "which ends by itself"}[a["hold"]]
+        return rest, [f"Done: isolated {_name(a)} by the rule's hold, {said} ({_left(a, now)} min left)."]
+    verdict = answer.get("verdict")
+    if verdict == "real":
+        minutes = _model_minutes(dfn, incident, a, answer, mode) or defense.rule_minutes(dfn.ceiling)
+        return rest, [lengthen(dfn, channel, incident, a, minutes, now, verdicts.verdict_reason(incident, answer))]
+    if verdict == "unclear" and (incident.protected_rule       # its own rule made the hold (or the signals say so)
+                                 or backstop.protected_hit(channel, incident, owner or calibration.NOBODY)[0]):
+        return rest, [lengthen(dfn, channel, incident, a, defense.rule_minutes(dfn.ceiling), now,
+                               f"{incident.id}: the model could not tell, and a protected host was the target")]
+    if stale or verdict not in ("unclear", "false_alarm"):
+        return rest, []
+    left = _left(a, now)
+    line = f"Done: isolated {_name(a)} by the rule's hold. This verdict does not lengthen it: it ends by itself in {left} min."
+    if a["hold"] != verdict:
+        _tell_running_out(channel, incident, a, verdict, left)
+        incident.note(now, f"the hold of {_name(a)} is not lengthened (the model said {verdict}): it ends by itself")
+    a["hold"], a["score"] = verdict, incident.triaged_score if incident.triaged_score is not None else incident.score
+    return rest, [line]
+
+
+def _tell_running_out(channel, incident, a: dict, verdict: str, left: int) -> None:
+    if verdict == "false_alarm":
+        severity, what = "info", "the model called it a false alarm"
+        text = (f"The model called this a false alarm. The rule's five-minute hold of {_name(a)}, address {incident.host}, is "
+                f"not lengthened: it ends by itself in about {left} min. A person can release it earlier on the Actions page.")
+    else:
+        severity, what = "warn", "the model could not tell"
+        text = (f"The model could not tell whether this is an attack, and no protected host was the target. The rule's "
+                f"five-minute hold of {_name(a)}, address {incident.host}, is not lengthened: it ends by itself in about "
+                f"{left} min, and the device is back on the network then. A person should look at it.")
+    defense.notify(channel, severity, f"Incident {incident.id}: {what}, the hold of {a['target']} ends in {left} min",
+                   f"{text} Signals: {verdicts._signals_text(incident)}.{defense.cut_note(incident)}", device=a["target"])
+
+
+def about_to_end(incident, now: float, every: float = 0) -> dict | None:
+    """The incident's hold that has no verdict and LAST_S or less left. `every`: the seconds to the next time this is
+    asked; a hold that would be over by then counts too."""
+    a = running(incident, now)
+    return a if a is not None and a["hold"] == "open" and int(a["at"] + a["minutes"] * 60 - now) <= max(LAST_S, every + 15) \
+        else None
+
+
+def without_verdict(dfn, channel, incident, now: float, owner: calibration.Owner | None) -> None:
+    """The hold ends in a moment and no verdict came: it is lengthened to the rule's own minutes, with the reason the rule
+    gives when it acts without one."""
+    a = running(incident, now)
+    if a is None:
+        return
+    if defense.fallback_applies(incident):
+        reason = defense.fallback_reason(incident)
+    else:
+        found = calibration.protected_targets(incident, owner or calibration.NOBODY,
+                                              triage.lease_macs(channel) if owner and owner.protected.macs else {})
+        # After a restart the signals are gone; the incident's codes are its own.
+        reason = (backstop.reason_of(incident, found) if found else backstop.OVERRIDE_REASON if "ids.severe" in incident.codes
+                  else backstop.SCAN_REASON) + backstop.NO_VERDICT
+    lengthen(dfn, channel, incident, a, defense.rule_minutes(dfn.ceiling), now, f"{incident.id}: {reason}")
