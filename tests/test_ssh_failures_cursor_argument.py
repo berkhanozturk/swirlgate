@@ -148,7 +148,7 @@ ALNUM_LOWER = "abcdefghijklmnopqrstuvwxyz0123456789"
 
 def test_every_console_verb_with_an_argument_is_listed_here():
     named = {n for n in verbs.CONSOLE_VERBS if verbs.VERBS[n].args}
-    assert named == {"addon-install", "addon-remove", "addon-data", "addon-remove-data", "suricata-window", "crowdsec-unban", "openvpn-profile",
+    assert named == {"addon-install", "addon-remove", "addon-data", "addon-remove-data", "suricata-window", "suricata-host", "zeek-conns", "crowdsec-unban", "openvpn-profile",
                      "ipsec-psk", "acme-secret", "dns-queries", "journal", "snapshots-rollback",
                      "snapshots-drop-old-root", "notify-secret", "notify-test", "action-release",
                      "neighbour-probe", "upnp-remove", "pppoe-network-password"}
@@ -164,6 +164,9 @@ def test_the_values_each_verb_is_handed_pass_the_sockets_argument_check():
     cases += [["addon-data", n] for n in addons.REGISTRY] + [["addon-remove-data", n] for n in addons.REGISTRY]
     cases += [["suricata-window", m, h] for m in ("1", "1440")
               for h in ("any", "192.0.2.255", "2001:db8:ffff:ffff:ffff:ffff:ffff:ffff", "::1", "::ffff:192.0.2.1")]
+    hosts = ("192.0.2.255", "2001:db8:ffff:ffff:ffff:ffff:ffff:ffff", "::1", "::ffff:192.0.2.1")
+    cases += [["suricata-host", m, h] for m in ("1", "1440") for h in hosts]
+    cases += [["zeek-conns", h, m] for h in hosts for m in ("1", "60")]
     cases += [["crowdsec-unban", a] for a in ("192.0.2.1", "2001:db8::1", "::1", "192.0.2.0/24")]
     assert openvpn.CLIENT_RE.pattern.startswith("^[a-z0-9]")
     cases += [["openvpn-profile", n] for n in _worst(ALNUM_LOWER, "a", 31)]
