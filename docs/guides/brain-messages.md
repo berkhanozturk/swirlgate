@@ -7,12 +7,13 @@ My phone just buzzed or a report appeared: what does it mean, and what do I do? 
 All through your [notification](notifications.md) channels, with `[brain]` in front of the title:
 
 - the mode change to defense (urgent, from the firewall);
-- **one urgent message per action**, from the firewall itself (`actions` class, and to a channel that wants only `brain` too; without `[brain]`): what was
-  blocked or isolated, named as you find the device (*Isolated aa:b3:06:63:a0:c6 (address 192.0.2.180) for 30
-  min*: a MAC with its address from the leases and static hosts, or an address with its MAC), that it ends by itself after that time (no clock time: a box that has not set its clock yet would print a wrong one), the
-  brain's reason (it starts with the incident's id and says whether the model or which rule decided), and
-  *Release it on the Actions page*. It does not count against the brain's notifications, and a channel never
-  suppresses an urgent message, so a noisy hour cannot hold it back;
+- **one urgent message per action**, from the firewall itself (`actions` class, and to a channel that wants only `brain`
+  too; without `[brain]`): what was blocked or isolated, named as you find the device (*Isolated aa:b3:06:63:a0:c6 (address
+  192.0.2.180) for 30 min*: a MAC with its address from the leases and static hosts, or an address with its MAC; for a
+  closed path *Blocked traffic between 192.0.2.10 (MAC …) and 203.0.113.9 for 30 min*), that it ends by itself after that
+  time (no clock time: a box that has not set its clock yet would print a wrong one), the brain's reason (it starts with the
+  incident's id and says whether the model or which rule decided), and *Release it on the Actions page*. It does not count
+  against the brain's notifications, and a channel never suppresses an urgent message, so a noisy hour cannot hold it back;
 - **when a fixed rule holds a device before the model has looked**, that same urgent message, *Isolated &lt;MAC&gt; (address
   &lt;address&gt;) for 5 min (the brain)*, with the reason *a five-minute hold by the rule (…) while the model looks; its
   verdict decides how the hold ends*
@@ -21,7 +22,8 @@ All through your [notification](notifications.md) channels, with `[brain]` in fr
       model's verdict, or that none came);
     - the model called it a false alarm: the hold is released. Two **info** messages: *Released &lt;MAC&gt; (address
       &lt;address&gt;)* from the firewall, and why from the brain, *Incident …: the model called it a false alarm*;
-    - the same, but a protected host was the target or the firewall did not release it: one **info** from the brain,
+    - the same, but a protected host was the target, the firewall did not release it or the model's
+      [level](brain-model.md#what-the-model-may-decide) is `explains`: one **info** from the brain,
       *Incident …: the model called it a false alarm, the hold of &lt;MAC&gt; ends in 5 min*;
     - the model could not tell and no protected host was the target: a **warn**, *… the model could not tell, the hold of
       &lt;MAC&gt; ends in 5 min*: look at the device, it is back on the network then;
@@ -94,6 +96,8 @@ All through your [notification](notifications.md) channels, with `[brain]` in fr
   &lt;host&gt;*, with its address and MAC;
 - a warning *released: it was a false alarm* when the brain ended an action early;
 - the mode change back to monitoring (warn);
+- *The model's level is now … (it was …)*, when [what the model may decide](brain-model.md#what-the-model-may-decide) changed:
+  a warning when the level fell, an info when it rose. The text says what the model may do and what not;
 - when the brain's own messages reach their hourly limit, one warning from the firewall: *Brain
   notifications are being held back*. The rules' messages above and every action's message still come.
   A verdict whose own message was held back this way is news in the next digest, which says that you have not heard of it.
