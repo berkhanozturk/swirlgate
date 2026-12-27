@@ -56,7 +56,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from typing import NamedTuple
 
-from . import calibration, incidents, log, notices, triage, verdicts
+from . import calibration, incidents, log, notices, timing, triage, verdicts
 from . import device as ties
 from . import incidents as incidents_mod
 from .device import NO_MAC_WHY, address_mac, host_tie, listed_to_act, neighbour_macs, norm_addr, norm_mac, norm_target
@@ -1940,6 +1940,7 @@ class Defense:
         at = float(self.seen(now))
         incident.did({"id": aid, "kind": p.kind, "target": target, "minutes": p.minutes, "at": at, "by": by,
                       "released": False})
+        timing.acted(incident, by, p.kind, timing.started_at(out, p.minutes))
         incident.defense = True
         what = f"{VERB[p.kind]} {target} for {p.minutes} min"
         incident.note(at, what + (f" (action {aid})" if aid else "") + (" by the rule" if by != "model" else ""))

@@ -312,7 +312,7 @@ swirlgate upgrade [-h]
 
 ## `swirlagent status`
 
-The service, the last heartbeat, the model and the firewall's mode (any user in the group swirlagent, or with sudo)
+The service, the last heartbeat, the model, the firewall's mode and the time from the first evidence to an action (any user in the group swirlagent, or with sudo)
 
 ```
 swirlagent status [-h]

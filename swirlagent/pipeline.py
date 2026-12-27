@@ -39,7 +39,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import (backstop, boxclock, calibration, cutnotice, defense, fwclock, incident_report, incidents, log, loop, notices,
-               paths, reports, signals, triage, verdicts)
+               paths, reports, signals, timing, triage, verdicts)
 from .channel import ChannelDown, ToolRefused
 from .digest import parse_iso
 from .incidents import Book
@@ -656,6 +656,10 @@ class Pipeline:
                     self._flush_not_isolated()
                 except ChannelDown:                     # kept for the next round; the book
                     pass                                # is still expired and saved below
+            ended = self.book.take_ended(now)
+            for inc in ended if self.save else []:
+                timing.record(inc)
+            changed = changed or bool(ended)
             before = len(self.book.incidents)
             self.book.expire(now)
             if changed or before != len(self.book.incidents):
@@ -1892,6 +1896,7 @@ class Pipeline:
         if owed is None:
             self.book.mark_triaged(inc.id, out.answer, now)        # the verdict is stored before anything is done
             inc.judged = self._shown.pop(inc.id, {})               # what it was given its verdict on
+            timing.mark(inc, "verdict_at", self._fw(self._seen_at(now)))
             # Triaged at the score the model saw; signals that came during the call count towards the next triage.
             inc.triaged_score = min(inc.triaged_score, seen_score)
             # Owed until the look ends: a link that drops from here on leaves this record for the next round to carry
@@ -2242,6 +2247,7 @@ class Pipeline:
             by = "model" if answer is not None else "calibration" if inc.protected_rule else "rule"
             inc.did({"id": row["id"], "kind": kind, "target": target, "minutes": minutes, "at": at, "by": by,
                      "released": False})
+            timing.acted(inc, by, kind, made)
             inc.defense = True
             inc.note(at, f"{defense.VERB[kind]} {target} for {minutes} min (action {row['id']}), found in the "
                          "firewall's list after the answer was lost")
@@ -2526,7 +2532,8 @@ class Pipeline:
         # evidence is judged against it (incidents.Incident.judged)
         self._shown[inc.id] = incidents.judged_of(inc.signals)
         if self.watch is None:
-            return triage.run(inc, channel, model, mode, owner, self.defense.ceiling, same), inc.score, False
+            return triage.run(inc, channel, model, mode, owner, self.defense.ceiling, same,
+                              on_slot=lambda: self._mark_triage(inc, self.clock())), inc.score, False
         box: list = []
         snap = copy.deepcopy(inc)              # the watch's book.add changes `inc`, never this copy
         slot: list = []                        # when the model slot became this triage's
@@ -2552,9 +2559,16 @@ class Pipeline:
                 self._interim(channel, inc, now - started, own)
             except Exception as e:             # noqa: BLE001 — the watch must never abandon the running call
                 log.event("watch_failed", error=f"{type(e).__name__}: {str(e)[:100]}")
+        if slot:
+            self._mark_triage(inc, slot[0])
         if box and isinstance(box[0], BaseException):
             raise box[0]
         return box[0], snap.score, bool(inc.rearmed) and inc.rearmed != snap.rearmed
+
+    def _mark_triage(self, inc, got: float) -> None:
+        """The incident's triage got the model slot at `got` (the round's own clock)."""
+        if self._round is not None:
+            timing.mark(inc, "triage_at", self._fw(self._round[0] + max(0.0, got - self._round[1])))
 
     def _rule_may_act(self, inc, permit: Permit) -> bool:
         """Could the fallback rule or the rule for attacks on protected hosts act on it (and has neither yet)? Its

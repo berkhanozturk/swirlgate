@@ -42,7 +42,8 @@ stored. Per incident it keeps:
   grown;
 - `judged`: the shape of the evidence the model saw at its verdict (per code: the SIDs and addresses named, and the
   largest count), and `repeats`, `repeat_first`, `repeat_at`: how many times that same evidence came again after the
-  incident closed (see "Repeats" below).
+  incident closed (see "Repeats" below);
+- `times`: when its evidence began, was seen, judged and acted on (timing.py), each written once.
 The book's `defense` record (the mode the last round left, when defense began and was last renewed, when that was
 written) makes a restart in defense not an "entering defense" (pipeline.py). The file is written atomically: temp
 file, 0640, chowned to the agent's user when root writes it, rename. A missing or corrupt file is an empty book."""
@@ -55,7 +56,7 @@ import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import boxclock, log, paths
+from . import boxclock, log, paths, timing
 from .loop import shorten as _short
 from .signals import Signal
 
@@ -205,6 +206,9 @@ class Incident:
     tester: bool = False
     # Its host is a protected host (by address, or by MAC as the firewall marks it): no rule acts on it
     protected_src: bool = False
+    # Its moments from the first evidence to the first action (timing.py); None: a book of an agent that kept none
+    times: dict | None = None
+    recorded: bool = False                          # its line is in incidents.jsonl (timing.record)
 
     @property
     def spared(self) -> bool:
@@ -732,6 +736,7 @@ class Book:
     def __init__(self) -> None:
         self.incidents: dict[str, Incident] = {}
         self.repeated: list[str] = []                # closed incidents the last `add` counted a repeat on
+        self.merged: list[Incident] = []             # incidents that ended in the noise one, for `take_ended`
         self._seq: dict[str, int] = {}               # date -> highest counter handed out (survives restarts)
         self.defense: dict = {}                      # {mode, entered_at, renewed_at, at} of the last round
         # When a person last set the mode by hand below defense (the firewall's clock)
@@ -852,6 +857,8 @@ class Book:
                     continue                # evidence already seen opens nothing (a closed incident stays closed)
                 inc = Incident(self._new_id(now), sig.host, now, now)
                 inc.prior_round = self.last_round       # the round before the one that opened it
+                inc.times = timing.begin([getattr(s, "at", None) for s in signals if s.host == sig.host
+                                          and getattr(s, "fresh", True)], fw_now)
                 self.incidents[inc.id] = inc
             if fresh:                       # only new evidence moves the last-signal time
                 inc.last_at = max(inc.last_at, now)
@@ -923,6 +930,12 @@ class Book:
                  and (counts(i) if counts is not None else not i.tester)]
         return max(times) if times else None
 
+    def take_ended(self, now: float) -> list[Incident]:
+        """The incidents of the triage score or more that ended (closed, or merged into the noise incident) and whose
+        times are not recorded yet. Asked before `expire`, which forgets some of them."""
+        ended, self.merged = self.merged + [i for i in self.incidents.values() if not i.is_open(now)], []
+        return [i for i in ended if i.score >= TRIAGE_SCORE and i.times is not None and not i.recorded]
+
     def expire(self, now: float) -> None:
         """Closed incidents below the triage score are forgotten; the rest are dropped after 7 days."""
         for iid, inc in list(self.incidents.items()):
@@ -946,6 +959,7 @@ class Book:
         merged = others[:take]
         if noise is None:
             noise = Incident(self._new_id(now), NOISE_HOST, min(i.opened_at for i in merged), now)
+            noise.times = timing.merged([i.times for i in merged])
             self.incidents[noise.id] = noise
         for inc in merged:
             for code, weight in inc.codes.items():
@@ -970,6 +984,7 @@ class Book:
             noise.timed = noise.timed or inc.timed
             noise.code_unsure = sorted(set(noise.code_unsure) | set(inc.code_unsure))
             noise.urgent_told = noise.urgent_told or inc.urgent_told
+            self.merged.append(inc)
             del self.incidents[inc.id]
 
     def as_dict(self) -> dict:
@@ -1012,7 +1027,8 @@ class Book:
                                "was_spared": i.was_spared, "fw_spared": i.fw_spared,
                                "timed": i.timed, "judged": i.judged, "split": i.split, "repeats": i.repeats,
                                "repeat_first": i.repeat_first, "repeat_at": i.repeat_at,
-                               "repeat_seen": i.repeat_seen}
+                               "repeat_seen": i.repeat_seen, "times": i.times,
+                               "recorded": i.recorded}
                               for i in sorted(keep, key=lambda i: i.opened_at)]}
 
     def save(self, path: Path | None = None) -> None:
@@ -1159,7 +1175,7 @@ def _from_row(row) -> Incident | None:
                                and all(_num(vp.get(k)) for k in ("at", "seen")) else None)
         inc.verdict_owed = owed_of(row.get("verdict_owed"))
         for flag in ("defense", "fallback", "reported", "told", "protected_rule", "urgent_told", "untold",
-                     "held_told", "tester", "timed", "protected_src", "until_lifted", "was_spared"):
+                     "held_told", "tester", "timed", "protected_src", "until_lifted", "was_spared", "recorded"):
             setattr(inc, flag, row.get(flag) is True)
         ev = row.get("evidence_at")
         inc.evidence_at = float(ev) if _num(ev) else None       # a book of an older agent: its last_at stands for it
@@ -1200,6 +1216,7 @@ def _from_row(row) -> Incident | None:
         inc.defense_score = ds if isinstance(ds, int) and not isinstance(ds, bool) and ds >= 0 else None
         first = row.get("first_failed_at")
         inc.first_failed_at = float(first) if _num(first) else (inc.failed_at if inc.failures else None)
+        inc.times = timing.clean(row.get("times"))
         return inc
     except (KeyError, TypeError, ValueError, OverflowError):
         return None
