@@ -5,7 +5,7 @@
  "packet": {
   "task": "triage",
   "mode": "management",
-  "incident": {"id": "20261118-001", "host": "192.0.2.57", "score": 5, "signals": [{"code": "ids.severe", "weight": 5, "facts": {"sids": [2900003], "count": 1, "targets": ["192.0.2.60"]}}]},
+  "incident": {"id": "20270303-001", "host": "192.0.2.57", "score": 5, "signals": [{"code": "ids.severe", "weight": 5, "facts": {"sids": [2900003], "count": 1, "targets": ["192.0.2.60"]}}]},
   "limits": {"max_action_minutes": 240},
   "running_actions": [],
   "evidence_missing": "the mode does not grant this read"

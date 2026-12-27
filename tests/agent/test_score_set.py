@@ -13,7 +13,7 @@ from swirlagent import calibration, loop, score, signals, triage
 
 DOCUMENTATION = [ipaddress.ip_network(n) for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32")]
 # With a change of any case, SET_VERSION goes up and this follows: a kept score belongs to the set it was made on
-SET = (1, "a0c9bfb8aa93bf5f")
+SET = (1, "64f5f1eff8877ef4")
 
 
 def strings(node):
@@ -94,7 +94,7 @@ def reference(monkeypatch, host="192.0.2.10"):
     ch = Chan(res)
     ch.listed = [{"name": n} for n in res]
     owner = calibration.Owner.from_config({"protected": ["192.0.2.5"], "testers": [host]})
-    same = {"other_macs": 1, "macs": [mac], "incidents": ["20260101-001"]}
+    same = {"other_macs": 1, "macs": [mac], "incidents": ["20270303-002"]}
     full = triage.packet(inc, ch, "defense", owner, 240, same, {})
     ch.results["leases"] = {"leases": []}                       # a static address: its neighbour row stands in
     return full, triage.packet(inc, ch, "defense", owner, 240, same, {})

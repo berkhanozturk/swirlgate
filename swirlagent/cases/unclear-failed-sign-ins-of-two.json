@@ -5,7 +5,7 @@
  "packet": {
   "task": "triage",
   "mode": "monitoring",
-  "incident": {"id": "20261118-001", "host": "box", "score": 3, "signals": [{"code": "login.failures", "weight": 3, "facts": {"count": 14, "addresses": 2, "unknown_user": 6}}]},
+  "incident": {"id": "20270303-001", "host": "box", "score": 3, "signals": [{"code": "login.failures", "weight": 3, "facts": {"count": 14, "addresses": 2, "unknown_user": 6}}]},
   "limits": {"max_action_minutes": 240},
   "running_actions": []
  }
