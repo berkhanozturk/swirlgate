@@ -18,6 +18,8 @@ watching (`watch`, the monitor's poll, every WATCH_EVERY seconds):
 - a new attack that the fallback rule or the rule for protected hosts covers gets that rule at once, as "no model
   verdict", and the model still triages it afterwards;
 - the incident whose own call is running gets its rule once that call is RULE_WAIT_S old;
+- where the firewall can lengthen an action, a rule waits for neither: it holds the host for five minutes before the
+  model is asked (`_hold_first`);
 - the watch also runs the defense clock (`hold`: renew or leave).
 Triage is the only call the round waits for.
 
@@ -39,7 +41,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import (backstop, boxclock, calibration, cutnotice, defense, fwclock, incident_report, incidents, log, loop, notices,
-               paths, reports, signals, timing, triage, verdicts)
+               paths, reports, ruleshold, signals, timing, triage, verdicts)
 from .channel import ChannelDown, ToolRefused
 from .digest import parse_iso
 from .incidents import Book
@@ -1831,18 +1833,21 @@ class Pipeline:
                 return self._tell_lapsed(channel, inc, owed, mode, now, moved)
         elif inc.id in self._rule_resumed:
             self._rule_resumed.discard(inc.id)          # held by the rule's own isolation: the model is still asked
-        elif self._held_look(channel, inc, now):
-            return mode
+        elif ruleshold.undecided(inc, now) is None and self._held_look(channel, inc, now):
+            return mode                                 # (a rule's own hold is what the model is asked about)
         model = self._usable_model()
+        started = len(inc.acted)
+        if owed is None:
+            mode = self._hold_first(channel, inc, mode, now)
         if owed is not None:
             pass                                        # carried out from the record: no model, no guard
         elif model is not None and not self.guard.allow(now):
             self.book.mark_triaged(inc.id, None, now)
-            before = len(inc.acted)
+            before = started
             mode, _ = self._rules(channel, inc, mode, now, verdicts.OVER_LIMIT)     # no verdict is no verdict
             # An incident a rule acted on (or tried to) keeps a report of its own: the firewall's reserve takes it; the
             # rest are folded.
-            acted = len(inc.acted) > before or bool(self.defense.undone)
+            acted = len(inc.acted) > before or bool(self.defense.undone) or ruleshold.running(inc, now) is not None
             verdicts.over_limit(channel, inc, self.guard.busy_notice(now), acted=acted)
             return mode
         if model is None and owed is None:
@@ -1868,7 +1873,8 @@ class Pipeline:
             asked_after = {id(a) for a in inc.acted}            # what ran already when the model was asked
             out, seen_score, grew = self._triage_watched(channel, inc, model, mode, owner, same)
         # What a rule did while the model was answering (its reads are older than that).
-        meanwhile = [a for a in inc.acted if id(a) not in before and a["by"] in ("rule", "calibration")]
+        # (A hold is not among them.)
+        meanwhile = [a for a in inc.acted if id(a) not in before and a["by"] in ("rule", "calibration") and not a.get("hold")]
         ruled_first = list(meanwhile)          # the rule's own urgent already went out for these
         # A rule that acted since the incident's last verdict (in the watch, while the model answered another incident)
         # sent the incident's urgent; a verdict that adds nothing of its own is the report's, not a second urgent (one
@@ -2244,9 +2250,10 @@ class Pipeline:
             minutes = mine[0].minutes if mine else (
                 max(1, round((ends - made) / 60)) if all(isinstance(x, (int, float)) and not isinstance(x, bool)
                                                          for x in (made, ends)) else defense.rule_minutes(self.defense.ceiling))
-            by = "model" if answer is not None else "calibration" if inc.protected_rule else "rule"
+            hold = answer is None and defense.HOLD_HEAD in str(row.get("reason"))
+            by = "model" if answer is not None else "calibration" if inc.protected_rule and not hold else "rule"
             inc.did({"id": row["id"], "kind": kind, "target": target, "minutes": minutes, "at": at, "by": by,
-                     "released": False})
+                     "released": False, **({"hold": "open"} if hold else {})})
             timing.acted(inc, by, kind, made)
             inc.defense = True
             inc.note(at, f"{defense.VERB[kind]} {target} for {minutes} min (action {row['id']}), found in the "
@@ -2263,7 +2270,7 @@ class Pipeline:
         did = [a for a in inc.acted[owed["n"]:] if a["by"] in ("rule", "calibration")]
         if did:
             # The rule's own urgent is told once: not again when it went before the drop.
-            if not any(sev == "urgent" for sev, _ in owed.get("sent") or []):
+            if not any(sev == "urgent" for sev, _ in owed.get("sent") or []) and not all(a.get("hold") for a in did):
                 self._tell_rule_done(channel, inc, did, now)
             mode = self._mode_now(channel, mode)
             if self._usable_model() is None:
@@ -2465,12 +2472,31 @@ class Pipeline:
                 continue
             self.defense.undone = []
             permit = self._judge(channel, inc)          # a tester known by MAC before the rule acts
+            with self._held(inc, mode, channel):
+                mode = self._hold_first(_Told(channel, self, inc), inc, mode, now)
             self._before_round[inc.id] = {id(a) for a in inc.acted}    # its verdict still says what the rule did
             if not permit.act:                          # nothing a rule could do for it now
                 continue
             with self._held(inc, mode, channel):
                 mode = self._protected_rule_at_once(_Told(channel, self, inc), inc, mode, now, owner)
         self.defense.undone = []
+        return mode
+
+    def _hold_first(self, channel, inc, mode: str, now: float) -> str:
+        """The rule's hold (ruleshold.py), before the model is asked: where the fallback rule or the rule for attacks on
+        protected hosts applies to the incident, `[brain] fallback` is "act" and the firewall lists what a hold needs.
+        Anywhere else nothing happens here, and the rules act when they always did. The list is the one of the mode
+        that runs: a mode that does not grant the isolation does not show the tool either. Returns the mode afterwards."""
+        if inc.host == "box" or inc.verdict_owed is not None:
+            return mode
+        ruleshold.reopen(inc, now)
+        if getattr(self.model_state, "fallback", None) == "notify" or not self._rule_may_act(inc, self.permit(inc, now)) \
+                or defense.tried_now(inc, now) \
+                or not ruleshold.possible(defense.listed_to_act(channel), self.defense.ceiling):
+            return mode
+        mode = ruleshold.start(self.defense, channel, inc, mode, now, calibration.owner_of(self.model_state),
+                               self._usable_model() is not None)
+        self.dirty = True
         return mode
 
     def _protected_rule_at_once(self, channel, inc, mode: str, now: float, owner) -> str:
@@ -2653,6 +2679,11 @@ class Pipeline:
         start = self._round[0] if self._round is not None else cur.at
         self._owner_changed(start, channel, upto=max(self._seen_at(start), boxclock.CLOCK.now()))
         permits = {inc.id: self._judge(channel, inc) for inc in due}     # before any rule may act for it
+        if current in due and own is not None and own < RULE_WAIT_S:
+            # What the rule needs joined the incident while its own call runs: a hold does not wait for that verdict.
+            with self._held(current, self._round_mode or cur.mode, channel):
+                self._round_mode = self._hold_first(_Told(channel, self, current), current, self._round_mode or cur.mode,
+                                                    cur.at)
         todo = [inc for inc in due
                 if not (inc is current and own is not None and own < RULE_WAIT_S and not inc.rearmed)
                 and self._rule_may_act(inc, permits[inc.id]) and inc.host != "box"]
@@ -2672,6 +2703,7 @@ class Pipeline:
                 log.event("rules_while_model_busy", incident=inc.id, waiting_on=current.id, waited=int(waited),
                           own=None if own is None else int(own))
                 with self._held(inc, self._round_mode or cur.mode, channel):
+                    self._round_mode = self._hold_first(_Told(channel, self, inc), inc, self._round_mode or cur.mode, cur.at)
                     self._round_mode, _ = self._rules(_Told(channel, self, inc), inc, self._round_mode or cur.mode,
                                                       cur.at, cause)
                 self.dirty = True

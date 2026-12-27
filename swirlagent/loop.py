@@ -64,7 +64,7 @@ CHARS_PER_TOKEN = 4
 # model in any task: the model's key (`brain_config`), the heartbeat, and the tools the *agent* uses
 # to report and to answer a request (the model's words go out through the caller's code, not by the model's hand).
 NEVER = frozenset({"brain_config", "heartbeat", "report", "notify", "silence_request", "propose_silence"})
-ACT = frozenset({"block_ip", "isolate_device", "action_release", "mode_set", "maintain"})
+ACT = frozenset({"block_ip", "isolate_device", "action_extend", "action_release", "mode_set", "maintain"})
 DENY = {"checkup": NEVER | ACT, "digest": NEVER | ACT, "triage": NEVER | ACT, "incident_report": NEVER | ACT}
 TOOLLESS = frozenset({"silence"})       # tasks whose packet is all there is: the model gets `finish` and nothing else
 

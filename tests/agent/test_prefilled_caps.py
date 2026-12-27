@@ -154,10 +154,10 @@ def test_with_every_cap_pre_filled_the_owner_still_hears_what_matters(box):
     # the action taken: which device (MAC and address), how long, by whom (the rule), why
     [taken] = [b for b in bodies if b["title"].startswith("Isolated ")]
     assert taken["severity"] == "urgent"
-    assert taken["title"] == f"Isolated {first[0]} (address {first[1]}) for 10 min (the brain)"
-    assert "rule: an inside scan of a protected host" in taken["text"]
+    assert taken["title"] == f"Isolated {first[0]} (address {first[1]}) for 5 min (the brain)"
+    assert "a five-minute hold by the rule (an inside scan of a protected host)" in taken["text"]
     ledger = conn.execute("SELECT target, reason FROM actions").fetchall()
-    assert [r["target"] for r in ledger] == [first[0]]        # 30 min refused (lifetime), asked again at 10: one action
+    assert [r["target"] for r in ledger] == [first[0]]        # the rule holds first, one action
 
     # the action NOT taken: the device, the rule that refused, "a person should isolate it" — first
     refused = [b for b in bodies if b["title"].startswith(f"NOT isolated {second[0]}")]

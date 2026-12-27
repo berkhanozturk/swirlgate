@@ -99,14 +99,21 @@ def lease_macs(channel) -> dict[str, str]:
             if isinstance(r, dict) and r.get("ip") and r.get("mac")}
 
 
-def _running_actions(channel) -> list[dict] | None:
+HOLD_NOTE = "the rule's own five-minute hold of this incident's device, made before you were asked: your verdict decides its end"
+
+
+def _running_actions(channel, incident=None) -> list[dict] | None:
+    """The timed actions running now. The incident's own hold (ruleshold.py), while its end is open, is marked `hold`."""
     if not _listed(channel, "actions"):
         return None
     try:
         out = channel.call("actions")
     except ToolRefused:
         return None
-    return [{k: a.get(k) for k in ("kind", "target", "seconds_left")} for a in out.get("live", []) if isinstance(a, dict)][:20]
+    holds = {a["id"] for a in getattr(incident, "acted", ()) if a.get("id") and not a["released"]
+             and a.get("hold") in ("open", "unclear", "false_alarm")}
+    return [{**{k: a.get(k) for k in ("kind", "target", "seconds_left")}, **({"hold": HOLD_NOTE} if a.get("id") in holds else {})}
+            for a in out.get("live", []) if isinstance(a, dict)][:20]
 
 
 def packet(incident, channel, mode: str, owner: calibration.Owner | None = None, ceiling: int | None = None,
@@ -146,7 +153,7 @@ def packet(incident, channel, mode: str, owner: calibration.Owner | None = None,
         hit = calibration.protected_targets(incident, owner, lease_macs(channel) if owner.protected.macs else None)
         if hit:
             out["incident"]["protected_targets"] = hit
-    actions = _running_actions(channel)
+    actions = _running_actions(channel, incident)
     if actions is not None:
         out["running_actions"] = actions
     return out

@@ -13,7 +13,7 @@ will take once the raised mode re-triages it). A tester, never. Everything below
 what it refuses, and a refusal is reported.
 
 Without a verdict (the model is not set, down, refusing, hung, or the hourly triage limit was reached) the same
-rule acts from `without_verdict`: the same exceptions and limits, the reason ending "; no model verdict", one
+rule acts from `without_verdict` (before any verdict, as a hold, where ruleshold.py says so): the same exceptions and limits, the reason ending "; no model verdict", one
 urgent notification of its own ("the rule for attacks on protected hosts acted on <host>"), at most once per
 incident (`Incident.protected_rule`). With `[brain] fallback = "notify"` it only notifies that a person should
 isolate the host. A verdict that comes later for the same incident does not take the rule again; a later
@@ -34,6 +34,11 @@ def _ids_hit(incident, found: list[str]) -> bool:
     """Did an `ids.severe` signal (rather than only a `zeek.scan`) name one of the protected targets?"""
     return any(s.code == "ids.severe" and s.host == incident.host and isinstance(s.facts, dict)
                and set(s.facts.get("targets") or []) & set(found) for s in incident.signals)
+
+
+def reason_of(incident, found: list[str]) -> str:
+    """The reason the rule's action carries: what the incident's host did to the protected hosts `found`."""
+    return OVERRIDE_REASON if _ids_hit(incident, found) else SCAN_REASON
 
 
 def _model_acts(incident, answer: dict, mode: str, lease: dict | None) -> bool:
@@ -108,9 +113,10 @@ def run(dfn, channel, incident, answer: dict, mode: str, now: float,
     return mode, upgraded, lines + more
 
 
-def _act(dfn, channel, incident, mode: str, now: float, lease: dict | None, reason: str) -> tuple[str, list[str]]:
+def _act(dfn, channel, incident, mode: str, now: float, lease: dict | None, reason: str,
+         hold: str | None = None) -> tuple[str, list[str]]:
     """Raise to defense (a refusal ends it there) and isolate the host for OVERRIDE_MINUTES. Returns the mode and
-    the lines saying what happened."""
+    the lines saying what happened. `hold`: the rule holds first (ruleshold.py), with this reason."""
     host = incident.host
     lines: list[str] = []
     before = mode
@@ -136,7 +142,7 @@ def _act(dfn, channel, incident, mode: str, now: float, lease: dict | None, reas
             dfn.not_doing(incident, entry, rule=True)
             return mode, lines
         seq = defense.mode_seq(channel)
-        refusal = verdicts._mode_set(channel, "defense", f"{incident.id}: {reason}")
+        refusal = verdicts._mode_set(channel, "defense", f"{incident.id}: {hold or reason}")
         if refusal is not None:
             incident.rule_cause = defense.raise_cause(refusal)
             incident.note(now, "the rule for attacks on protected hosts wanted defense: "
@@ -220,8 +226,10 @@ def _act(dfn, channel, incident, mode: str, now: float, lease: dict | None, reas
             lines.append(f"{mac} is already isolated by a running action.")
     else:          # past the hourly limit too: the firewall refuses it and names the device to the owner
         minutes = defense.rule_minutes(dfn.ceiling)             # 30, or the firewall's ceiling when lower
-        d = defense.Decision(defense.Proposal("isolate_device", mac, minutes, reason))
-        done = dfn._execute(channel, incident, d, now, by="calibration")
+        d = defense.Decision(defense.Proposal("isolate_device", mac, defense.HOLD_MINUTES if hold else minutes,
+                                              hold or reason))
+        done = dfn._execute(channel, incident, d, now, by="rule" if hold else "calibration",
+                            held_first=(minutes, reason, "calibration") if hold else None)
         if done is not None:
             lines.append(f"{done}, by the rule. {defense.RELEASE_HINT}")
         elif (d.short or "").startswith("already covered"):
@@ -299,9 +307,11 @@ def protected_hit(channel, incident, owner: calibration.Owner) -> tuple[list[str
 
 
 def without_verdict(dfn, channel, incident, mode: str, now: float, owner: calibration.Owner | None,
-                    setting: str, cause: str) -> tuple[str, list[str]]:
+                    setting: str, cause: str, *, hold: bool = False, model: bool = True) -> tuple[str, list[str]]:
     """The rule for attacks on protected hosts when the model gave no verdict (`cause`, the agent's words).
-    Returns the mode afterwards and the protected targets it saw ([] when the rule did not apply)."""
+    Returns the mode afterwards and the protected targets it saw ([] when the rule did not apply). `hold`: the rule
+    holds first (ruleshold.py): the same conditions, for defense.HOLD_MINUTES, and no message of its own when it did
+    (the firewall's says it); `model`: a model is there to give the verdict that follows."""
     owner = owner or calibration.NOBODY
     found, lease = protected_hit(channel, incident, owner)
     if not found or incident.protected_rule or defense.rule_took(incident, ("rule",)) or defense.tried_now(incident, now):
@@ -320,6 +330,7 @@ def without_verdict(dfn, channel, incident, mode: str, now: float, owner: calibr
     looked = isinstance(getattr(incident, "verdict", None), dict) and incident.verdict.get("verdict") is not None
     head = (f"The model had looked at it earlier; this time: {cause}." if looked
             else f"No model looked at this: {cause}.")
+    head = "The rule wanted to hold it before the model looks." if hold else head
     log.event("protected_rule_without_verdict", incident=incident.id, setting=setting)
     if setting == "notify":
         incident.note(now, "no model verdict: the rule for attacks on protected hosts only notified (fallback = notify)")
@@ -334,18 +345,21 @@ def without_verdict(dfn, channel, incident, mode: str, now: float, owner: calibr
         if not sent:
             defense.untell_if_held(incident, was)       # refused as held: not sent
         return mode, found
-    reason = (OVERRIDE_REASON if ids else SCAN_REASON) + NO_VERDICT
+    reason = reason_of(incident, found) + NO_VERDICT
+    held_as = defense.hold_reason(reason_of(incident, found).removeprefix("rule: "), model) if hold else None
     before = len(incident.acted)
     mark = len(dfn.undone)
     seq = defense.mode_seq(channel)
-    mode, lines = _act(dfn, channel, incident, mode, now, lease, reason)
+    mode, lines = _act(dfn, channel, incident, mode, now, lease, reason, held_as)
     # The note says what the rule did, so it must not say "acted" before the rule has tried.
-    incident.note(now, "no model verdict: the rule for attacks on protected hosts "
+    incident.note(now, ("before the model looked" if hold else "no model verdict") + ": the rule for attacks on protected hosts "
                   + ("acted" if len(incident.acted) > before else "wanted to act"))
     put_back = defense.put_back_of(channel, seq)
     if not defense.settle_rule(incident, "protected", now, dfn.fw(now)) or dfn.quiet:
         del dfn.undone[mark:]                   # this cause was told already: nothing more
         return mode, found                      # or the device is held (found after the raise): nothing
+    if hold and len(incident.acted) > before:
+        return mode, found
     # Only an action this call started is "the rule acted on <MAC>" (an earlier one, of a decision a person
     # made since, is not; an isolate the firewall refused started nothing)
     acted = defense.acted_about(incident, "calibration") if len(incident.acted) > before else None
