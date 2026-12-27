@@ -202,7 +202,7 @@
 #                a lenient verdict (real / warn / stay) on severe + spread lengthens the fallback rule's hold;
 #                with the model stopped, severe alerts at the protected address get the protected-host rule's hold;
 #                from monitoring the rule raises defense and holds a scanning host for five minutes before a slow model has
-#                answered: a false alarm lets it run out, a real verdict moves the end of the same action;
+#                answered: a false alarm releases it, a real verdict moves the end of the same action;
 #                the attack's time to action, from its line in incidents.jsonl, printed and held to DRILL_ACTION_TARGET;
 #                the unit above stops with Suricata switched off and with the brain switched off.
 #                About forty-five minutes, by the length of its waits.
@@ -7805,10 +7805,13 @@ PY
     HEXP=$(action_of $HMAC); HEXP=${HEXP#* }
     ok "for five minutes" "[ \$(( HEXP - $(brain_db "SELECT created_at FROM actions WHERE lower(target) = '$HMAC' ORDER BY id DESC LIMIT 1") )) = 300 ]"
     ok "the model answers: a false alarm" "wait_for 60 '[ -n \"\$(model_first answered $HIP)\" ]'"
-    HA=$H0; HW=("$HMAC" "The model called this a false alarm")
-    ok "one message says that the hold ends by itself" "wait_for 120 hooked"
-    ok "the device is held until the five minutes are over, and free after them" "expires_on_time $HMAC '$HEXP'"
-    eq "nothing lengthened or released it" "brain_db \"SELECT COUNT(*) FROM actions a LEFT JOIN actions_extended e ON e.action_id = a.id AND e.created_at = a.created_at WHERE lower(a.target) = '$HMAC' AND (e.extended_at IS NOT NULL OR a.released_at IS NOT NULL)\"" 0
+    ok "the device is free again soon after that" "wait_for 90 '! in_set act_isolate $HMAC'"
+    ok "a minute or more before the five minutes are over" "[ \$(date +%s) -le \$(( HEXP - 60 )) ]"
+    eq "the brain released it, and nothing lengthened it" "brain_db \"SELECT COUNT(*) FROM actions a LEFT JOIN actions_extended e ON e.action_id = a.id AND e.created_at = a.created_at WHERE lower(a.target) = '$HMAC' AND e.extended_at IS NULL AND a.released_by = 'brain:local' AND a.released_at < a.expires_at\"" 1
+    HA=$H0; HW=("$HMAC" "The model called this a false alarm" "was ended early")
+    ok "the brain's message says why the hold ended" "wait_for 120 hooked"
+    HA=$H0; HW=("$HMAC" "Released by brain:local")
+    ok "the firewall's own message says that the device is released" "wait_for 120 hooked"
     eq "and it was held once" "rows_of $HMAC" 1
 
     brain_fresh_hour
